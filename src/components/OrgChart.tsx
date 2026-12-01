@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Users2, Pencil, Trash2, Plus, X, ZoomIn, ZoomOut, Maximize2, Search } from 'lucide-react';
+import { Users2, Pencil, Trash2, Plus, X, ZoomIn, ZoomOut, Maximize2, Minimize2, Search, Crown, Building2, Hand, Scan } from 'lucide-react';
 import { Employee } from '../types';
 import { COMPANY_NAME, OrgDivisionData, resolveOrgPlacement } from '../data/orgStructure';
 import { getAvatarColor } from '../lib/avatarColor';
@@ -22,16 +22,16 @@ function MemberRow({ employee, highlighted }: { employee: Employee; highlighted?
   return (
     <div
       data-employee-id={employee.id}
-      className={`flex items-center gap-2 text-left rounded-lg transition-shadow ${highlighted ? 'ring-2 ring-[#FF6537] ring-offset-2' : ''}`}
+      className={`flex items-center gap-2 text-left rounded-lg transition-shadow ${highlighted ? 'ring-2 ring-[#0066FF] ring-offset-2' : ''}`}
     >
       {employee.avatar ? (
         <img src={employee.avatar} alt="" className="w-6 h-6 rounded-full object-cover shrink-0" />
       ) : (
         <span
           className="w-6 h-6 rounded-full flex items-center justify-center text-white text-[11px] font-bold shrink-0"
-          style={{ backgroundColor: getAvatarColor(displayName(employee)) }}
+          style={{ backgroundColor: getAvatarColor(employee.name) }}
         >
-          {displayName(employee).trim().charAt(0).toUpperCase()}
+          {employee.name.trim().charAt(0).toUpperCase()}
         </span>
       )}
       <div className="min-w-0">
@@ -59,16 +59,16 @@ function MemberChip({ employee, highlighted }: { employee: Employee; highlighted
   return (
     <div
       data-employee-id={employee.id}
-      className={`flex items-center gap-1.5 bg-[#F9F9F9] border border-slate-100 rounded-xl pl-1 pr-2.5 py-1 transition-shadow ${highlighted ? 'ring-2 ring-[#FF6537] ring-offset-2' : ''}`}
+      className={`flex items-center gap-1.5 bg-[#F9F9F9] border border-slate-100 rounded-xl pl-1 pr-2.5 py-1 transition-shadow ${highlighted ? 'ring-2 ring-[#0066FF] ring-offset-2' : ''}`}
     >
       {employee.avatar ? (
         <img src={employee.avatar} alt="" className="w-6 h-6 rounded-full object-cover shrink-0" />
       ) : (
         <span
           className="w-6 h-6 rounded-full flex items-center justify-center text-white text-[11px] font-bold shrink-0"
-          style={{ backgroundColor: getAvatarColor(displayName(employee)) }}
+          style={{ backgroundColor: getAvatarColor(employee.name) }}
         >
-          {displayName(employee).trim().charAt(0).toUpperCase()}
+          {employee.name.trim().charAt(0).toUpperCase()}
         </span>
       )}
       <div className="min-w-0">
@@ -113,7 +113,7 @@ export function EmployeeLocateSearch({ employees, onSelect }: { employees: Emplo
           onFocus={() => setIsOpen(true)}
           placeholder="ค้นหาพนักงานในผังองค์กร..."
           aria-label="ค้นหาพนักงานในผังองค์กร"
-          className="w-full h-10 pl-9 pr-9 bg-white border border-slate-200 rounded-xl text-[13px] font-normal focus:outline-none focus:border-[#FF6537]"
+          className="w-full h-10 pl-9 pr-9 bg-white border border-slate-200 rounded-xl text-[13px] font-normal focus:outline-none focus:border-[#0066FF]"
         />
         {query && (
           <Tooltip content="ล้างคำค้นหา">
@@ -145,9 +145,9 @@ export function EmployeeLocateSearch({ employees, onSelect }: { employees: Emplo
                 ) : (
                   <span
                     className="w-6 h-6 rounded-full flex items-center justify-center text-white text-[11px] font-bold shrink-0"
-                    style={{ backgroundColor: getAvatarColor(displayName(emp)) }}
+                    style={{ backgroundColor: getAvatarColor(emp.name) }}
                   >
-                    {displayName(emp).trim().charAt(0).toUpperCase()}
+                    {emp.name.trim().charAt(0).toUpperCase()}
                   </span>
                 )}
                 <span className="min-w-0">
@@ -254,7 +254,7 @@ function NamePromptModal({
               autoFocus
               value={value}
               onChange={(e) => setValue(e.target.value)}
-              className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg focus:outline-none focus:border-[#FF6537]"
+              className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg focus:outline-none focus:border-[#0066FF]"
             />
             <div className="flex justify-end gap-2 mt-4">
               <button type="button" onClick={onClose} className="px-4 h-9 text-xs font-semibold text-[#6F6F6F] hover:bg-slate-50 rounded-lg border border-[#E5E5E5] cursor-pointer">
@@ -263,7 +263,7 @@ function NamePromptModal({
               <button
                 type="submit"
                 disabled={!value.trim()}
-                className={`px-4 h-9 text-white font-bold text-xs rounded-lg ${value.trim() ? 'bg-[#FF6537] hover:bg-[#e6572c] cursor-pointer' : 'bg-[#F68C6C] cursor-not-allowed'}`}
+                className={`px-4 h-9 text-white font-bold text-xs rounded-lg ${value.trim() ? 'bg-[#0066FF] hover:bg-[#0052d6] cursor-pointer' : 'bg-[#5AA8FF] cursor-not-allowed'}`}
               >
                 บันทึก
               </button>
@@ -361,7 +361,7 @@ function EditButton({ onClick }: { onClick: () => void }) {
       <button
         type="button"
         onClick={onClick}
-        className="absolute -top-2 -left-2 z-10 w-5 h-5 flex items-center justify-center rounded-full bg-white border border-slate-200 text-slate-500 hover:text-[#FF6537] hover:border-[#FF6537] shadow-sm cursor-pointer"
+        className="absolute -top-2 -left-2 z-10 w-5 h-5 flex items-center justify-center rounded-full bg-white border border-slate-200 text-slate-500 hover:text-[#0066FF] hover:border-[#0066FF] shadow-sm cursor-pointer"
         aria-label="แก้ไขชื่อ"
       >
         <Pencil size={10} />
@@ -470,6 +470,11 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
   const contentRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  // "ขยายเต็มจอ": the same canvas lifted into a fixed overlay over the whole window; Esc or the
+  // button again drops back. Re-fits on every switch since the viewport size changes completely.
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  useEscapeToClose(isFullscreen, () => setIsFullscreen(false));
+  const executives = useMemo(() => employees.filter((e) => e.accountType === 'executive'), [employees]);
 
   // Natural (unscaled) content size — `ResizeObserver`'s `contentRect` reports layout size, which
   // a CSS `transform: scale(...)` doesn't affect, so this stays accurate at any zoom level without
@@ -568,6 +573,7 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
   // the fit until that fresh measurement lands, instead of fitting against the previous filter's
   // now-stale size.
   const [shouldAutoFit, setShouldAutoFit] = useState(true);
+  useEffect(() => { setShouldAutoFit(true); }, [isFullscreen]);
   useEffect(() => {
     setShouldAutoFit(true);
   }, [filterDivision]);
@@ -682,11 +688,20 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
   }, [canvasHeight]);
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] overflow-hidden">
+    <>
+    {isFullscreen && <div className="fixed inset-0 z-40 bg-black/30 backdrop-blur-sm" onClick={() => setIsFullscreen(false)} aria-hidden />}
+    <div
+      className={`bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] overflow-hidden ${
+        isFullscreen ? 'fixed inset-3 sm:inset-6 z-50 flex flex-col shadow-2xl' : ''
+      }`}
+      role={isFullscreen ? 'dialog' : undefined}
+      aria-modal={isFullscreen || undefined}
+      aria-label={isFullscreen ? 'โครงสร้างองค์กร (เต็มจอ)' : undefined}
+    >
       <div
         ref={viewportRef}
-        className={`relative overflow-hidden bg-[#FAFAFA] ${canvasHeight === undefined ? 'h-140' : ''} ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
-        style={canvasHeight !== undefined ? { height: canvasHeight } : undefined}
+        className={`relative overflow-hidden bg-[#FAFAFA] ${isFullscreen ? 'flex-1' : canvasHeight === undefined ? 'h-140' : ''} ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+        style={!isFullscreen && canvasHeight !== undefined ? { height: canvasHeight } : undefined}
         onMouseDown={(e) => {
           dragRef.current = { startX: e.clientX, startY: e.clientY, origX: view.x, origY: view.y };
           setIsDragging(true);
@@ -698,8 +713,32 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
           style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`, transformOrigin: '0 0' }}
         >
           <div className="flex flex-col items-center p-8">
-            <div className="bg-[#272220] text-white rounded-2xl px-8 py-3.5 font-bold text-sm shadow-[0px_4px_14px_-2px_rgba(0,0,0,0.25)] whitespace-nowrap">
-              {COMPANY_NAME}
+            {/* Top of the tree: the company, with the ผู้บริหาร accounts listed underneath. */}
+            <div className="relative bg-[#272220] text-white rounded-2xl pl-5 pr-6 py-3 shadow-[0px_6px_18px_-4px_rgba(0,0,0,0.35)] border-2 border-[#0066FF] flex items-center gap-3">
+              <span className="absolute -top-3 -left-3 w-7 h-7 rounded-full bg-[#0066FF] text-white flex items-center justify-center shadow">
+                <Crown size={14} className="fill-current" />
+              </span>
+              {executives.length > 0 && (
+                <span className="flex -space-x-2">
+                  {executives.slice(0, 3).map((e) => (
+                    <span key={e.id} data-employee-id={e.id} className={`rounded-full ring-2 ring-[#272220] ${highlightedEmployeeId === e.id ? 'ring-[#0066FF]' : ''}`}>
+                      {e.avatar ? (
+                        <img src={e.avatar} alt="" className="w-10 h-10 rounded-full object-cover" />
+                      ) : (
+                        <span className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold" style={{ backgroundColor: getAvatarColor(e.name) }}>
+                          {e.name.trim().charAt(0).toUpperCase()}
+                        </span>
+                      )}
+                    </span>
+                  ))}
+                </span>
+              )}
+              <div className={executives.length > 0 ? 'pl-3 border-l border-white/20' : ''}>
+                <p className="font-bold text-sm whitespace-nowrap">{COMPANY_NAME}</p>
+                {executives.length > 0 && (
+                  <p className="text-xs text-white/80 whitespace-nowrap">ผู้บริหาร: {executives.map((e) => `คุณ${displayName(e)}`).join(', ')}</p>
+                )}
+              </div>
             </div>
 
             <div className="w-px h-6 bg-slate-300" />
@@ -718,12 +757,16 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
                           <DeleteButton onClick={() => setDeletePrompt({ kind: 'division', name: col.division.name, warning: memberCount > 0 ? `มีพนักงาน ${memberCount} คนในฝ่ายนี้` : undefined })} />
                         </>
                       )}
-                      <div className="bg-white border-2 border-[#FF6537] rounded-2xl shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] px-6 py-4 flex flex-col items-center gap-1 min-w-40">
-                        <Tooltip content={col.division.name}>
-                          <p className="font-bold text-[#272220] text-sm text-center whitespace-nowrap">
-                            {col.division.name}
-                          </p>
-                        </Tooltip>
+                      <div className="bg-white border-[1.5px] border-[#0066FF] rounded-2xl shadow-[0px_4px_12px_-4px_rgba(0,102,255,0.35)] px-4 py-3 flex flex-col gap-1 min-w-56">
+                        <div className="flex items-center gap-3">
+                          <span className="w-10 h-10 rounded-xl bg-[#E8F1FF] text-[#0041B8] flex items-center justify-center shrink-0">
+                            <Building2 size={20} />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-bold text-[#272220] text-sm whitespace-nowrap">{col.division.name}</p>
+                            <p className="text-[11px] text-[#6F6F6F]">{memberCount} คน · {col.division.sections.length} แผนก</p>
+                          </div>
+                        </div>
                         <MemberList members={col.generalMembers} highlightedEmployeeId={highlightedEmployeeId} />
                       </div>
                     </div>
@@ -743,13 +786,17 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
                                 <DeleteButton onClick={() => setDeletePrompt({ kind: 'section', division: col.division.name, name: section, warning: membersHere.length > 0 ? `มีพนักงาน ${membersHere.length} คนในแผนกนี้` : undefined })} />
                               </>
                             )}
-                            <div className="w-60 bg-white border border-slate-100 rounded-2xl shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] p-4 flex flex-col items-center gap-1">
+                            <div className="w-60 bg-white border border-slate-200 rounded-2xl shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.08)] overflow-hidden">
                               <Tooltip content={section}>
-                                <p className="font-semibold text-[#272220] text-sm text-center truncate max-w-52">
+                                <p className="font-bold text-[#272220] text-[13px] truncate px-4 py-2 bg-[#F4F5F7] border-b border-slate-200">
                                   {section}
                                 </p>
                               </Tooltip>
-                              <MemberList members={membersHere} highlightedEmployeeId={highlightedEmployeeId} />
+                              <div className="px-4 pb-3">
+                                {membersHere.length > 0
+                                  ? <MemberList members={membersHere} highlightedEmployeeId={highlightedEmployeeId} />
+                                  : <p className="text-[11px] text-[#6F6F6F] pt-3">ยังไม่มีพนักงาน</p>}
+                              </div>
                             </div>
                           </div>
                         );
@@ -760,7 +807,7 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
                       <button
                         type="button"
                         onClick={() => setRenamePrompt({ kind: 'add-section', division: col.division.name })}
-                        className="mt-3 flex items-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-semibold text-[#FF6537] border border-dashed border-[#FF6537] hover:bg-[#FFF1EC] cursor-pointer"
+                        className="mt-3 flex items-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-semibold text-[#0066FF] border border-dashed border-[#0066FF] hover:bg-[#E8F1FF] cursor-pointer"
                       >
                         <Plus size={11} /> เพิ่มแผนก
                       </button>
@@ -785,22 +832,32 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
           </div>
         </div>
 
-        <div className="absolute bottom-4 right-4 flex flex-col bg-white rounded-xl border border-slate-200 shadow-lg overflow-hidden">
-          <Tooltip content="ซูมเข้า">
-            <button type="button" onClick={() => handleZoomButton(1.2)} className="w-8 h-8 flex items-center justify-center text-slate-500 hover:bg-slate-50 cursor-pointer border-b border-slate-100" aria-label="ซูมเข้า">
-              <ZoomIn size={14} />
-            </button>
-          </Tooltip>
-          <Tooltip content="ซูมออก">
-            <button type="button" onClick={() => handleZoomButton(1 / 1.2)} className="w-8 h-8 flex items-center justify-center text-slate-500 hover:bg-slate-50 cursor-pointer border-b border-slate-100" aria-label="ซูมออก">
-              <ZoomOut size={14} />
-            </button>
-          </Tooltip>
-          <Tooltip content="รีเซ็ตมุมมอง">
-            <button type="button" onClick={resetView} className="w-8 h-8 flex items-center justify-center text-slate-500 hover:bg-slate-50 cursor-pointer" aria-label="รีเซ็ตมุมมอง">
-              <Maximize2 size={13} />
-            </button>
-          </Tooltip>
+        {/* How-to hint (bottom-left) and the view controls (bottom-right), as in the design. */}
+        <div className="absolute bottom-4 left-4 hidden md:flex items-center gap-2 bg-white/95 border border-slate-200 rounded-xl px-3 py-1.5 text-xs text-[#515151] shadow-sm pointer-events-none">
+          <Hand size={14} /> ลากเพื่อเลื่อนดูโครงสร้าง
+          <span className="w-px h-3.5 bg-slate-200" />
+          ใช้ปุ่ม + / − เพื่อขยาย/ย่อ
+          <span className="w-px h-3.5 bg-slate-200" />
+          กด <Maximize2 size={13} /> {isFullscreen ? 'อีกครั้งเพื่อออกจากเต็มจอ' : 'เพื่อดูเต็มจอ'}
+        </div>
+        <div className="absolute bottom-4 right-4 flex items-center gap-2" onMouseDown={(e) => e.stopPropagation()}>
+          {([
+            ['ซูมเข้า', () => handleZoomButton(1.2), <ZoomIn size={17} key="i" />],
+            ['ซูมออก', () => handleZoomButton(1 / 1.2), <ZoomOut size={17} key="o" />],
+            ['จัดให้พอดีกรอบ', resetView, <Scan size={16} key="f" />],
+            [isFullscreen ? 'ออกจากเต็มจอ (Esc)' : 'ขยายเต็มจอ', () => setIsFullscreen((v) => !v), isFullscreen ? <Minimize2 size={16} key="m" /> : <Maximize2 size={16} key="m" />],
+          ] as const).map(([label, onClick, icon]) => (
+            <Tooltip key={label} content={label}>
+              <button
+                type="button"
+                onClick={onClick}
+                aria-label={label}
+                className="w-10 h-10 rounded-xl bg-white border border-slate-200 shadow-sm flex items-center justify-center text-[#272220] hover:bg-slate-50 cursor-pointer"
+              >
+                {icon}
+              </button>
+            </Tooltip>
+          ))}
         </div>
       </div>
 
@@ -877,6 +934,7 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
         />
       )}
     </div>
+    </>
   );
 });
 

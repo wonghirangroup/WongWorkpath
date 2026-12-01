@@ -1,0 +1,46 @@
+import { useSyncExternalStore } from 'react';
+import { useAppData } from '../../context/AppDataContext';
+import AddTaskModal from './AddTaskModal';
+import { displayName } from './CreateProjectModal';
+
+// งานเดี่ยว (2569-11-30): the add-task form for a task outside any project, opened from anywhere —
+// "สร้างใหม่ → งาน", the "งานส่วนตัว" tab ("จดงานส่วนตัว"), or ✎ on a งานเดี่ยว's popup. Mounted once in AppLayout.
+
+type Req = { private?: boolean; editTaskId?: string } | null;
+let req: Req = null;
+const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((l) => l());
+export function openStandaloneTask(opts: { private?: boolean; editTaskId?: string } = {}) { req = opts; emit(); }
+const close = () => { req = null; emit(); };
+const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
+
+export default function StandaloneTaskHost() {
+  const open = useSyncExternalStore(subscribe, () => req);
+  const { currentUser, employees, projectTasks, documents, changeRequests, handleAddProjectTask, handleUpdateProjectTask, handleAddMeeting, handleAddDocument, handleRequestChange } = useAppData();
+  if (!currentUser) return null;
+  const editing = open?.editTaskId ? projectTasks.find((t) => t.id === open.editTaskId) : undefined;
+  return (
+    <AddTaskModal
+      standalone
+      defaultPrivate={Boolean(open?.private)}
+      initialMode="task"
+      isOpen={Boolean(open)}
+      onClose={close}
+      onSave={handleAddProjectTask}
+      onUpdateTask={handleUpdateProjectTask}
+      onAddMeeting={handleAddMeeting}
+      onCreateFolder={async () => ''} // a งานเดี่ยว has no project folder (the form hides that option)
+      documents={documents}
+      onAddDocument={handleAddDocument}
+      currentUserName={displayName(currentUser)}
+      tasks={projectTasks}
+      projectId=""
+      employees={employees}
+      currentUserId={currentUser.id}
+      isExecutive={currentUser.accountType === 'executive'}
+      editingTask={editing}
+      changeRequests={changeRequests}
+      onRequestChange={handleRequestChange}
+    />
+  );
+}

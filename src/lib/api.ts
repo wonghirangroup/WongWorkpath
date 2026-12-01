@@ -5,7 +5,7 @@ import type { ReminderEntityType } from './deadlineReminders';
 
 // Vite only exposes env vars prefixed VITE_ to client code — set in .env,
 // separate from the server-only DB_* vars that server/db.ts reads.
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? 'http://localhost:4000';
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? 'http://localhost:4000';
 
 export class ApiError extends Error {
   status: number;
@@ -54,7 +54,7 @@ export function setSessionExpiredHandler(handler: (() => void) | null): void {
 }
 
 // Drop-in replacement for fetch() that attaches the session token and reacts to a 401.
-async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
+export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
   const token = getAuthToken();
   const headers = new Headers(init.headers);
   if (token) headers.set('Authorization', `Bearer ${token}`);
@@ -266,7 +266,7 @@ export async function fetchProjects(): Promise<ProjectRow[]> {
 }
 
 export type CreateProjectPayload = Partial<
-  Pick<ProjectRow, 'id' | 'title' | 'description' | 'department' | 'type' | 'abbreviation' | 'priority' | 'budget' | 'ownerEmployeeIds' | 'memberEmployeeIds' | 'memberDuties' | 'docFolderId' | 'progress' | 'status' | 'parentProjectId'>
+  Pick<ProjectRow, 'id' | 'title' | 'description' | 'department' | 'type' | 'abbreviation' | 'priority' | 'budget' | 'ownerEmployeeIds' | 'memberEmployeeIds' | 'memberDuties' | 'docFolderId' | 'progress' | 'status' | 'parentProjectId' | 'templateId'>
 > & {
   title: string;
   startDate?: string | null;
@@ -451,6 +451,23 @@ export async function updateMeetingRemote(id: string, updates: Partial<Meeting>)
   }
   return data as Meeting;
 }
+
+// บันทึกการประชุม (sql/061)
+async function meetingNotesCall(path: string, init: RequestInit, fallback: string): Promise<Meeting & { sentTo?: number }> {
+  let res: Response;
+  try {
+    res = await authFetch(`${API_BASE_URL}/api/meetings/${path}`, { ...init, headers: { 'Content-Type': 'application/json' } });
+  } catch {
+    throw new ApiError('ไม่สามารถเชื่อมต่อระบบได้ กรุณาลองใหม่อีกครั้ง', 0);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.message ?? fallback, res.status);
+  return data;
+}
+export const saveMeetingNotesRemote = (id: string, notes: { notes: string; links: { label: string; url: string }[]; fileIds: string[] }) =>
+  meetingNotesCall(`${encodeURIComponent(id)}/notes`, { method: 'PUT', body: JSON.stringify(notes) }, 'บันทึกการประชุมไม่สำเร็จ');
+export const sendMeetingNotesRemote = (id: string) =>
+  meetingNotesCall(`${encodeURIComponent(id)}/notes/send`, { method: 'POST' }, 'ส่งบันทึกไม่สำเร็จ');
 
 export async function fetchProjectTasks(): Promise<ProjectTaskItem[]> {
   const res = await authFetch(`${API_BASE_URL}/api/project-tasks`);
@@ -727,6 +744,56 @@ export async function decideChangeRequest(
 // how the rest of the app already treats division/department as identity. Every mutation returns
 // the full, freshly-reloaded list so the caller can just setOrgDivisions(result) directly instead
 // of re-deriving the update locally.
+// หัวหน้าฝ่าย + ผู้แทน / วันลา (admin) — 2569-11-30
+export async function setDivisionHeadsRemote(division: string, headEmployeeId: string | null, deputyEmployeeId: string | null): Promise<OrgDivisionData[]> {
+  const res = await authFetch(`${API_BASE_URL}/api/org-structure/divisions/${encodeURIComponent(division)}/heads`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ headEmployeeId, deputyEmployeeId }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.message ?? 'บันทึกหัวหน้าฝ่ายไม่สำเร็จ', res.status);
+  return data as OrgDivisionData[];
+}
+export async function setEmployeeLeaveRemote(employeeId: string, until: string | null): Promise<void> {
+  const res = await authFetch(`${API_BASE_URL}/api/org-structure/leave/${encodeURIComponent(employeeId)}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ until }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.message ?? 'บันทึกวันลาไม่สำเร็จ', res.status);
+}
+
+// ปิดใช้งานบัญชี + โอนงาน (admin, 2569-12-01)
+export interface HandoverSummary { tasks: number; projects: number; divisions: string[] }
+export async function fetchHandoverSummary(employeeId: string): Promise<HandoverSummary> {
+  const res = await authFetch(`${API_BASE_URL}/api/employees/${encodeURIComponent(employeeId)}/handover`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.message ?? 'โหลดข้อมูลงานค้างไม่สำเร็จ', res.status);
+  return data;
+}
+export async function handoverEmployeeRemote(employeeId: string, toEmployeeId: string): Promise<HandoverSummary> {
+  const res = await authFetch(`${API_BASE_URL}/api/employees/${encodeURIComponent(employeeId)}/handover`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ toEmployeeId }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.message ?? 'โอนงานไม่สำเร็จ', res.status);
+  return data;
+}
+export async function setEmployeeActiveRemote(employeeId: string, active: boolean): Promise<Employee> {
+  const res = await authFetch(`${API_BASE_URL}/api/employees/${encodeURIComponent(employeeId)}/active`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.message ?? 'บันทึกไม่สำเร็จ', res.status);
+  return data;
+}
+
+// ภาพรวมระบบ (admin only on the server)
+export interface LoginActivity { employeeId: string; lastLoginAt: string | null; isActive: boolean }
+export async function fetchLoginActivity(): Promise<LoginActivity[]> {
+  const res = await authFetch(`${API_BASE_URL}/api/employees/login-activity`);
+  if (!res.ok) throw new ApiError('โหลดข้อมูลการเข้าใช้งานไม่สำเร็จ', res.status);
+  return res.json();
+}
+
 export async function fetchOrgStructure(): Promise<OrgDivisionData[]> {
   const res = await authFetch(`${API_BASE_URL}/api/org-structure`);
   if (!res.ok) throw new Error(`Failed to fetch org structure: ${res.status}`);
@@ -904,4 +971,153 @@ export async function setDeadlineReminderRemote(entityType: ReminderEntityType, 
     const data = await res.json().catch(() => ({}));
     throw new ApiError(data.message ?? 'บันทึกการเตือนไม่สำเร็จ', res.status);
   }
+}
+
+// --- อนุมัติโครงการ (server/routes/project-approvals.ts) -------------------------------------
+export type ProjectApprovalAction = 'submitted' | 'approved' | 'rejected' | 'withdrawn'
+  | 'close_requested' | 'closed' | 'close_rejected' | 'close_withdrawn' | 'reopen_requested' | 'reopened' | 'reopen_rejected';
+// Every step POST /api/project-approvals/:id/:step takes (server/routes/project-approvals.ts, sql/056).
+export type ProjectApprovalStep = 'submit' | 'withdraw' | 'approve' | 'reject'
+  | 'close_request' | 'close_withdraw' | 'close_approve' | 'close_reject' | 'reopen' | 'reopen_approve' | 'reopen_reject';
+
+export interface ProjectApprovalLog {
+  id: string;
+  projectId: string;
+  action: ProjectApprovalAction;
+  actorEmployeeId?: string;
+  note?: string;
+  createdAt: string;
+}
+
+async function approvalRequest<T>(path: string, method: 'GET' | 'POST', body: unknown, fallback: string): Promise<T> {
+  let res: Response;
+  try {
+    res = await authFetch(`${API_BASE_URL}/api/project-approvals/${path}`, {
+      method,
+      headers: method === 'POST' ? { 'Content-Type': 'application/json' } : undefined,
+      body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined,
+    });
+  } catch {
+    throw new ApiError('ไม่สามารถเชื่อมต่อระบบได้ กรุณาลองใหม่อีกครั้ง', 0);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.message ?? fallback, res.status);
+  return data as T;
+}
+
+export function fetchProjectApprovals(projectId: string): Promise<ProjectApprovalLog[]> {
+  return approvalRequest(encodeURIComponent(projectId), 'GET', undefined, 'โหลดประวัติการอนุมัติไม่สำเร็จ');
+}
+export function submitProjectApproval(projectId: string, note?: string): Promise<ProjectRow> {
+  return approvalRequest(`${encodeURIComponent(projectId)}/submit`, 'POST', { note }, 'ส่งขออนุมัติไม่สำเร็จ');
+}
+export function withdrawProjectApproval(projectId: string): Promise<ProjectRow> {
+  return approvalRequest(`${encodeURIComponent(projectId)}/withdraw`, 'POST', {}, 'ดึงคำขอคืนไม่สำเร็จ');
+}
+export function approveProject(projectId: string, note?: string): Promise<ProjectRow> {
+  return approvalRequest(`${encodeURIComponent(projectId)}/approve`, 'POST', { note }, 'อนุมัติโครงการไม่สำเร็จ');
+}
+export function projectApprovalStep(projectId: string, step: ProjectApprovalStep, text?: string): Promise<ProjectRow> {
+  return approvalRequest(`${encodeURIComponent(projectId)}/${step}`, 'POST', { note: text, reason: text }, 'ทำรายการไม่สำเร็จ');
+}
+// ผู้บริหาร's queue of close / reopen requests (anyone else gets []).
+export function fetchProjectRequests(): Promise<ProjectApprovalLog[]> {
+  return approvalRequest('requests', 'GET', undefined, 'โหลดคำขอไม่สำเร็จ');
+}
+export function rejectProject(projectId: string, reason: string): Promise<ProjectRow> {
+  return approvalRequest(`${encodeURIComponent(projectId)}/reject`, 'POST', { reason }, 'ตีกลับโครงการไม่สำเร็จ');
+}
+
+// ─── วงจรงาน: every step change goes through POST /api/project-tasks/:id/actions (server checks who may) ──
+export type TaskActionName = 'start' | 'submit' | 'pass' | 'approve' | 'send_back' | 'reopen' | 'flag' | 'unflag' | 'close_self'
+  | 'cancel' | 'reassign' | 'request_extension' | 'decide_extension' | 'request_give_back' | 'decide_give_back' | 'make_public' | 'move_to_project'
+  | 'add_relay' | 'relay_back' | 'accept' | 'split';
+export interface TaskActionBody { note?: string; fileIds?: string[]; reviewerIds?: string[]; to?: string; date?: string; approve?: boolean; projectId?: string; divisions?: string[];
+  items?: { title: string; assigneeId: string; important?: boolean }[] }
+
+// ─── Phase ของโครงการ (sql/060) ──
+export interface ProjectPhase { no: number; startedAt: string; closedAt?: string; closedBy?: string; summary?: string; carriedOver?: number; requirements: string[]; tasks: number; done: number }
+export interface ProjectRequirement { id: string; text: string; createdBy?: string; createdAt: string; usedPhaseNo?: number }
+export interface ProjectPhaseState { current: number; open: boolean; phases: ProjectPhase[]; requirements: ProjectRequirement[] }
+async function phaseCall<T>(path: string, init: RequestInit, fallback: string): Promise<T> {
+  let res: Response;
+  try {
+    res = await authFetch(`${API_BASE_URL}/api/projects/${path}`, { ...init, headers: { 'Content-Type': 'application/json' } });
+  } catch {
+    throw new ApiError('ไม่สามารถเชื่อมต่อระบบได้ กรุณาลองใหม่อีกครั้ง', 0);
+  }
+  if (res.status === 204) return undefined as T;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.message ?? fallback, res.status);
+  return data as T;
+}
+export const fetchProjectPhases = (projectId: string) => phaseCall<ProjectPhaseState>(`${encodeURIComponent(projectId)}/phases`, {}, 'โหลด Phase ไม่สำเร็จ');
+export const closeProjectPhase = (projectId: string, summary: string) =>
+  phaseCall<{ closed: number; carriedOver: number }>(`${encodeURIComponent(projectId)}/phases/close`, { method: 'POST', body: JSON.stringify({ summary }) }, 'ปิด Phase ไม่สำเร็จ');
+export const startProjectPhase = (projectId: string, requirementIds: string[]) =>
+  phaseCall<{ started: number; tasksCreated: number }>(`${encodeURIComponent(projectId)}/phases/start`, { method: 'POST', body: JSON.stringify({ requirementIds }) }, 'เริ่ม Phase ไม่สำเร็จ');
+export const addProjectRequirement = (projectId: string, text: string) =>
+  phaseCall<ProjectRequirement>(`${encodeURIComponent(projectId)}/requirements`, { method: 'POST', body: JSON.stringify({ text }) }, 'จด requirement ไม่สำเร็จ');
+export const deleteProjectRequirement = (projectId: string, reqId: string) =>
+  phaseCall<void>(`${encodeURIComponent(projectId)}/requirements/${encodeURIComponent(reqId)}`, { method: 'DELETE' }, 'ลบ requirement ไม่สำเร็จ');
+
+// คำขอในงาน (sql/057): ขอเลื่อนกำหนดส่ง / ขอคืนงาน — answered by whoever manages the task.
+export interface TaskRequest { id: string; kind: 'extension' | 'give_back'; requesterId: string; newDueDate?: string; reason: string; status: 'pending' | 'approved' | 'rejected' | 'withdrawn'; decidedBy?: string; decidedAt?: string; decisionNote?: string; createdAt: string }
+export async function fetchTaskRequests(taskId: string): Promise<TaskRequest[]> {
+  const res = await authFetch(`${API_BASE_URL}/api/project-tasks/${encodeURIComponent(taskId)}/requests`);
+  if (!res.ok) return [];
+  return res.json();
+}
+// ลบแล้ว: tasks deleted with their history kept (read-only).
+export type CancelledTask = ProjectTaskItem & { cancelledReason?: string; cancelledBy?: string; cancelledAt?: string };
+export async function fetchCancelledTasks(): Promise<CancelledTask[]> {
+  const res = await authFetch(`${API_BASE_URL}/api/project-tasks/cancelled`);
+  if (!res.ok) throw new ApiError('โหลดงานที่ลบแล้วไม่สำเร็จ', res.status);
+  return res.json();
+}
+export async function taskActionRemote(taskId: string, action: TaskActionName, body: TaskActionBody = {}): Promise<ProjectTaskItem> {
+  let res: Response;
+  try {
+    res = await authFetch(`${API_BASE_URL}/api/project-tasks/${encodeURIComponent(taskId)}/actions`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...body }),
+    });
+  } catch {
+    throw new ApiError('ไม่สามารถเชื่อมต่อระบบได้ กรุณาลองใหม่อีกครั้ง', 0);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.message ?? 'บันทึกไม่สำเร็จ', res.status);
+  return data as ProjectTaskItem;
+}
+export interface TaskEvent { id: string; actorId?: string; kind: string; note?: string; data?: { from?: string; to?: string; divisions?: string[]; count?: number }; at: string }
+export async function fetchTaskEvents(taskId: string): Promise<TaskEvent[]> {
+  const res = await authFetch(`${API_BASE_URL}/api/project-tasks/${encodeURIComponent(taskId)}/events`);
+  if (!res.ok) throw new ApiError('โหลดประวัติงานไม่สำเร็จ', res.status);
+  return res.json();
+}
+
+// ─── Task submission workflow (templates) — ⚠️ backend not built yet ─────────────────────────────
+// See docs/handoff/task-workflow-backend.md. Each call returns the updated task; until the server
+// has these routes they answer 404 and the page shows "ยังไม่เปิดใช้งาน" for that step.
+async function workflowRequest(taskId: string, action: string, body: object, fallback: string): Promise<ProjectTaskItem> {
+  let res: Response;
+  try {
+    res = await authFetch(`${API_BASE_URL}/api/project-tasks/${encodeURIComponent(taskId)}/workflow/${action}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError('ไม่สามารถเชื่อมต่อระบบได้ กรุณาลองใหม่อีกครั้ง', 0);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.message ?? fallback, res.status);
+  return data as ProjectTaskItem;
+}
+// Step 2 → 3: a reviewer passes a templated task on to the executives.
+export function workflowReviewPass(taskId: string, note?: string): Promise<ProjectTaskItem> {
+  return workflowRequest(taskId, 'review-pass', { note }, 'ส่งต่อผู้บริหารไม่สำเร็จ');
+}
+// Step 3: an executive approves (→ done) or sends it back (→ step 1 with a reason).
+export function workflowExecutiveDecide(taskId: string, decision: 'approve' | 'reject', note?: string): Promise<ProjectTaskItem> {
+  return workflowRequest(taskId, `executive-${decision}`, { note }, decision === 'approve' ? 'อนุมัติงานไม่สำเร็จ' : 'ส่งกลับให้แก้ไขไม่สำเร็จ');
 }

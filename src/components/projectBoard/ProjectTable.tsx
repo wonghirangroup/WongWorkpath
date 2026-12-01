@@ -1,36 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import { Eye, Trash2 } from 'lucide-react';
+import { ChevronRight, Trash2 } from 'lucide-react';
 import { Employee } from '../../types';
-import { ProjectRow, ProjectPriority } from './types';
-import { STATUS_DOT, STATUS_LABEL, STATUS_PILL, STATUS_ICON, PROJECT_PRIORITY_META } from './statusMeta';
-import { isOwner } from '../../lib/ownership';
-import { useConfirm } from '../../context/ConfirmContext';
-import Dropdown from '../Dropdown';
+import { ProjectRow } from './types';
+import { STATUS_DOT, STATUS_LABEL, STATUS_PILL } from './statusMeta';
 import Tooltip from '../Tooltip';
 import PeopleCell from './PeopleCell';
-
-// Dropdown is generic over string values only, so the numeric 1-5 scale is represented as
-// strings here and converted back to a number right at the onUpdatePriority call site below.
-const PRIORITY_DROPDOWN_OPTIONS: { value: string; label: string }[] = [
-  { value: '', label: 'ยังไม่มี' },
-  { value: '1', label: PROJECT_PRIORITY_META[1].label },
-  { value: '2', label: PROJECT_PRIORITY_META[2].label },
-  { value: '3', label: PROJECT_PRIORITY_META[3].label },
-  { value: '4', label: PROJECT_PRIORITY_META[4].label },
-  { value: '5', label: PROJECT_PRIORITY_META[5].label },
-];
-
-function formatBudget(budget: number | null): string {
-  if (budget === null) return 'ยังไม่มี';
-  return `฿${budget.toLocaleString('th-TH')}`;
-}
-
-// Left-edge accent bar: reserved for urgency alone (due within 2 days, or overdue) — status
-// itself is already fully carried by the pill, so this no longer doubles up on "completed".
-function rowAccentColor(row: ProjectRow): string | null {
-  if (row.daysUntilDue !== undefined && row.daysUntilDue <= 2) return '#F50C0C';
-  return null;
-}
+import ProgressBar from '../dashboard/ProgressBar';
+import { isProjectOverdue } from './ProjectOverview';
+import TemplateBadge from './TemplateBadge';
 
 interface ProjectTableProps {
   rows: ProjectRow[];
@@ -40,181 +16,108 @@ interface ProjectTableProps {
   // delete icon renders at all (a plain employee sees no icon there, not just a disabled one).
   canDelete: boolean;
   onDelete: (row: ProjectRow) => void;
-  onUpdatePriority: (row: ProjectRow, priority: ProjectPriority | null) => void;
-  currentUserId: string;
-  // ผู้บริหาร can always change priority inline, regardless of ownership.
-  isExecutive: boolean;
 }
 
-export default function ProjectTable({ rows, employees, onViewDetail, canDelete, onDelete, onUpdatePriority, currentUserId, isExecutive }: ProjectTableProps) {
-  const confirm = useConfirm();
-  // Same live-measurement technique as EmployeeManagement's table wrapper — a hardcoded
-  // calc(100vh - Npx) guess drifts whenever the toolbar/status-cards above it change height, so
-  // this keeps the table's bottom edge matching the sidebar's real bottom edge instead of
-  // guessing at it (still relevant even at 4 rows/page — e.g. a short viewport or extra rows from
-  // widened priority/status pills wrapping onto two lines).
-  const [tableMaxHeight, setTableMaxHeight] = useState<number>();
-  const tableWrapRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    function updateTableMaxHeight() {
-      if (!tableWrapRef.current) return;
-      const top = tableWrapRef.current.getBoundingClientRect().top;
-      setTableMaxHeight(window.innerHeight - top - 18);
-    }
-    updateTableMaxHeight();
-    window.addEventListener('resize', updateTableMaxHeight);
-    return () => window.removeEventListener('resize', updateTableMaxHeight);
-  }, [rows.length]);
-
+export function StatusPill({ status, late }: { status: string; late?: boolean }) {
+  const pill = late ? { bg: '#FBEFF1', text: '#9E3A4B' } : STATUS_PILL[status];
   return (
-    <div ref={tableWrapRef} style={{ maxHeight: tableMaxHeight }} className="bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] overflow-x-auto overflow-y-auto">
-      <table className="w-full text-sm border-collapse min-w-340">
-        <thead>
-          {/* Sticky lives on each <th> (not <thead>/<tr>, which position:sticky is inert on) —
-              same technique as EmployeeManagement/DocVault's own list tables — so the header stays
-              put while this box's own internal overflow-y scrolls the rows underneath it. */}
-          <tr className="bg-[#F9F9F9] text-[12px] font-semibold text-[#000000] border-b border-[#EDEEEF] whitespace-nowrap">
-            <th className="w-4 py-3 sticky top-0 z-20 bg-[#F9F9F9]"></th>
-            <th className="px-4 py-3 sticky top-0 z-20 bg-[#F9F9F9]">ลำดับ</th>
-            <th className="px-4 py-3 sticky top-0 z-20 bg-[#F9F9F9]">รหัส</th>
-            <th className="px-4 py-3 sticky top-0 z-20 bg-[#F9F9F9]">เรื่อง</th>
-            <th className="px-4 py-3 sticky top-0 z-20 bg-[#F9F9F9]">รายละเอียด</th>
-            <th className="px-4 py-3 sticky top-0 z-20 bg-[#F9F9F9]">งบประมาณ</th>
-            <th className="px-4 py-3 sticky top-0 z-20 bg-[#F9F9F9]">ระดับความสำคัญ</th>
-            <th className="px-4 py-3 sticky top-0 z-20 bg-[#F9F9F9]">ผู้รับผิดชอบหลัก</th>
-            <th className="px-4 py-3 sticky top-0 z-20 bg-[#F9F9F9]">ความคืบหน้า</th>
-            <th className="px-4 py-3 sticky top-0 z-20 bg-[#F9F9F9]">วันที่เริ่ม</th>
-            <th className="px-4 py-3 sticky top-0 z-20 bg-[#F9F9F9]">วันที่สิ้นสุด</th>
-            <th className="px-4 py-3 sticky top-0 z-20 bg-[#F9F9F9]">สร้างเมื่อ</th>
-            <th className="px-4 py-3 sticky top-0 z-20 bg-[#F9F9F9]">ผู้สร้าง</th>
-            <th className="px-4 py-3 sticky top-0 z-20 bg-[#F9F9F9]">สถานะ</th>
-            <th className="px-4 py-3 sticky top-0 z-20 bg-[#F9F9F9]">การกระทำ</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, index) => {
-            const pill = STATUS_PILL[row.status];
-            const StatusIcon = STATUS_ICON[row.status];
-            const showDueWarning = row.daysUntilDue !== undefined && row.daysUntilDue <= 2;
-            const accentColor = rowAccentColor(row);
-            const owners = row.ownerEmployeeIds.map((id) => employees.find((e) => e.id === id)).filter((e): e is Employee => Boolean(e));
-            const creator = row.createdByEmployeeId ? employees.find((e) => e.id === row.createdByEmployeeId) : undefined;
-            // `owners` already resolved each id against the real employee list, so reusing its ids
-            // here doubles as resolveValidIds — a deleted owner can't permanently lock the row.
-            const canEditPriority = isExecutive || isOwner(owners.map((o) => o.id), currentUserId);
-            return (
-              <tr
-                key={row.id}
-                onDoubleClick={() => onViewDetail(row)}
-                className="border-b border-[#EDEEEF] last:border-b-0 hover:bg-slate-50 cursor-pointer"
-              >
-                <td className="py-4">
-                  {accentColor && <span className="block w-1.5 h-9 rounded-full" style={{ backgroundColor: accentColor }} />}
-                </td>
-                <td className="px-4 py-4 text-[#6F6F6F]">{index + 1}</td>
-                <td className="px-4 py-4 text-[#6F6F6F] whitespace-nowrap">{row.code}</td>
-                <td className="px-4 py-4 font-medium text-[#272220] whitespace-nowrap">
-                  <button
-                    type="button"
-                    onClick={() => onViewDetail(row)}
-                    className="text-left hover:text-[#FF6537] hover:underline cursor-pointer"
-                  >
-                    {row.title}
-                  </button>
-                </td>
-                <td className="px-4 py-4 text-[#6F6F6F] max-w-55 truncate"><Tooltip content={row.description}><span className="block truncate">
-                  {row.description || 'ยังไม่มี'}
-                </span></Tooltip></td>
-                <td className="px-4 py-4 text-[#272220]">{formatBudget(row.budget)}</td>
-                <td className="px-4 py-4 whitespace-nowrap">
-                  <div className="w-28">
-                    <Tooltip content={canEditPriority ? undefined : 'ต้องขออนุมัติจากผู้รับผิดชอบก่อน — แก้ไขผ่านหน้ารายละเอียดโครงการ'}>
-                      <Dropdown
-                        value={row.priority != null ? String(row.priority) : ''}
-                        options={PRIORITY_DROPDOWN_OPTIONS}
-                        onChange={async (value) => {
-                          const newLabel = PRIORITY_DROPDOWN_OPTIONS.find((o) => o.value === value)?.label ?? value;
-                          const confirmed = await confirm({
-                            title: 'ยืนยันการเปลี่ยนความสำคัญ?',
-                            message: `เปลี่ยนความสำคัญของโครงการ "${row.title}" เป็น "${newLabel}"`,
-                            confirmLabel: 'เปลี่ยน',
-                          });
-                          if (confirmed) onUpdatePriority(row, value === '' ? null : Number(value) as ProjectPriority);
-                        }}
-                        placeholder="ยังไม่มี"
-                        disabled={!canEditPriority}
-                      />
+    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[12px] font-medium whitespace-nowrap" style={{ backgroundColor: pill.bg, color: pill.text }}>
+      <i className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: late ? '#E0566F' : STATUS_DOT[status] }} />
+      {late ? 'เลยกำหนด' : STATUS_LABEL[status]}
+    </span>
+  );
+}
+
+// SYNCZAG mockup (2569-11-26): the whole row opens the project — no "ดูรายละเอียด" column.
+// Rendered bare: ProjectBoard wraps it in the same card as the tabs and toolbar.
+export default function ProjectTable({ rows, employees, onViewDetail, canDelete, onDelete }: ProjectTableProps) {
+  return (
+    <>
+      {/* Phone: code + name + status as tappable rows. */}
+      <ul className="md:hidden divide-y divide-line">
+        {rows.map((row) => (
+          <li key={row.id}>
+            <button type="button" onClick={() => onViewDetail(row)} className="w-full text-left px-4 py-3 flex items-center gap-3 active:bg-soft cursor-pointer">
+              <span className="min-w-0 flex-1">
+                <span className="block text-[11px] text-ink-3 tabular-nums">{row.code}</span>
+                <span className="block text-sm font-semibold text-ink truncate">{row.title}</span>
+                <span className="mt-1 inline-flex"><StatusPill status={row.status} late={isProjectOverdue(row)} /></span>
+              </span>
+              <ChevronRight size={16} className="text-ink-3 shrink-0" />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="hidden md:block overflow-x-auto">
+        <table className="w-full table-fixed text-sm border-collapse min-w-[880px]">
+          <colgroup>
+            <col className="w-[12%]" />
+            <col className="w-[22%]" />
+            <col className="w-[10%]" />
+            <col className="w-[15%]" />
+            <col className="w-[14%]" />
+            <col className="w-[13%]" />
+            <col className="w-[10%]" />
+            {canDelete && <col className="w-[4%]" />}
+          </colgroup>
+          <thead>
+            <tr className="text-left text-[12px] font-medium text-ink-3 bg-soft border-y border-line whitespace-nowrap">
+              <th className="pl-5 pr-3 py-2.5 font-medium">รหัส</th>
+              <th className="px-3 py-2.5 font-medium">ชื่อโครงการ</th>
+              <th className="px-3 py-2.5 font-medium text-center">รูปแบบงาน</th>
+              <th className="px-3 py-2.5 font-medium">ผู้รับผิดชอบ</th>
+              <th className="px-3 py-2.5 font-medium text-center">สถานะ</th>
+              <th className="px-3 py-2.5 font-medium">ความคืบหน้า</th>
+              <th className="px-3 py-2.5 font-medium text-center">กำหนดส่ง</th>
+              {canDelete && <th aria-label="ลบ" />}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => {
+              const overdue = isProjectOverdue(row);
+              const owners = row.ownerEmployeeIds.map((id) => employees.find((e) => e.id === id)).filter((e): e is Employee => Boolean(e));
+              return (
+                <tr
+                  key={row.id}
+                  onClick={() => onViewDetail(row)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') onViewDetail(row); }}
+                  tabIndex={0}
+                  className="group border-b border-line last:border-b-0 hover:bg-soft cursor-pointer transition-colors focus-visible:outline-none focus-visible:bg-soft"
+                >
+                  <td className="pl-5 pr-3 py-3.5 text-[12px] text-ink-3 whitespace-nowrap tabular-nums">{row.code}</td>
+                  <td className="px-3 py-3.5">
+                    <Tooltip content={row.description || undefined}>
+                      <span className="block max-w-full truncate font-semibold text-ink group-hover:text-brand-ink">{row.title}</span>
                     </Tooltip>
-                  </div>
-                </td>
-                <td className="px-4 py-4 whitespace-nowrap">
-                  <PeopleCell people={owners} size={32} showRole />
-                </td>
-                <td className="px-4 py-4">
-                  {row.progress === null ? (
-                    <span className="text-[#6F6F6F]">ยังไม่มี</span>
-                  ) : (
-                    <div className="flex items-center gap-2 min-w-[120px]">
-                      <div className="flex-1 h-2 rounded-full bg-[#F0F0F0] overflow-hidden">
-                        <div
-                          className="h-full rounded-full"
-                          style={{ width: `${row.progress}%`, backgroundColor: STATUS_DOT[row.status] }}
-                        />
-                      </div>
-                      <span className="text-xs text-[#6F6F6F] w-8 text-right">{row.progress}%</span>
-                    </div>
-                  )}
-                </td>
-                <td className="px-4 py-4 text-[#272220] whitespace-nowrap">{row.startDate ?? 'ยังไม่มี'}</td>
-                <td className="px-4 py-4 text-[#272220] whitespace-nowrap">
-                  {showDueWarning && (
-                    <p className="text-xs font-medium text-[#F50C0C] mb-0.5">
-                      {row.daysUntilDue! < 0 ? 'เลยกำหนดแล้ว' : `อีก ${row.daysUntilDue} วัน`}
-                    </p>
-                  )}
-                  {row.endDate ?? 'ยังไม่มี'}
-                </td>
-                <td className="px-4 py-4 text-[#272220] whitespace-nowrap">{row.createdDate ?? 'ยังไม่มี'}</td>
-                <td className="px-4 py-4 whitespace-nowrap">
-                  <PeopleCell people={creator ? [creator] : []} size={32} showRole />
-                </td>
-                <td className="px-4 py-4 whitespace-nowrap">
-                  <span
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap"
-                    style={{ backgroundColor: pill.bg, color: pill.text }}
-                  >
-                    <StatusIcon size={12} strokeWidth={2} />
-                    {STATUS_LABEL[row.status]}
-                  </span>
-                </td>
-                <td className="px-4 py-4 whitespace-nowrap">
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => onViewDetail(row)}
-                      className="inline-flex items-center gap-1.5 text-[#6F6F6F] hover:text-[#FF6537] active:text-[#e2582f] text-xs font-medium cursor-pointer whitespace-nowrap transition-colors"
-                    >
-                      <Eye size={14} />
-                      ดูรายละเอียด
-                    </button>
-                    {canDelete && (
+                    {row.department && <span className="block text-[12px] text-ink-3 truncate">{row.department}</span>}
+                  </td>
+                  <td className="px-3 py-3.5 text-center"><TemplateBadge projectId={row.id} /></td>
+                  <td className="px-3 py-3.5 whitespace-nowrap"><PeopleCell people={owners} size={28} /></td>
+                  <td className="px-3 py-3.5 text-center"><StatusPill status={row.status} late={overdue} /></td>
+                  <td className="px-3 py-3.5">
+                    {row.progress === null ? <span className="text-xs text-ink-3">ยังไม่มี</span> : <ProgressBar progress={row.progress} color={overdue ? '#E0566F' : '#0041B8'} />}
+                  </td>
+                  <td className={`px-3 py-3.5 whitespace-nowrap text-center text-[12.5px] ${overdue ? 'font-semibold text-[#B42318]' : 'text-ink-2'}`}>{row.endDate ?? 'ยังไม่กำหนด'}</td>
+                  {canDelete && (
+                    <td className="pr-3 py-3.5 text-center">
                       <Tooltip content="ลบโครงการ">
                         <button
                           type="button"
-                          onClick={() => onDelete(row)}
-                          className="text-[#6F6F6F] hover:text-red-600 active:text-red-700 cursor-pointer transition-colors"
+                          onClick={(e) => { e.stopPropagation(); onDelete(row); }}
+                          aria-label={`ลบโครงการ ${row.title}`}
+                          className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-ink-3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-red-600 hover:bg-red-50 cursor-pointer transition"
                         >
-                          <Trash2 size={14} />
+                          <Trash2 size={15} />
                         </button>
                       </Tooltip>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }

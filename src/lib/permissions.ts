@@ -58,10 +58,18 @@ export function canEditOrDeleteTarget(actor: Pick<Employee, 'id' | 'accountType'
 // nothing else; every work module (dashboard included) is off-limits. "settings" stays reachable
 // for everyone regardless of role so an account can always manage its own profile/password.
 // executive is unaffected — still reaches every module, same as a plain employee.
+export const EXECUTIVE_ONLY_NAV = ['approvals', 'assign', 'flows'];
+// Back-office menus of admin/superadmin (2569-12-01) — executives reach the same sections as tabs in จัดการพนักงาน.
+export const ADMIN_ONLY_NAV = ['admin', 'org', 'logs'];
+
 export function isNavAllowedByRole(actor: Pick<Employee, 'accountType'>, navId: string): boolean {
   if (actor.accountType === 'admin' || actor.accountType === 'superadmin') {
-    return navId === 'employees' || navId === 'settings';
+    return navId === 'employees' || navId === 'settings' || ADMIN_ONLY_NAV.includes(navId);
   }
+  if (ADMIN_ONLY_NAV.includes(navId)) return false;
+  // Executive-only menus (redesign 2569-11-24): the approval queue, assigning work, and the
+  // department submission routes executives define.
+  if (EXECUTIVE_ONLY_NAV.includes(navId)) return actor.accountType === 'executive';
   return true;
 }
 

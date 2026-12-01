@@ -1,13 +1,16 @@
-import EmployeeManagement from '../components/EmployeeManagement';
+import EmployeeManagement, { EmployeeSection } from '../components/EmployeeManagement';
 import EmployeeDirectory from '../components/EmployeeDirectory';
 import { useAppData } from '../context/AppDataContext';
 import { canManageEmployees } from '../lib/permissions';
+import { useSearchParams } from 'react-router-dom';
 
-export default function EmployeesPage() {
+// admin/superadmin reach each section from its own sidebar menu (2569-12-01); executives keep the tabs.
+export default function EmployeesPage({ section }: { section?: EmployeeSection }) {
+  const [params] = useSearchParams();
   const { employees, auditLogs, currentUser, orgDivisions, handleAddEmployee, handleUpdateEmployee, handleDeleteEmployee } = useAppData();
 
   if (!currentUser || !canManageEmployees(currentUser)) {
-    return <EmployeeDirectory employees={employees} orgDivisions={orgDivisions} currentUserId={currentUser?.id} />;
+    return <EmployeeDirectory employees={employees.filter((e) => e.isActive !== false)} orgDivisions={orgDivisions} currentUserId={currentUser?.id} />;
   }
 
   return (
@@ -18,6 +21,7 @@ export default function EmployeesPage() {
       onAddEmployee={handleAddEmployee}
       onUpdateEmployee={handleUpdateEmployee}
       onDeleteEmployee={handleDeleteEmployee}
+      section={currentUser.accountType === 'admin' || currentUser.accountType === 'superadmin' ? (section === 'org' && params.get('view') === 'heads' ? 'heads' : section ?? 'employees') : undefined}
     />
   );
 }

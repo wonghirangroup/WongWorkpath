@@ -1,22 +1,19 @@
-import { Eye, Flag } from 'lucide-react';
+import { AlertTriangle, CalendarDays, Eye, Folder, Layers, UserRound } from 'lucide-react';
 import { Employee } from '../../types';
 import { ProjectRow } from './types';
 import { STATUS_DOT, STATUS_LABEL, STATUS_PILL, STATUS_ICON } from './statusMeta';
-import { getAvatarColor } from '../../lib/avatarColor';
+import { isProjectOverdue } from './ProjectOverview';
 import { displayName } from './CreateProjectModal';
+import EmployeeAvatar from '../EmployeeAvatar';
 import Tooltip from '../Tooltip';
 
-function formatBudget(budget: number | null): string {
-  if (budget === null) return 'ยังไม่มี';
-  return `฿${budget.toLocaleString('th-TH')}`;
-}
+const OVERDUE_RING = '#F97316';
 
-// SVG ring instead of a plain bar — reads at a glance from across a grid of cards the way a
-// linear bar buried in a row doesn't. Track is a light neutral; the fill uses the row's own
-// status color so it agrees with the dot, pill, and watermark icon everywhere else.
+// Progress ring — reads at a glance across a grid. Fill follows the status color (orange when late);
+// at 0% only the light track shows.
 function ProgressRing({ progress, color }: { progress: number; color: string }) {
-  const size = 84;
-  const stroke = 8;
+  const size = 72;
+  const stroke = 7;
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
   const clamped = Math.max(0, Math.min(100, progress));
@@ -24,20 +21,23 @@ function ProgressRing({ progress, color }: { progress: number; color: string }) 
 
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={radius} stroke="#F0F0F0" strokeWidth={stroke} fill="none" />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          stroke={color}
-          strokeWidth={stroke}
-          fill="none"
-          strokeDasharray={circumference}
-          strokeDashoffset={offset}
-          strokeLinecap="round"
-          style={{ transition: 'stroke-dashoffset 0.4s ease' }}
-        />
+      <svg width={size} height={size} className="-rotate-90" aria-hidden="true">
+        <circle cx={size / 2} cy={size / 2} r={radius} stroke="#EEF0F3" strokeWidth={stroke} fill="none" />
+        {clamped > 0 && (
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={radius}
+            stroke={color}
+            strokeWidth={stroke}
+            fill="none"
+            strokeDasharray={circumference}
+            strokeDashoffset={offset}
+            strokeLinecap="round"
+            className="sz-ring"
+            style={{ transition: 'stroke-dashoffset 0.4s ease', '--c': circumference } as React.CSSProperties}
+          />
+        )}
       </svg>
       <div className="absolute inset-0 flex items-center justify-center">
         <span className="text-sm font-bold text-[#272220]">{clamped}%</span>
@@ -46,13 +46,13 @@ function ProgressRing({ progress, color }: { progress: number; color: string }) 
   );
 }
 
-// One label/value line — used for every field the table shows, so the card carries the same
-// information, just laid out for a grid tile instead of a row.
-function InfoRow({ label, value, valueClassName = 'text-[#272220]' }: { label: string; value: string; valueClassName?: string }) {
+function Field({ icon: Icon, label, value, valueClassName = 'text-[#272220]' }: { icon: typeof CalendarDays; label: string; value: string; valueClassName?: string }) {
   return (
-    <div className="flex items-center justify-between gap-3 text-xs">
-      <span className="text-[#6F6F6F] shrink-0">{label}</span>
-      <span className={`font-medium text-right truncate ${valueClassName}`}>{value}</span>
+    <div className="grid grid-cols-[16px_4.5rem_8px_minmax(0,1fr)] items-center gap-x-1.5 text-xs">
+      <Icon size={14} className="text-[#6F6F6F]" />
+      <span className="text-[#515151] whitespace-nowrap">{label}</span>
+      <span className="text-[#6F6F6F]">:</span>
+      <span className={`font-medium truncate ${valueClassName}`}>{value}</span>
     </div>
   );
 }
@@ -60,98 +60,84 @@ function InfoRow({ label, value, valueClassName = 'text-[#272220]' }: { label: s
 interface ProjectCardProps {
   row: ProjectRow;
   employees: Employee[];
+  // Tasks of this project: finished / all — shown as "ขั้นตอน".
+  steps: { done: number; total: number };
   onViewDetail: () => void;
 }
 
-export default function ProjectCard({ row, employees, onViewDetail }: ProjectCardProps) {
-  const ringColor = STATUS_DOT[row.status];
+export default function ProjectCard({ row, employees, steps, onViewDetail }: ProjectCardProps) {
+  const overdue = isProjectOverdue(row);
   const pill = STATUS_PILL[row.status];
   const StatusIcon = STATUS_ICON[row.status];
-  const showDueWarning = row.daysUntilDue !== undefined && row.daysUntilDue <= 2;
-  const owners = row.ownerEmployeeIds.map((id) => employees.find((e) => e.id === id)).filter((e): e is Employee => Boolean(e));
-  const [owner, ...restOwners] = owners;
-  const ownerName = owner ? displayName(owner) : null;
-  const ownerNamesLabel = owners.length > 0 ? owners.map((o) => displayName(o)).join(', ') : null;
 
-  // Whole-card onClick (not role="button"/tabIndex) so mouse users get the click target the
-  // hover-lift already implies, without creating a second, redundant focus stop alongside the
-  // real "ดูรายละเอียด" button below — that button stays the one keyboard/screen-reader path in.
+  const byId = (id: string) => employees.find((e) => e.id === id);
+  const owners = row.ownerEmployeeIds.map(byId).filter((e): e is Employee => Boolean(e));
+  // Team = owners first, then members (no duplicates) — the avatar stack at the bottom.
+  const teamIds = [...new Set([...row.ownerEmployeeIds, ...(row.memberEmployeeIds ?? [])])];
+  const team = teamIds.map(byId).filter((e): e is Employee => Boolean(e));
+  const shown = team.slice(0, 2);
+  const extra = team.length - shown.length;
+  const ownerLabel = owners.length === 0 ? 'ยังไม่มี' : `คุณ${displayName(owners[0])}${owners.length > 1 ? ` +${owners.length - 1}` : ''}`;
+
+  // Whole-card click opens the project; the "ดูรายละเอียด" button stays the keyboard path in.
   return (
     <div
       onClick={onViewDetail}
-      className="relative bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] p-5 space-y-3 hover:-translate-y-1 hover:shadow-lg transition-all cursor-pointer"
+      className="relative bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.08)] px-4 pt-4 pb-3.5 flex flex-col gap-3 hover:-translate-y-0.5 hover:shadow-[0px_10px_22px_-10px_rgba(0,0,0,0.22)] transition-[translate,box-shadow] duration-200 cursor-pointer"
     >
-      {showDueWarning && (
-        <Tooltip content={row.daysUntilDue! < 0 ? 'เลยกำหนดแล้ว' : `ใกล้ครบกำหนด (อีก ${row.daysUntilDue} วัน)`}>
-          <div
-            className="absolute -top-2 -left-2 w-6 h-6 rounded-full bg-[#F50C0C] flex items-center justify-center shadow-md ring-2 ring-white z-10"
-          >
-            <Flag size={11} className="text-white fill-white" />
-          </div>
-        </Tooltip>
-      )}
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <span className="text-[11px] text-[#6F6F6F]">{row.code}</span>
-          <h3 className="font-bold text-[#272220] truncate">{row.title}</h3>
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="flex items-center gap-1.5 text-[11px] text-[#515151]">
+            <Folder size={14} className="text-[#0066FF] shrink-0" />
+            <span className="truncate">{row.code}</span>
+          </p>
+          <h3 className="text-[17px] font-bold text-[#272220] truncate mt-1 leading-tight">{row.title}</h3>
         </div>
-        <span
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0"
-          style={{ backgroundColor: pill.bg, color: pill.text }}
-        >
-          <StatusIcon size={11} strokeWidth={2} />
-          {STATUS_LABEL[row.status]}
-        </span>
+        {overdue ? (
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 bg-[#FEE2E2] text-[#DC2626]">
+            <AlertTriangle size={11} strokeWidth={2.2} />
+            เกินกำหนด
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0" style={{ backgroundColor: pill.bg, color: pill.text }}>
+            <StatusIcon size={11} strokeWidth={2} />
+            {STATUS_LABEL[row.status]}
+          </span>
+        )}
       </div>
 
-      {row.description && <p className="text-xs text-[#6F6F6F] -mt-1.5">{row.description}</p>}
-
-      <div className="flex items-center gap-4 pt-1 border-t border-slate-50">
-        <ProgressRing progress={row.progress ?? 0} color={ringColor} />
-        <div className="flex-1 min-w-0 space-y-1.5">
-          <InfoRow label="ผู้รับผิดชอบหลัก" value={ownerNamesLabel ?? 'ยังไม่มี'} />
-          <InfoRow label="งบประมาณ" value={formatBudget(row.budget)} />
-          <InfoRow label="วันที่เริ่ม" value={row.startDate ?? 'ยังไม่มี'} />
-          <InfoRow
-            label="วันที่สิ้นสุด"
-            value={showDueWarning ? `${row.endDate} (${row.daysUntilDue! < 0 ? 'เลยกำหนดแล้ว' : `อีก ${row.daysUntilDue} วัน`})` : row.endDate ?? 'ยังไม่มี'}
-            valueClassName={showDueWarning ? 'text-[#F50C0C]' : 'text-[#272220]'}
-          />
-          <InfoRow label="สร้างเมื่อ" value={row.createdDate ?? 'ยังไม่มี'} />
+      <div className="flex items-center gap-4 border-t border-slate-100 pt-3">
+        <ProgressRing progress={row.progress ?? 0} color={overdue ? OVERDUE_RING : STATUS_DOT[row.status]} />
+        <div className="flex-1 min-w-0 space-y-2">
+          <Field icon={CalendarDays} label="กำหนดเสร็จ" value={row.endDate ?? 'ยังไม่กำหนด'} valueClassName={overdue ? 'text-[#DC2626]' : 'text-[#272220]'} />
+          <Field icon={UserRound} label="ผู้รับผิดชอบ" value={ownerLabel} />
+          <Field icon={Layers} label="ขั้นตอน" value={`${steps.done} / ${steps.total}`} />
         </div>
       </div>
 
-      <div className="flex items-center justify-between pt-2 border-t border-slate-50">
-        {owner && ownerName ? (
-          <Tooltip content={ownerNamesLabel ?? ownerName}>
-            <span className="flex items-center -space-x-2 shrink-0">
-              {owner.avatar ? (
-                <img src={owner.avatar} alt="" className="w-8 h-8 rounded-full object-cover ring-2 ring-white shrink-0" />
-              ) : (
-                <div
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold ring-2 ring-white shrink-0"
-                  style={{ backgroundColor: getAvatarColor(ownerName) }}
-                >
-                  {ownerName.trim().charAt(0).toUpperCase()}
-                </div>
-              )}
-              {restOwners.length > 0 && (
-                <span className="w-8 h-8 rounded-full bg-slate-200 text-slate-600 text-[11px] font-bold flex items-center justify-center ring-2 ring-white shrink-0">
-                  +{restOwners.length}
+      <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+        {team.length > 0 ? (
+          <Tooltip content={team.map((e) => displayName(e)).join(', ')}>
+            <span className="flex items-center -space-x-1.5">
+              {shown.map((e) => (
+                <span key={e.id} className="rounded-full ring-2 ring-white">
+                  {e.avatar ? <img src={e.avatar} alt="" className="w-7 h-7 rounded-full object-cover" /> : <EmployeeAvatar name={e.name} sizePx={28} />}
                 </span>
+              ))}
+              {extra > 0 && (
+                <span className="w-7 h-7 rounded-full bg-slate-100 text-[#515151] text-[11px] font-bold flex items-center justify-center ring-2 ring-white">+{extra}</span>
               )}
             </span>
           </Tooltip>
         ) : (
           <span className="text-xs text-[#6F6F6F]">ยังไม่มีผู้รับผิดชอบ</span>
         )}
-
         <button
           type="button"
-          onClick={onViewDetail}
-          className="inline-flex items-center gap-1.5 border border-[#E5E5E5] text-[#6F6F6F] hover:text-[#FF6537] hover:border-[#FFD5C2] hover:bg-orange-50 active:text-[#e2582f] text-xs font-semibold rounded-lg px-3 py-1.5 cursor-pointer transition-colors shrink-0"
+          onClick={(e) => { e.stopPropagation(); onViewDetail(); }}
+          className="inline-flex items-center gap-1.5 h-8 border border-slate-200 text-xs font-medium text-[#6F6F6F] hover:text-[#272220] hover:border-slate-300 hover:bg-slate-50 rounded-lg px-3 cursor-pointer transition-colors shrink-0"
         >
-          <Eye size={13} />
+          <Eye size={14} />
           ดูรายละเอียด
         </button>
       </div>

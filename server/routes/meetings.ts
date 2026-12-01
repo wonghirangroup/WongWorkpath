@@ -36,6 +36,32 @@ interface MeetingRowDb extends RowDataPacket {
   status: 'scheduled' | 'cancelled';
   cancellation_reason: string | null;
   cancelled_by: string | null;
+  visibility: string;
+  notes: string | null;
+  notes_links: string | null;
+  notes_file_ids: string | null;
+  notes_updated_by: string | null;
+  notes_updated_at: string | null;
+  notes_sent_at: string | null;
+}
+
+// ประชุมส่วนตัว (sql/061): seen by its creator and attendees alone — anyone else gets 404, executives included.
+type SeeRow = { visibility?: string; created_by: string | null; attendee_ids: string | null };
+function inMeeting(r: SeeRow, me: string | undefined): boolean {
+  return !!me && (r.created_by === me || (r.attendee_ids ? JSON.parse(r.attendee_ids) as string[] : []).includes(me));
+}
+function canSeeMeeting(r: SeeRow, me: string | undefined): boolean {
+  return r.visibility !== 'private' || inMeeting(r, me);
+}
+// Drive files attached to the notes of a meeting someone can see open for them too (documents.ts GET).
+export async function meetingDocIdsVisibleTo(me: string): Promise<Set<string>> {
+  const [rows] = await pool.query<RowDataPacket[]>('SELECT visibility, created_by, attendee_ids, notes_file_ids FROM meeting WHERE notes_file_ids IS NOT NULL');
+  const ids = new Set<string>();
+  for (const r of rows) {
+    if (!canSeeMeeting(r as unknown as SeeRow, me)) continue;
+    for (const id of JSON.parse(r.notes_file_ids) as string[]) ids.add(id);
+  }
+  return ids;
 }
 
 // Same JSON-array-as-TEXT convention as project.member_employee_ids.
@@ -65,17 +91,24 @@ function toMeeting(r: MeetingRowDb) {
     status: r.status,
     cancellationReason: r.cancellation_reason ?? undefined,
     cancelledBy: r.cancelled_by ?? undefined,
+    visibility: r.visibility === 'private' ? 'private' : 'public',
+    notes: r.notes ?? undefined,
+    notesLinks: r.notes_links ? JSON.parse(r.notes_links) : [],
+    notesFileIds: r.notes_file_ids ? JSON.parse(r.notes_file_ids) : [],
+    notesUpdatedBy: r.notes_updated_by ?? undefined,
+    notesUpdatedAt: r.notes_updated_at ?? undefined,
+    notesSentAt: r.notes_sent_at ?? undefined,
   };
 }
 
-const SELECT_FIELDS = `id, project_id, task_id, department, title, description, date, start_time, end_time, attendee_ids, location, location_link, meeting_link, created_by, status, cancellation_reason, cancelled_by`;
+const SELECT_FIELDS = `id, project_id, task_id, department, title, description, date, start_time, end_time, attendee_ids, location, location_link, meeting_link, created_by, status, cancellation_reason, cancelled_by, visibility, notes, notes_links, notes_file_ids, notes_updated_by, notes_updated_at, notes_sent_at`;
 
-meetingsRouter.get('/', async (_req, res) => {
+meetingsRouter.get('/', async (req, res) => {
   try {
     const [rows] = await pool.query<MeetingRowDb[]>(
       `SELECT ${SELECT_FIELDS} FROM meeting ORDER BY date DESC, start_time DESC`
     );
-    res.json(rows.map(toMeeting));
+    res.json(rows.filter((r) => canSeeMeeting(r, req.actorId)).map(toMeeting));
   } catch (err) {
     console.error('GET /api/meetings failed:', err);
     res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
@@ -100,12 +133,14 @@ meetingsRouter.post('/', async (req, res) => {
     const now = nowBangkokDateTime();
     await pool.query(
       `INSERT INTO meeting
-         (id, project_id, task_id, department, title, description, date, start_time, end_time, attendee_ids, location, location_link, meeting_link, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, project_id, task_id, department, title, description, date, start_time, end_time, attendee_ids, location, location_link, meeting_link, created_by, visibility, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id, m.projectId || null, m.taskId || null, m.department?.trim() || null, m.title.trim(), m.description?.trim() || null, m.date, m.startTime,
         m.endTime || null, attendeeIds.length ? JSON.stringify(attendeeIds) : null, m.location?.trim() || null,
-        m.locationLink?.trim() || null, m.meetingLink?.trim() || null, req.actorId, now, now,
+        m.locationLink?.trim() || null, m.meetingLink?.trim() || null, req.actorId,
+        // ส่วนตัว only for a meeting not tied to a project (ผู้ใช้เลือกแบบ ก 2569-12-01).
+        !m.projectId && m.visibility === 'private' ? 'private' : 'public', now, now,
       ]
     );
 
@@ -153,13 +188,22 @@ meetingsRouter.put('/:id', async (req, res) => {
     values.push('scheduled', null, null);
   }
 
-  if (fields.length === 0) {
+  if (fields.length === 0 && !('visibility' in m)) {
     return res.status(400).json({ message: 'ไม่มีข้อมูลที่จะอัปเดต' });
   }
 
   try {
-    const [[existing]] = await pool.query<MeetingRowDb[]>('SELECT project_id, task_id FROM meeting WHERE id = ?', [req.params.id]);
-    if (!existing) return res.status(404).json({ message: 'ไม่พบการประชุมนี้' });
+    const [[existing]] = await pool.query<MeetingRowDb[]>('SELECT project_id, task_id, visibility, created_by, attendee_ids FROM meeting WHERE id = ?', [req.params.id]);
+    if (!existing || !canSeeMeeting(existing, req.actorId)) return res.status(404).json({ message: 'ไม่พบการประชุมนี้' });
+    // ส่วนตัว/สาธารณะ: the creator only · a meeting tied to a project is always public.
+    const nextProject = 'projectId' in m ? m.projectId || null : existing.project_id;
+    if ('visibility' in m) {
+      if (existing.created_by !== req.actorId) return res.status(403).json({ message: 'เปลี่ยนเป็นส่วนตัว/สาธารณะได้เฉพาะคนสร้างนัด' });
+      if (m.visibility === 'private' && nextProject) return res.status(400).json({ message: 'ประชุมในโครงการตั้งเป็นส่วนตัวไม่ได้' });
+      fields.push('visibility = ?'); values.push(m.visibility === 'private' ? 'private' : 'public');
+    } else if (nextProject && existing.visibility === 'private') {
+      fields.push('visibility = ?'); values.push('public');
+    }
     // Re-check the project/task pairing against whatever the meeting will look like after this edit.
     if ('projectId' in m || 'taskId' in m) {
       const nextProjectId = 'projectId' in m ? m.projectId || null : existing.project_id;
@@ -180,12 +224,69 @@ meetingsRouter.put('/:id', async (req, res) => {
   }
 });
 
+// ── บันทึกการประชุม (sql/061) — the creator and every attendee write it; "ส่งให้ผู้เข้าร่วม" notifies the rest. ──
+const URL_RE = /^https?:\/\/\S+$/i;
+meetingsRouter.put('/:id/notes', async (req, res) => {
+  const me = req.actorId as string;
+  const b = req.body ?? {};
+  const notes = typeof b.notes === 'string' ? b.notes.trim() : '';
+  const links = (Array.isArray(b.links) ? b.links : [])
+    .map((l: unknown) => (typeof l === 'object' && l ? l as Record<string, unknown> : {}))
+    .map((l: Record<string, unknown>) => ({ label: typeof l.label === 'string' ? l.label.trim().slice(0, 120) : '', url: typeof l.url === 'string' ? l.url.trim() : '' }))
+    .filter((l: { url: string }) => l.url);
+  const fileIds: string[] = Array.isArray(b.fileIds) ? b.fileIds.filter((x: unknown): x is string => typeof x === 'string') : [];
+  if (notes.length > 20000) return res.status(400).json({ message: 'บันทึกยาวเกินไป' });
+  if (links.length > 20 || fileIds.length > 20) return res.status(400).json({ message: 'แนบได้ไม่เกิน 20 รายการ' });
+  if (links.some((l: { url: string }) => !URL_RE.test(l.url))) return res.status(400).json({ message: 'ลิงก์ต้องขึ้นต้นด้วย http:// หรือ https://' });
+  try {
+    const [[m]] = await pool.query<MeetingRowDb[]>('SELECT id, visibility, created_by, attendee_ids, status FROM meeting WHERE id = ?', [req.params.id]);
+    if (!m || !canSeeMeeting(m, me)) return res.status(404).json({ message: 'ไม่พบการประชุมนี้' });
+    if (!inMeeting(m, me)) return res.status(403).json({ message: 'เขียนบันทึกได้เฉพาะคนนัดและผู้เข้าร่วม' });
+    if (m.status === 'cancelled') return res.status(409).json({ message: 'การประชุมนี้ถูกยกเลิกแล้ว' });
+    if (fileIds.length) {
+      const [docs] = await pool.query<RowDataPacket[]>('SELECT id FROM document WHERE id IN (?)', [fileIds]);
+      if (docs.length !== new Set(fileIds).size) return res.status(400).json({ message: 'ไม่พบไฟล์บางไฟล์' });
+    }
+    await pool.query('UPDATE meeting SET notes = ?, notes_links = ?, notes_file_ids = ?, notes_updated_by = ?, notes_updated_at = ?, updated_at = ? WHERE id = ?',
+      [notes || null, links.length ? JSON.stringify(links) : null, fileIds.length ? JSON.stringify([...new Set(fileIds)]) : null, me, nowBangkokDateTime(), nowBangkokDateTime(), m.id]);
+    const [[row]] = await pool.query<MeetingRowDb[]>(`SELECT ${SELECT_FIELDS} FROM meeting WHERE id = ?`, [m.id]);
+    res.json(toMeeting(row));
+  } catch (err) {
+    console.error('PUT /api/meetings/:id/notes failed:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
+  }
+});
+
+meetingsRouter.post('/:id/notes/send', async (req, res) => {
+  const me = req.actorId as string;
+  try {
+    const [[m]] = await pool.query<MeetingRowDb[]>('SELECT id, title, project_id, visibility, created_by, attendee_ids, notes, notes_links, notes_file_ids FROM meeting WHERE id = ?', [req.params.id]);
+    if (!m || !canSeeMeeting(m, me)) return res.status(404).json({ message: 'ไม่พบการประชุมนี้' });
+    if (!inMeeting(m, me)) return res.status(403).json({ message: 'ส่งบันทึกได้เฉพาะคนนัดและผู้เข้าร่วม' });
+    if (!m.notes && !m.notes_links && !m.notes_file_ids) return res.status(409).json({ message: 'ยังไม่มีบันทึกการประชุม' });
+    const now = nowBangkokDateTime();
+    const targets = new Set([m.created_by, ...(m.attendee_ids ? JSON.parse(m.attendee_ids) as string[] : [])].filter((x): x is string => !!x && x !== me));
+    for (const target of targets) {
+      await pool.query(
+        `INSERT INTO notification (id, target_employee_id, title, message, type, category, link_type, link_id, is_read, created_at)
+         VALUES (?, ?, 'บันทึกการประชุม', ?, 'info', 'meeting', ?, ?, FALSE, ?)`,
+        [newId('notif'), target, `สรุปการประชุม "${m.title}" พร้อมแล้ว`, m.project_id ? 'project' : null, m.project_id, now]);
+    }
+    await pool.query('UPDATE meeting SET notes_sent_at = ? WHERE id = ?', [now, m.id]);
+    const [[row]] = await pool.query<MeetingRowDb[]>(`SELECT ${SELECT_FIELDS} FROM meeting WHERE id = ?`, [m.id]);
+    res.json({ ...toMeeting(row), sentTo: targets.size });
+  } catch (err) {
+    console.error('POST /api/meetings/:id/notes/send failed:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
+  }
+});
+
 meetingsRouter.delete('/:id', async (req, res) => {
   try {
     // The app cancels a meeting by updating its status and never calls this route, so it can be strict:
     // only whoever created the meeting, or an admin / Super Admin / ผู้บริหาร, may remove one outright.
-    const [[existing]] = await pool.query<RowDataPacket[]>('SELECT created_by FROM meeting WHERE id = ?', [req.params.id]);
-    if (!existing) return res.status(404).json({ message: 'ไม่พบการประชุมนี้' });
+    const [[existing]] = await pool.query<RowDataPacket[]>('SELECT created_by, visibility, attendee_ids FROM meeting WHERE id = ?', [req.params.id]);
+    if (!existing || !canSeeMeeting(existing as unknown as SeeRow, req.actorId)) return res.status(404).json({ message: 'ไม่พบการประชุมนี้' });
     const isCreator = Boolean(existing.created_by) && existing.created_by === req.actorId;
     if (!isCreator && !(await isEmployeeManagerActor(req.actorId))) {
       return res.status(403).json({ message: 'ลบการประชุมได้เฉพาะผู้สร้างนัดหรือแอดมิน' });

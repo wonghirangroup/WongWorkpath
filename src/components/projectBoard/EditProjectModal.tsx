@@ -1,20 +1,22 @@
 import { useState, FormEvent, KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
+import PeoplePicker from '../ui/PeoplePicker';
+import { BTN, BTN_PRI } from '../ui/wp';
 import { AnimatePresence, motion } from 'motion/react';
-import { X, ArrowRight } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useEscapeToClose } from '../../lib/useEscapeToClose';
 import ThaiDatePicker from '../ThaiDatePicker';
 import { Employee } from '../../types';
 import { ProjectRow, CustomProjectStatus, CustomProjectType } from './types';
 import { STATUS_LABEL, PROJECT_TYPE_META, PROJECT_TYPE_OPTIONS } from './statusMeta';
+import { isApprovalGated, selectableProjectStatuses } from '../../lib/projectApproval';
 import {
-  EmployeeMultiSelect,
-  PRIORITY_OPTIONS,
   Priority,
   STATUS_OPTIONS,
   getUniqueTitle,
   displayName,
 } from './CreateProjectModal';
+import PriorityPicker from './PriorityPicker';
 import { ApiError, ChangeRequest } from '../../lib/api';
 import { formatThousands } from '../../lib/numberFormat';
 import { isOwner, resolveValidIds } from '../../lib/ownership';
@@ -50,7 +52,7 @@ interface EditProjectModalProps {
   ) => Promise<void>;
 }
 
-const inputClass = 'w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]';
+const inputClass = 'w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]';
 
 // Single-screen edit form (not the create wizard's 3 steps) — editing an existing project should
 // show every field at once rather than re-running a step-by-step flow each time. Only fields the
@@ -194,10 +196,9 @@ export default function EditProjectModal({ isOpen, onClose, row, employees, onSa
             <div className="flex justify-between items-center px-5 pt-5 pb-3 shrink-0 border-b border-slate-100">
               <div>
                 <div className="flex items-center gap-2">
-                  <h3 id="edit-project-title" className="text-sm font-bold text-slate-800">แก้ไขโครงการ</h3>
-                  <span className="text-[11px] font-bold text-[#FF6537] bg-[#FFF1EC] px-2 py-0.5 rounded-full">{row.code}</span>
+                  <h3 id="edit-project-title" className="text-[19px] font-bold text-ink">แก้ไขโครงการ</h3>
+                  <span className="text-[12px] text-ink-3 tabular-nums">{row.code}</span>
                 </div>
-                <p className="text-[11px] text-[#6F6F6F] mt-0.5">ปรับข้อมูลโครงการแล้วกดบันทึกเพื่อยืนยัน</p>
               </div>
               <button onClick={onClose} className="text-slate-500 hover:text-slate-800 cursor-pointer" type="button" aria-label="ปิดหน้าต่างแก้ไขโครงการ">
                 <X size={18} />
@@ -211,7 +212,7 @@ export default function EditProjectModal({ isOpen, onClose, row, employees, onSa
                   <div className="flex flex-col gap-3 min-w-0">
                     <div>
                       <label className="block text-[#272220] font-bold text-[11px] mb-1">
-                        ชื่อโครงการ <span className="text-[#FF6537]">*</span>
+                        ชื่อโครงการ <span className="text-[#0066FF]">*</span>
                       </label>
                       <input
                         type="text"
@@ -229,7 +230,7 @@ export default function EditProjectModal({ isOpen, onClose, row, employees, onSa
                         className={inputClass}
                       />
                       {renameNotice && (
-                        <p className="text-xs font-semibold text-[#FF6537] mt-1.5">ℹ️ {renameNotice}</p>
+                        <p className="text-xs font-semibold text-[#0066FF] mt-1.5">ℹ️ {renameNotice}</p>
                       )}
                     </div>
 
@@ -274,7 +275,7 @@ export default function EditProjectModal({ isOpen, onClose, row, employees, onSa
                     {isSubProject && (
                       <div>
                         <label className="block text-[#272220] font-bold text-[11px] mb-1">
-                          โครงการหลัก <span className="text-[#FF6537]">*</span>
+                          โครงการหลัก <span className="text-[#0066FF]">*</span>
                         </label>
                         {topLevelProjects.length === 0 ? (
                           <p className="text-xs text-[#6F6F6F] bg-slate-50 border border-[#E5E5E5] rounded-lg px-3 py-2.5">
@@ -311,59 +312,30 @@ export default function EditProjectModal({ isOpen, onClose, row, employees, onSa
                         <Dropdown<string>
                           value={status}
                           onChange={setStatus}
-                          options={[
-                            ...STATUS_OPTIONS.map((s) => ({ value: s, label: STATUS_LABEL[s] })),
-                            ...customStatuses.map((s) => ({ value: s.id, label: s.label })),
-                          ]}
+                          options={selectableProjectStatuses(
+                            [...STATUS_OPTIONS, ...customStatuses.map((s) => s.id)],
+                            row.status,
+                            isExecutive
+                          ).map((s) => ({ value: s, label: STATUS_LABEL[s] }))}
                         />
+                        {!isExecutive && isApprovalGated(row.status) && (
+                          <p className="text-[11px] text-[#6F6F6F] mt-1">ยังไม่ได้รับอนุมัติ — เริ่มดำเนินการได้หลังผู้บริหารอนุมัติ</p>
+                        )}
                       </div>
                     </div>
 
-                    <div>
-                      <div className="flex items-baseline justify-between mb-1">
-                        <label className="block text-[#272220] font-bold text-[11px]">ระดับความสำคัญ</label>
-                        <span className="text-[11px] text-[#6F6F6F]">1 = สำคัญที่สุด, 5 = สำคัญน้อยที่สุด</span>
-                      </div>
-                      <div className="flex gap-2">
-                        {PRIORITY_OPTIONS.map((p) => (
-                          <button
-                            key={p.value}
-                            type="button"
-                            onClick={() => setPriority((current) => (current === p.value ? null : p.value))}
-                            className={`flex-1 h-9 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
-                              priority === p.value ? p.activeClass : 'border-[#E5E5E5] text-[#6F6F6F] hover:bg-slate-50'
-                            }`}
-                          >
-                            {p.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                    <PriorityPicker value={priority} onChange={setPriority} hint="กำหนดความเร่งด่วนของโครงการ" />
                   </div>
 
                   {/* Right column — who, how much, when */}
                   <div className="flex flex-col gap-3 min-w-0">
-                    <div>
-                      <div className="flex items-baseline justify-between mb-1 gap-2">
-                        <label className="block text-[#272220] font-bold text-[11px]">ผู้รับผิดชอบหลัก</label>
-                        <span className="text-[11px] text-[#6F6F6F]">เลือกได้หลายคน สิทธิ์เท่ากันทุกคน</span>
-                      </div>
-                      <EmployeeMultiSelect
-                        employees={employees.filter((emp) => !memberIds.includes(emp.id))}
-                        valueIds={ownerIds}
-                        onChange={handleOwnersChange}
-                        placeholder="ค้นหาแล้วเลือกเพิ่มได้หลายคน..."
-                      />
-                    </div>
+                    {/* Same short pickers as เพิ่มงาน — someone can't be in both lists (dimmed with a tag). */}
+                    <PeoplePicker id="ep-owners" label="ผู้รับผิดชอบหลัก" people={employees} value={ownerIds} onChange={handleOwnersChange}
+                      multiple meId={currentUserId} placeholder="เลือกคน" disabled={Object.fromEntries(memberIds.map((id) => [id, 'ผู้รับผิดชอบร่วม']))} />
 
                     <div>
-                      <label className="block text-[#272220] font-bold text-[11px] mb-1">ผู้รับผิดชอบร่วม</label>
-                      <EmployeeMultiSelect
-                        employees={employees.filter((emp) => !ownerIds.includes(emp.id))}
-                        valueIds={memberIds}
-                        onChange={setMemberIds}
-                        placeholder="ค้นหาแล้วเลือกเพิ่มได้หลายคน..."
-                      />
+                      <PeoplePicker id="ep-members" label="ผู้รับผิดชอบร่วม" people={employees} value={memberIds} onChange={setMemberIds}
+                        multiple meId={currentUserId} placeholder="เลือกคน" disabled={Object.fromEntries(ownerIds.map((id) => [id, 'ผู้รับผิดชอบหลัก']))} />
                       {chosenMembers.length > 0 && (
                         <div className="mt-2 space-y-1.5">
                           {chosenMembers.map((emp) => (
@@ -378,7 +350,7 @@ export default function EditProjectModal({ isOpen, onClose, row, employees, onSa
                                 placeholder="หน้าที่ในโครงการนี้..."
                                 value={memberDuties[emp.id] ?? ''}
                                 onChange={(e) => setMemberDuties((prev) => ({ ...prev, [emp.id]: e.target.value }))}
-                                className="flex-1 p-1.5 text-xs border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]"
+                                className="flex-1 p-1.5 text-xs border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
                               />
                             </div>
                           ))}
@@ -444,7 +416,7 @@ export default function EditProjectModal({ isOpen, onClose, row, employees, onSa
                     ) : !canEditDirectly && (
                       <div>
                         <label className="block text-[#272220] font-bold text-[11px] mb-1">
-                          เหตุผลที่ขอแก้ไข <span className="text-[#FF6537]">*</span>
+                          เหตุผลที่ขอแก้ไข <span className="text-[#0066FF]">*</span>
                         </label>
                         <textarea
                           rows={2}
@@ -463,11 +435,11 @@ export default function EditProjectModal({ isOpen, onClose, row, employees, onSa
                 </div>
               </div>
 
-              <div className="shrink-0 px-5 pt-4 pb-5 flex items-center gap-3 border-t border-slate-100">
+              <div className="shrink-0 px-5 py-3.5 flex items-center justify-end gap-2 border-t border-line">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 h-10 text-sm font-semibold text-[#6F6F6F] hover:bg-slate-50 rounded-lg border border-[#E5E5E5] cursor-pointer"
+                  className={BTN}
                 >
                   ยกเลิก
                 </button>
@@ -475,12 +447,9 @@ export default function EditProjectModal({ isOpen, onClose, row, employees, onSa
                 <button
                   type="submit"
                   disabled={!titleValid || !dateOrderValid || !reasonValid || !parentValid || isSubmitting}
-                  className={`flex-1 h-10 flex items-center justify-center gap-1.5 text-white font-bold text-sm rounded-lg transition-colors ${
-                    titleValid && dateOrderValid && reasonValid && parentValid && !isSubmitting ? 'bg-[#FF6537] hover:bg-[#e6572c] cursor-pointer' : 'bg-[#F68C6C] cursor-not-allowed'
-                  }`}
+                  className={BTN_PRI}
                 >
                   {isSubmitting ? (canEditDirectly ? 'กำลังบันทึก...' : 'กำลังส่งคำขอ...') : canEditDirectly ? 'บันทึกการแก้ไข' : 'ส่งคำขอแก้ไข'}
-                  {!isSubmitting && <ArrowRight size={16} />}
                 </button>
                 )}
               </div>

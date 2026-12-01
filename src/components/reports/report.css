@@ -1,0 +1,223 @@
+/* "รายงานภาพรวมองค์กร" sheet — used on screen (/reports) and, as raw text, inside the print frame.
+   Everything is scoped under .wwp-report and every class starts with rp- so nothing collides with
+   Tailwind utilities. Colours are tokens: status colours are separate from the brand orange, which
+   is kept to the header rule, section numbers and small accents. */
+.wwp-report {
+  --rp-paper: #ffffff; --rp-ink: #1b2230; --rp-ink-2: #4a5466; --rp-ink-3: #6b7486;
+  --rp-line: #e3e6eb; --rp-soft: #f5f6f8;
+  --rp-brand: #0066ff; --rp-brand-ink: #0041b8; --rp-brand-soft: #e8f1ff;
+  --rp-ok: #1f9d55; --rp-ok-soft: #e3f5ea;
+  --rp-warn: #b77d00; --rp-warn-bar: #e0a21a; --rp-warn-soft: #fdf3d8;
+  --rp-bad: #d6383b; --rp-bad-soft: #fde6e6;
+  --rp-info: #2f6fde; --rp-info-soft: #e4edfc;
+  --rp-neutral: #c5cbd5;
+  --rp-f-display: 'Kanit', system-ui, sans-serif;
+  --rp-f-body: 'Kanit', system-ui, sans-serif;
+  --rp-f-mono: 'Kanit', ui-monospace, monospace;
+  background: var(--rp-paper); color: var(--rp-ink);
+  font-family: var(--rp-f-body); font-size: 14px; line-height: 1.6;
+  max-width: 880px; margin: 0 auto; border: 1px solid var(--rp-line); border-radius: 8px; overflow: hidden;
+}
+/* Dark mode: the app is light-only today, so the sheet goes dark only when an ancestor opts in. */
+[data-theme="dark"] .wwp-report {
+  --rp-paper: #171c25; --rp-ink: #e8ebf0; --rp-ink-2: #b3bac6; --rp-ink-3: #8a93a3;
+  --rp-line: #2a313d; --rp-soft: #1e2430;
+  --rp-brand: #3d8bff; --rp-brand-ink: #7fb0ff; --rp-brand-soft: #3a2219;
+  --rp-ok: #3ec07a; --rp-ok-soft: #173326; --rp-warn: #e9b23a; --rp-warn-bar: #e9b23a; --rp-warn-soft: #352a12;
+  --rp-bad: #ff6b6b; --rp-bad-soft: #3a1d1f; --rp-info: #6c9cff; --rp-info-soft: #1b2a45; --rp-neutral: #4a5363;
+  color-scheme: dark;
+}
+.wwp-report *, .wwp-report *::before, .wwp-report *::after { box-sizing: border-box; }
+.wwp-report h1, .wwp-report h2, .wwp-report h3 { font-family: var(--rp-f-display); margin: 0; line-height: 1.3; text-wrap: balance; }
+.wwp-report p { margin: 0; }
+.wwp-report em, .wwp-report i { font-style: normal; }
+.rp-num, .wwp-report table, .wwp-report .rp-val { font-variant-numeric: tabular-nums; }
+.rp-muted { color: var(--rp-ink-3); }
+.rp-pad { padding: 28px 40px; }
+
+/* Header */
+.rp-head { display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: start; border-bottom: 3px solid var(--rp-brand); }
+.rp-brand { display: flex; align-items: center; gap: 10px; font-family: var(--rp-f-display); font-weight: 700; letter-spacing: .06em; font-size: 13px; color: var(--rp-brand-ink); }
+.rp-brand-mark { width: 26px; height: 26px; border-radius: 6px; background: var(--rp-brand); display: grid; place-items: center; color: #fff; font-size: 12px; letter-spacing: 0; }
+.rp-brand img { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; }
+.rp-head h1 { font-size: 28px; margin-top: 14px; }
+.rp-head .rp-sub { color: var(--rp-ink-2); margin-top: 2px; }
+.rp-meta { display: grid; grid-template-columns: auto auto; gap: 4px 16px; font-size: 12.5px; margin: 0; }
+.rp-meta dt { color: var(--rp-ink-3); }
+.rp-meta dd { margin: 0; font-weight: 500; text-align: right; }
+.rp-code { font-family: var(--rp-f-mono); font-size: 12px; }
+.rp-scope { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 40px; background: var(--rp-soft); border-bottom: 1px solid var(--rp-line); font-size: 12.5px; }
+.rp-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 99px; border: 1px solid var(--rp-line); background: var(--rp-paper); color: var(--rp-ink-2); max-width: 100%; }
+.rp-chip b { color: var(--rp-ink); font-weight: 600; }
+
+/* Sections */
+.rp-sec { border-bottom: 1px solid var(--rp-line); }
+.rp-sec-h { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.rp-sec-h h2 { font-size: 18px; display: flex; align-items: baseline; gap: 10px; }
+.rp-sec-h h2 .rp-n { font-family: var(--rp-f-mono); font-size: 12px; color: var(--rp-brand-ink); font-weight: 500; }
+.rp-sec-h p { color: var(--rp-ink-3); font-size: 12.5px; }
+.rp-empty { color: var(--rp-ink-3); font-size: 13px; padding: 8px 0; }
+
+/* Verdict */
+.rp-verdict { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: start; padding: 18px 20px; border-radius: 8px; }
+.rp-verdict .rp-lamp { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--rp-paper); font-weight: 700; font-family: var(--rp-f-display); font-size: 20px; }
+.rp-verdict h3 { font-size: 17px; }
+.rp-verdict ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 2px; list-style: disc; }
+.rp-v-urgent { background: var(--rp-bad-soft); } .rp-v-urgent .rp-lamp { background: var(--rp-bad); } .rp-v-urgent h3 { color: var(--rp-bad); }
+.rp-v-watch { background: var(--rp-warn-soft); } .rp-v-watch .rp-lamp { background: var(--rp-warn-bar); } .rp-v-watch h3 { color: var(--rp-warn); }
+.rp-v-ok { background: var(--rp-ok-soft); } .rp-v-ok .rp-lamp { background: var(--rp-ok); } .rp-v-ok h3 { color: var(--rp-ok); }
+
+/* KPI row */
+.rp-kpis { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 20px; border: 1px solid var(--rp-line); border-radius: 8px; }
+.rp-kpi { padding: 14px 16px; border-left: 1px solid var(--rp-line); min-width: 0; }
+.rp-kpi:first-child { border-left: 0; }
+.rp-kpi .rp-lbl { font-size: 12px; color: var(--rp-ink-3); }
+.rp-kpi .rp-val { font-family: var(--rp-f-display); font-size: 30px; font-weight: 700; line-height: 1.2; margin-top: 2px; }
+.rp-kpi .rp-val small { font-size: 14px; font-weight: 500; color: var(--rp-ink-3); }
+.rp-kpi .rp-delta { font-size: 12px; margin-top: 2px; color: var(--rp-ink-2); }
+.rp-worse { color: var(--rp-bad) !important; } .rp-better { color: var(--rp-ok) !important; }
+
+/* Actions */
+.rp-actions { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.rp-act { display: grid; grid-template-columns: 76px 1fr auto; gap: 14px; align-items: center; padding: 12px 14px; border: 1px solid var(--rp-line); border-radius: 8px; }
+.rp-act .rp-why { font-size: 12.5px; color: var(--rp-ink-3); }
+.rp-prio { font-size: 11.5px; font-weight: 600; text-align: center; padding: 3px 0; border-radius: 4px; }
+.rp-p-urgent { background: var(--rp-bad-soft); color: var(--rp-bad); }
+.rp-p-week { background: var(--rp-warn-soft); color: var(--rp-warn); }
+.rp-p-month { background: var(--rp-soft); color: var(--rp-ink-2); }
+.rp-owner { font-size: 12.5px; color: var(--rp-ink-2); text-align: right; white-space: nowrap; }
+
+/* Tables — scroll inside their own frame, never the page */
+.rp-tbl { overflow-x: auto; border: 1px solid var(--rp-line); border-radius: 8px; }
+.wwp-report table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.wwp-report th { font-weight: 500; color: var(--rp-ink-3); font-size: 12px; text-align: left; padding: 9px 12px; background: var(--rp-soft); border-bottom: 1px solid var(--rp-line); white-space: nowrap; }
+.wwp-report td { padding: 10px 12px; border-bottom: 1px solid var(--rp-line); vertical-align: middle; }
+.wwp-report tr:last-child td { border-bottom: 0; }
+.wwp-report .rp-r { text-align: right; } .wwp-report .rp-c { text-align: center; }
+.rp-sm { font-size: 12px; color: var(--rp-ink-3); }
+.rp-link { all: unset; cursor: pointer; color: inherit; font: inherit; }
+.rp-link:hover { color: var(--rp-brand-ink); text-decoration: underline; text-underline-offset: 2px; }
+.rp-link:focus-visible { outline: 2px solid var(--rp-brand); outline-offset: 2px; border-radius: 2px; }
+
+/* Late tasks */
+.rp-risk { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 20px; align-items: start; }
+.rp-late { display: flex; align-items: center; gap: 8px; min-width: 120px; }
+.rp-late .rp-bar { flex: 1; height: 6px; border-radius: 3px; background: var(--rp-soft); overflow: hidden; }
+.rp-late .rp-bar i { display: block; height: 100%; background: var(--rp-bad); border-radius: 3px; }
+.rp-late b { font-weight: 600; color: var(--rp-bad); min-width: 48px; text-align: right; white-space: nowrap; }
+.rp-tag { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 99px; font-weight: 500; white-space: nowrap; line-height: 1.6; }
+.rp-t-bad { background: var(--rp-bad-soft); color: var(--rp-bad); } .rp-t-warn { background: var(--rp-warn-soft); color: var(--rp-warn); }
+.rp-t-ok { background: var(--rp-ok-soft); color: var(--rp-ok); } .rp-t-info { background: var(--rp-info-soft); color: var(--rp-info); }
+.rp-t-neu { background: var(--rp-soft); color: var(--rp-ink-3); }
+.rp-panel { border: 1px solid var(--rp-line); border-radius: 8px; padding: 14px 16px; }
+.rp-panel h3 { font-size: 14px; margin-bottom: 10px; }
+.rp-who { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 5px 0; }
+.rp-ava { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 600; color: #fff; }
+.rp-who .rp-name { font-size: 12.5px; color: var(--rp-ink-2); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-who .rp-b { display: block; height: 6px; border-radius: 3px; background: var(--rp-soft); overflow: hidden; margin-top: 2px; }
+.rp-who .rp-b i { display: block; height: 100%; background: var(--rp-bad); }
+.rp-note { font-size: 12px; color: var(--rp-ink-2); margin-top: 10px !important; padding-top: 10px; border-top: 1px dashed var(--rp-line); }
+
+/* Status */
+.rp-two { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+.rp-stack { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--rp-soft); gap: 2px; }
+.rp-stack i { display: block; height: 100%; }
+.rp-legend { display: grid; gap: 6px; margin-top: 12px; font-size: 13px; }
+.rp-legend div { display: grid; grid-template-columns: 10px 1fr auto 44px; gap: 8px; align-items: center; }
+.rp-legend s { width: 10px; height: 10px; border-radius: 2px; text-decoration: none; display: block; }
+.rp-legend .rp-pct { color: var(--rp-ink-3); text-align: right; }
+.rp-sub-h { font-size: 14px; margin-bottom: 10px !important; display: flex; justify-content: space-between; align-items: baseline; }
+.rp-sub-h span { font-family: var(--rp-f-body); font-weight: 400; color: var(--rp-ink-3); font-size: 12.5px; }
+.rp-c-ok { background: var(--rp-ok); } .rp-c-info { background: var(--rp-info); } .rp-c-warn { background: var(--rp-warn-bar); }
+.rp-c-bad { background: var(--rp-bad); } .rp-c-neu { background: var(--rp-neutral); }
+.rp-review { margin-top: 14px; padding: 10px 12px; background: var(--rp-soft); border-radius: 6px; font-size: 13px; }
+
+/* Chart */
+.rp-chart { width: 100%; height: auto; display: block; }
+.rp-chart text { font-family: var(--rp-f-body); font-size: 11px; fill: var(--rp-ink-3); }
+.rp-chart .rp-tot { fill: var(--rp-ink); font-weight: 600; font-size: 12px; }
+.rp-chart .rp-grid { stroke: var(--rp-line); stroke-width: 1; }
+.rp-chart .rp-f-ok { fill: var(--rp-ok); } .rp-chart .rp-f-bad { fill: var(--rp-bad); } .rp-chart .rp-f-neu { fill: var(--rp-neutral); }
+.rp-chart-legend { display: flex; gap: 6px 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--rp-ink-2); margin-top: 6px; }
+.rp-chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.rp-chart-legend s { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+
+/* Projects */
+.rp-prog { display: flex; align-items: center; gap: 8px; }
+.rp-prog .rp-bar { width: 70px; height: 6px; border-radius: 3px; background: var(--rp-soft); overflow: hidden; flex-shrink: 0; }
+.rp-prog .rp-bar i { display: block; height: 100%; background: var(--rp-info); }
+.rp-group-h { font-size: 13px; font-weight: 600; margin: 22px 0 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rp-group-h:first-of-type { margin-top: 0; }
+.rp-group-h .rp-sm { font-weight: 400; }
+.rp-drafts { display: flex; flex-wrap: wrap; gap: 6px; }
+.rp-drafts .rp-chip { font-size: 13px; padding: 3px 10px; }
+
+/* Data quality */
+.rp-dq { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.rp-dq > div { padding: 12px 14px; background: var(--rp-soft); border-radius: 8px; }
+.rp-dq b { font-family: var(--rp-f-display); font-size: 22px; display: block; }
+.rp-dq p { margin-top: 2px; font-size: 12.5px; color: var(--rp-ink-2); }
+
+/* Sign-off */
+.rp-sign { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; padding-top: 52px !important; }
+.rp-sign > div { border-top: 1px solid var(--rp-ink-3); padding-top: 8px; text-align: center; font-size: 12.5px; }
+.rp-sign b { display: block; font-weight: 600; }
+.rp-foot { padding: 14px 40px; font-size: 11.5px; color: var(--rp-ink-3); background: var(--rp-soft); }
+
+/* Narrow screens: every grid becomes one column */
+@media (max-width: 760px) {
+  .rp-risk { grid-template-columns: 1fr; }
+  .rp-risk table { min-width: 520px; }
+}
+@media (max-width: 700px) {
+  .rp-kpis { grid-template-columns: repeat(2, 1fr); }
+  .rp-kpi:nth-child(3) { border-left: 0; }
+  .rp-kpi:nth-child(n+3) { border-top: 1px solid var(--rp-line); }
+  .rp-two, .rp-dq { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .rp-head { grid-template-columns: 1fr; }
+  .rp-meta dd { text-align: left; }
+}
+@media (max-width: 600px) {
+  .rp-pad { padding: 20px 16px; }
+  .rp-scope, .rp-foot { padding-left: 16px; padding-right: 16px; }
+  .rp-head h1 { font-size: 24px; }
+  .rp-act { grid-template-columns: 64px 1fr; }
+  .rp-owner { grid-column: 2; text-align: left; }
+  .rp-verdict { grid-template-columns: 1fr; }
+  .rp-sign { grid-template-columns: 1fr; gap: 36px; }
+}
+@media (max-width: 440px) {
+  .rp-kpis { grid-template-columns: 1fr; }
+  .rp-kpi { border-left: 0 !important; }
+  .rp-kpi + .rp-kpi { border-top: 1px solid var(--rp-line); }
+}
+
+/* Print (A4): white page, no sheet frame. Sections flow on from page to page like a normal document
+   (keeping a whole section together left half-empty pages) — only small blocks (a row, an action card,
+   the KPI row, the chart) are kept in one piece, and headings never sit alone at a page bottom.
+   The layout is fixed here so it never depends on the printer's page width. */
+@media print {
+  @page { size: A4; margin: 12mm 10mm 14mm; }
+  html, body { background: #fff !important; margin: 0; }
+  /* Lay out at the on-screen sheet width (880px) and scale it to the A4 text width, like the approved sample. */
+  .wwp-report { border: 0; border-radius: 0; max-width: none; width: 880px; zoom: 0.81; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .rp-head { grid-template-columns: 1fr auto; }
+  .rp-meta dd { text-align: right; }
+  .rp-kpis { grid-template-columns: repeat(4, 1fr); }
+  .rp-kpi { border-left: 1px solid var(--rp-line) !important; border-top: 0 !important; }
+  .rp-kpi:first-child { border-left: 0 !important; }
+  .rp-act { grid-template-columns: 76px 1fr auto; }
+  .rp-owner { grid-column: auto; text-align: right; }
+  .rp-risk { grid-template-columns: 1fr; }
+  .rp-risk table { min-width: 0; }
+  .rp-two { grid-template-columns: 1fr 1fr; }
+  .rp-dq { grid-template-columns: repeat(3, 1fr); }
+  .rp-verdict { grid-template-columns: auto 1fr; }
+  .rp-sign { grid-template-columns: repeat(3, 1fr); }
+  .rp-verdict, .rp-kpis, .rp-act, .rp-panel, .rp-chart, .rp-dq > div, .rp-sign, .rp-review, .wwp-report tr { break-inside: avoid-page; }
+  .rp-sec-h, .rp-group-h, .rp-sub-h, .wwp-report thead { break-after: avoid-page; }
+  .rp-tbl { overflow: visible; }
+  .rp-link { text-decoration: none !important; color: inherit !important; }
+}

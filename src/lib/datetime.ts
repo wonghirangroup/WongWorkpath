@@ -37,7 +37,9 @@ export function nowTimestamp(): string {
 // before being compared against the browser's clock — otherwise a viewer outside Thai time would
 // see every notification hours off. Older than a week falls back to a plain Thai date.
 export function formatRelativeTimeTh(timestamp: string): string {
-  const date = new Date(`${timestamp.replace(' ', 'T')}+07:00`);
+  // Server sends Bangkok wall-clock "YYYY-MM-DD HH:mm:ss"; also accept a full ISO string with its own offset.
+  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/.test(timestamp);
+  const date = new Date(hasZone ? timestamp : `${timestamp.replace(' ', 'T')}+07:00`);
   if (Number.isNaN(date.getTime())) return timestamp;
   const diffMinutes = Math.floor((Date.now() - date.getTime()) / 60000);
   if (diffMinutes < 1) return 'เมื่อสักครู่';

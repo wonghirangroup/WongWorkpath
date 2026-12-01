@@ -26,7 +26,7 @@ export function pageItems(current: number, total: number): PageItem[] {
 }
 
 const arrowClass =
-  'w-9 h-9 lg:w-8 lg:h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-[#FF6537] hover:bg-orange-50 disabled:text-slate-300 disabled:hover:bg-white disabled:cursor-not-allowed cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6537] focus-visible:ring-offset-1';
+  'w-9 h-9 lg:w-8 lg:h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-[#0066FF] hover:bg-blue-50 disabled:text-slate-300 disabled:hover:bg-white disabled:cursor-not-allowed cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF] focus-visible:ring-offset-1';
 
 // Same look as the project board's page buttons; this one adds the "…" shortening above.
 export default function Pagination({ currentPage, totalPages, onPage }: PaginationProps) {
@@ -43,8 +43,8 @@ export default function Pagination({ currentPage, totalPages, onPage }: Paginati
             onClick={() => onPage(item)}
             aria-label={`ไปหน้า ${item}`}
             aria-current={item === currentPage ? 'page' : undefined}
-            className={`min-w-9 h-9 lg:min-w-8 lg:h-8 px-1 rounded-lg text-sm font-bold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6537] focus-visible:ring-offset-1 ${
-              item === currentPage ? 'bg-[#FF6537] text-white shadow-sm' : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+            className={`min-w-9 h-9 lg:min-w-8 lg:h-8 px-1 rounded-lg text-sm font-bold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF] focus-visible:ring-offset-1 ${
+              item === currentPage ? 'bg-[#0066FF] text-white shadow-sm' : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
             }`}
           >
             {item}

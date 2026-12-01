@@ -12,7 +12,7 @@ import LoginPage from './pages/LoginPage';
 // (2569-10-01: back-office-only roles, see isNavAllowedByRole) — their home is "/employees" instead,
 // the one page they can always reach, so routing them to "/dashboard" would just bounce them again.
 function homeRouteFor(currentUser: Pick<Employee, 'accountType'> | null): string {
-  if (currentUser?.accountType === 'admin' || currentUser?.accountType === 'superadmin') return '/employees';
+  if (currentUser?.accountType === 'admin' || currentUser?.accountType === 'superadmin') return '/admin';
   return '/dashboard';
 }
 
@@ -21,12 +21,15 @@ function homeRouteFor(currentUser: Pick<Employee, 'accountType'> | null): string
 // (AppLayout wraps the routed page in a Suspense boundary for the brief loading state.)
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const TasksPage = lazy(() => import('./pages/TasksPage'));
-const GanttPage = lazy(() => import('./pages/GanttPage'));
 const CalendarPage = lazy(() => import('./pages/CalendarPage'));
 const DocsPage = lazy(() => import('./pages/DocsPage'));
-const VaultPage = lazy(() => import('./pages/VaultPage'));
+const ReportsPage = lazy(() => import('./pages/ReportsPage'));
 const EmployeesPage = lazy(() => import('./pages/EmployeesPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const NotificationsPage = lazy(() => import('./components/NotificationsInbox'));
+const ApprovalsPage = lazy(() => import('./pages/ApprovalsPage'));
+const AssignPage = lazy(() => import('./pages/AssignPage'));
+const FlowsPage = lazy(() => import('./pages/FlowsPage'));
 
 function ProtectedLayoutRoute() {
   const { currentUser } = useAppData();
@@ -60,14 +63,26 @@ function AppRoutes() {
             like every other module now so a direct URL visit can't bypass the sidebar hiding it. */}
         <Route path="/dashboard" element={<NavGuardRoute navId="dashboard"><DashboardPage /></NavGuardRoute>} />
         <Route path="/tasks" element={<NavGuardRoute navId="tasks"><TasksPage /></NavGuardRoute>} />
-        <Route path="/gantt" element={<NavGuardRoute navId="gantt"><GanttPage /></NavGuardRoute>} />
+        {/* "งานของฉัน" moved into จัดการงานและโครงการ as a tab — old links (bookmarks, notifications) land there. */}
+        <Route path="/gantt" element={<Navigate to="/tasks?tab=my_tasks" replace />} />
         <Route path="/calendar" element={<NavGuardRoute navId="calendar"><CalendarPage /></NavGuardRoute>} />
         <Route path="/docs" element={<NavGuardRoute navId="docs"><DocsPage /></NavGuardRoute>} />
-        <Route path="/vault" element={<NavGuardRoute navId="vault"><VaultPage /></NavGuardRoute>} />
-        <Route path="/employees" element={<NavGuardRoute navId="employees"><EmployeesPage /></NavGuardRoute>} />
+        <Route path="/reports" element={<NavGuardRoute navId="reports"><ReportsPage /></NavGuardRoute>} />
+        {/* Executive-only (redesign 2569-11-24) — isNavAllowedByRole blocks everyone else. */}
+        <Route path="/approvals" element={<NavGuardRoute navId="approvals"><ApprovalsPage /></NavGuardRoute>} />
+        <Route path="/assign" element={<NavGuardRoute navId="assign"><AssignPage /></NavGuardRoute>} />
+        <Route path="/flows" element={<NavGuardRoute navId="flows"><FlowsPage /></NavGuardRoute>} />
+        <Route path="/vault" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/employees" element={<NavGuardRoute navId="employees"><EmployeesPage section="employees" /></NavGuardRoute>} />
+        <Route path="/admin" element={<NavGuardRoute navId="admin"><EmployeesPage section="overview" /></NavGuardRoute>} />
+        <Route path="/org" element={<NavGuardRoute navId="org"><EmployeesPage section="org" /></NavGuardRoute>} />
+        <Route path="/logs" element={<NavGuardRoute navId="logs"><EmployeesPage section="logs" /></NavGuardRoute>} />
         {/* settings is open to everyone and never restrictable per-account — it's where each
             person manages their own account, so blocking it would just strand them. */}
         <Route path="/settings" element={<SettingsPage />} />
+        {/* การแจ้งเตือน — everyone's own inbox, like settings never restricted. */}
+        <Route path="/notifications" element={<NotificationsPage />} />
+        <Route path="/notifications/:id" element={<NotificationsPage />} />
       </Route>
 
       <Route path="/" element={<Navigate to={homeRouteFor(currentUser)} replace />} />

@@ -4,6 +4,7 @@ import { pool } from '../db.ts';
 import { nowBangkokDateTime } from '../lib/datetime.ts';
 import { newId } from '../lib/ids.ts';
 import { loadActorContext, canSeeDocument, canAddToProject } from '../lib/access.ts';
+import { meetingDocIdsVisibleTo } from './meetings.ts';
 
 export const documentsRouter = Router();
 
@@ -59,7 +60,10 @@ documentsRouter.get('/', async (req, res) => {
   try {
     const ctx = await loadActorContext(req.actorId!);
     const [rows] = await pool.query<DocumentRowDb[]>(`SELECT ${SELECT_FIELDS} FROM document ORDER BY created_at ASC`);
-    res.json(rows.filter((r) => canSeeDocument(ctx, r)).map(toLinkedDoc));
+    // บันทึกการประชุม (sql/061): files attached to the notes of a meeting you can see open for you too (read only —
+    // editing/deleting still follows canSeeDocument below).
+    const viaMeeting = await meetingDocIdsVisibleTo(req.actorId!);
+    res.json(rows.filter((r) => canSeeDocument(ctx, r) || viaMeeting.has(r.id)).map(toLinkedDoc));
   } catch (err) {
     console.error('GET /api/documents failed:', err);
     res.status(500).json(SERVER_ERROR);

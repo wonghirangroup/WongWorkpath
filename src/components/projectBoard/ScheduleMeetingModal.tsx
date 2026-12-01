@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { X, Users2 } from 'lucide-react';
+import { X, Users2, Globe, Lock } from 'lucide-react';
 import { Employee, Meeting } from '../../types';
 import { ProjectRow } from './types';
 import { EmployeeMultiSelect, formatThaiDateShort } from './CreateProjectModal';
@@ -44,6 +44,8 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
   const [location, setLocation] = useState('');
   const [locationLink, setLocationLink] = useState('');
   const [meetingLink, setMeetingLink] = useState('');
+  // ประชุมส่วนตัว (sql/061): only for a meeting not tied to a project — seen by you and the attendees alone.
+  const [isPrivate, setIsPrivate] = useState(false);
   const [reasonForChange, setReasonForChange] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
@@ -62,7 +64,9 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
       setLocation(meetingToEdit.location ?? '');
       setLocationLink(meetingToEdit.locationLink ?? '');
       setMeetingLink(meetingToEdit.meetingLink ?? '');
+      setIsPrivate(meetingToEdit.visibility === 'private');
     } else {
+      setIsPrivate(false);
       setTitle('');
       setDescription('');
       setProjectId('');
@@ -160,6 +164,8 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
         location: location.trim() || undefined,
         locationLink: locationLink.trim() || undefined,
         meetingLink: meetingLink.trim() || undefined,
+        // Only the creator may switch it (the server says so too) — anyone else editing leaves it as is.
+        ...(!isEditMode || meetingToEdit?.createdBy === currentUserId ? { visibility: !projectId && isPrivate ? 'private' as const : 'public' as const } : {}),
       };
       if (isEditMode && meetingToEdit && onUpdateMeeting) {
         await onUpdateMeeting(meetingToEdit.id, payload, reasonForChange.trim());
@@ -196,7 +202,7 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
             <div className="flex justify-between items-center px-5 pt-5 pb-2 shrink-0">
               <div>
                 <h3 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
-                  <Users2 size={15} className="text-[#FF6537]" /> {isEditMode ? 'แก้ไขการประชุม' : 'นัดประชุมใหม่'}
+                  <Users2 size={15} className="text-[#0066FF]" /> {isEditMode ? 'แก้ไขการประชุม' : 'นัดประชุมใหม่'}
                 </h3>
                 <p className="text-[11px] text-[#6F6F6F] mt-0.5">{isEditMode ? 'ปรับข้อมูลการประชุมแล้วระบุเหตุผลที่แก้ไข' : 'กรอกรายละเอียดการประชุม'}</p>
               </div>
@@ -209,7 +215,7 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
               <div className="flex-1 min-h-0 overflow-y-auto px-5 pt-4 pb-1 space-y-3">
                 <div>
                   <label className="block text-[#272220] font-bold text-[11px] mb-1">
-                    ชื่อการประชุม <span className="text-[#FF6537]">*</span>
+                    ชื่อการประชุม <span className="text-[#0066FF]">*</span>
                   </label>
                   <input
                     type="text"
@@ -217,7 +223,7 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                     placeholder="เช่น ประชุมทบทวนความคืบหน้าโครงการ"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
-                    className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]"
+                    className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
                   />
                 </div>
 
@@ -242,6 +248,21 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                   </div>
                 </div>
 
+                {!projectId && (!isEditMode || meetingToEdit?.createdBy === currentUserId) && (
+                  <div>
+                    <span className="block text-[#272220] font-bold text-[11px] mb-1">ใครเห็นนัดนี้</span>
+                    <div role="radiogroup" aria-label="ใครเห็นนัดนี้" className="grid grid-cols-2 gap-1 p-1 rounded-[11px] bg-soft border border-line">
+                      {([[false, 'สาธารณะ', Globe], [true, 'ส่วนตัว', Lock]] as const).map(([v, l, Icon]) => (
+                        <button key={l} type="button" role="radio" aria-checked={isPrivate === v} onClick={() => setIsPrivate(v)}
+                          className={`inline-flex items-center justify-center gap-1.5 h-8 rounded-lg text-[13px] font-semibold transition-colors ${isPrivate === v ? 'bg-white text-brand-ink shadow-[0_1px_3px_rgba(11,27,54,.12)]' : 'text-ink-2 hover:text-ink cursor-pointer'}`}>
+                          <Icon size={14} /> {l}
+                        </button>
+                      ))}
+                    </div>
+                    {isPrivate && <p className="mt-1 text-[12px] text-ink-3">เห็นเฉพาะคุณกับผู้เข้าร่วม (ผู้บริหารก็ไม่เห็น)</p>}
+                  </div>
+                )}
+
                 <div>
                   <label className="block text-[#272220] font-bold text-[11px] mb-1">รายละเอียด (ไม่บังคับ)</label>
                   <textarea
@@ -249,13 +270,13 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                     placeholder="อธิบายรายละเอียดของการประชุมนี้..."
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]"
+                    className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
                   />
                 </div>
 
                 <div>
                   <label className="block text-[#272220] font-bold text-[11px] mb-1">
-                    วัน-เวลานัดประชุม <span className="text-[#FF6537]">*</span>
+                    วัน-เวลานัดประชุม <span className="text-[#0066FF]">*</span>
                   </label>
                   <div className="grid grid-cols-3 gap-3">
                     <div className="col-span-1">
@@ -274,7 +295,7 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                         type="time"
                         value={meetingStartTime}
                         onChange={(e) => setMeetingStartTime(e.target.value)}
-                        className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg focus:outline-none focus:border-[#FF6537]"
+                        className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg focus:outline-none focus:border-[#0066FF]"
                       />
                     </div>
                     <div>
@@ -283,7 +304,7 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                         type="time"
                         value={meetingEndTime}
                         onChange={(e) => setMeetingEndTime(e.target.value)}
-                        className={`w-full p-2.5 text-sm border rounded-lg focus:outline-none focus:border-[#FF6537] ${
+                        className={`w-full p-2.5 text-sm border rounded-lg focus:outline-none focus:border-[#0066FF] ${
                           meetingTimeOrderValid ? 'border-[#E5E5E5]' : 'border-red-400'
                         }`}
                       />
@@ -315,7 +336,7 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                       placeholder="เช่น ห้องประชุมชั้น 3"
                       value={location}
                       onChange={(e) => setLocation(e.target.value)}
-                      className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]"
+                      className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
                     />
                   </div>
                   <div>
@@ -325,7 +346,7 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                       placeholder="เช่น https://maps.google.com/..."
                       value={locationLink}
                       onChange={(e) => setLocationLink(e.target.value)}
-                      className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]"
+                      className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
                     />
                   </div>
                 </div>
@@ -337,21 +358,21 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                     placeholder="เช่น https://meet.google.com/..."
                     value={meetingLink}
                     onChange={(e) => setMeetingLink(e.target.value)}
-                    className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]"
+                    className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
                   />
                 </div>
 
                 {isEditMode && (
                   <div>
                     <label className="block text-[#272220] font-bold text-[11px] mb-1">
-                      เหตุผลที่แก้ไข <span className="text-[#FF6537]">*</span>
+                      เหตุผลที่แก้ไข <span className="text-[#0066FF]">*</span>
                     </label>
                     <textarea
                       rows={2}
                       placeholder="เช่น เปลี่ยนสถานที่ประชุมตามคำขอของทีม..."
                       value={reasonForChange}
                       onChange={(e) => setReasonForChange(e.target.value)}
-                      className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]"
+                      className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
                     />
                   </div>
                 )}
@@ -373,7 +394,7 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                   type="submit"
                   disabled={!isFormValid || isSubmitting}
                   className={`flex-1 h-10 text-white font-bold text-sm rounded-lg transition-colors ${
-                    isFormValid && !isSubmitting ? 'bg-[#FF6537] hover:bg-[#e6572c] cursor-pointer' : 'bg-[#F68C6C] cursor-not-allowed'
+                    isFormValid && !isSubmitting ? 'bg-[#0066FF] hover:bg-[#0052d6] cursor-pointer' : 'bg-[#5AA8FF] cursor-not-allowed'
                   }`}
                 >
                   {isSubmitting ? 'กำลังบันทึก...' : isEditMode ? 'บันทึกการแก้ไข' : 'นัดประชุม'}

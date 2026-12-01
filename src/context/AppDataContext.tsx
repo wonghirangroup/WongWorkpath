@@ -8,7 +8,7 @@ import {
   AuditLog,
 } from '../types';
 import { DEFAULT_ORG_DIVISIONS, OrgDivisionData } from '../data/orgStructure';
-import { ApiError, fetchCurrentUser, getAuthToken, clearAuthToken, setSessionExpiredHandler, fetchEmployees, createEmployee, updateEmployeeRemote, changeSelfPassword, deleteEmployeeRemote, fetchCredentials, createCredential, updateCredentialRemote, deleteCredentialRemote, fetchProjects, createProject, updateProjectRemote, deleteProjectRemote, CreateProjectPayload, fetchMeetings, createMeeting, updateMeetingRemote, fetchProjectTasks, createProjectTask, updateProjectTaskRemote, deleteProjectTaskRemote, fetchProjectCustomStatuses, createProjectCustomStatus, deleteProjectCustomStatusRemote, fetchNotifications, createNotification, markNotificationRead, markAllNotificationsRead, CreateNotificationPayload, fetchChangeRequests, createChangeRequest, decideChangeRequest, ChangeRequest, fetchDocuments, createDocument, updateDocumentRemote, deleteDocumentRemote, fetchOrgStructure, addOrgDivision, renameOrgDivision, deleteOrgDivision, addOrgSection, renameOrgSection, deleteOrgSection, fetchAuditLogs, createAuditLog, fetchProjectCustomTypes, createProjectCustomType, deleteProjectCustomTypeRemote, fetchDeadlineReminders, setDeadlineReminderRemote } from '../lib/api';
+import { ApiError, fetchCurrentUser, getAuthToken, clearAuthToken, setSessionExpiredHandler, fetchEmployees, createEmployee, updateEmployeeRemote, changeSelfPassword, deleteEmployeeRemote, fetchCredentials, createCredential, updateCredentialRemote, deleteCredentialRemote, fetchProjects, createProject, updateProjectRemote, deleteProjectRemote, CreateProjectPayload, fetchMeetings, createMeeting, updateMeetingRemote, fetchProjectTasks, createProjectTask, updateProjectTaskRemote, deleteProjectTaskRemote, fetchProjectCustomStatuses, createProjectCustomStatus, deleteProjectCustomStatusRemote, fetchNotifications, createNotification, markNotificationRead, markAllNotificationsRead, CreateNotificationPayload, fetchChangeRequests, createChangeRequest, decideChangeRequest, ChangeRequest, fetchDocuments, createDocument, updateDocumentRemote, deleteDocumentRemote, fetchOrgStructure, addOrgDivision, renameOrgDivision, deleteOrgDivision, addOrgSection, renameOrgSection, deleteOrgSection, fetchAuditLogs, createAuditLog, fetchProjectCustomTypes, createProjectCustomType, deleteProjectCustomTypeRemote, fetchDeadlineReminders, setDeadlineReminderRemote, submitProjectApproval, withdrawProjectApproval, approveProject, rejectProject, workflowReviewPass, workflowExecutiveDecide, taskActionRemote, saveMeetingNotesRemote, sendMeetingNotesRemote, TaskActionName, TaskActionBody, setDivisionHeadsRemote, handoverEmployeeRemote, projectApprovalStep, fetchProjectRequests, ProjectApprovalStep, ProjectApprovalLog, setEmployeeActiveRemote, HandoverSummary } from '../lib/api';
 import { nowTimestamp, formatThaiDateShort } from '../lib/datetime';
 import {
   ReminderMap,
@@ -46,10 +46,11 @@ function recomputeAncestorTaskStatuses(list: ProjectTaskItem[], startParentId: s
   while (parentId) {
     const siblings = current.filter((t) => t.parentTaskId === parentId);
     if (siblings.length === 0) break;
-    const allDone = siblings.every((t) => t.status === 'done');
-    const nextStatus: ProjectTaskItem['status'] = allDone ? 'done' : 'in_progress';
+    // Mirrors the server (H9, 2569-12-01): a parent is never closed for you — only nudged from ยังไม่เริ่ม to กำลังทำ.
+    const open = siblings.some((t) => t.status !== 'done');
+    const nextStatus: ProjectTaskItem['status'] = 'in_progress';
     const parent = current.find((t) => t.id === parentId);
-    if (!parent || parent.status === nextStatus) break;
+    if (!parent || !open || parent.status !== 'todo') break;
     const resolvedParentId: string = parentId;
     current = current.map((t) => (t.id === resolvedParentId ? { ...t, status: nextStatus } : t));
     parentId = parent.parentTaskId;
@@ -119,6 +120,9 @@ interface AppDataContextValue {
   handleRefreshAccountData: () => Promise<void>;
   handleAddProject: (payload: CreateProjectPayload) => Promise<ProjectRow & { folderCreated: boolean }>;
   handleUpdateProject: (id: string, updates: Partial<ProjectRow>) => Promise<void>;
+  handleProjectApproval: (id: string, step: ProjectApprovalStep, text?: string) => Promise<void>;
+  /** ผู้บริหาร: pending close / reopen requests (latest log row per project). Empty for everyone else. */
+  projectRequests: ProjectApprovalLog[];
   handleDeleteProject: (id: string) => Promise<void>;
   customProjectStatuses: CustomProjectStatus[];
   handleAddCustomProjectStatus: (label: string) => Promise<CustomProjectStatus>;
@@ -128,6 +132,12 @@ interface AppDataContextValue {
   handleDeleteCustomProjectType: (id: string) => Promise<void>;
   handleAddProjectTask: (task: Omit<ProjectTaskItem, 'id'>) => Promise<ProjectTaskItem>;
   handleUpdateProjectTask: (id: string, updates: Partial<ProjectTaskItem>) => Promise<void>;
+  // Template workflow steps that need the server (lib/taskWorkflow.ts) — review_pass hands a
+  // templated task to the executives; executive_* decides it. ⚠️ 404 until the backend exists.
+  handleTaskWorkflow: (taskId: string, action: 'review_pass' | 'executive_approve' | 'executive_reject', note?: string) => Promise<void>;
+  handleTaskAction: (taskId: string, action: TaskActionName, body?: TaskActionBody) => Promise<ProjectTaskItem>;
+  /** Phase (sql/060): reload tasks after a phase closes/starts (tasks were filed away or created on the server). */
+  reloadProjectTasks: () => Promise<void>;
   handleTaskCommentCountChange: (taskId: string, commentCount: number) => void;
   handleDeleteProjectTask: (id: string) => Promise<void>;
   changeRequests: ChangeRequest[];
@@ -160,6 +170,9 @@ interface AppDataContextValue {
   setTaskSelectedTab: (tab: string | null) => void;
   handleAddMeeting: (newMeeting: Omit<Meeting, 'id'>) => Promise<void>;
   handleUpdateMeeting: (id: string, updates: Partial<Meeting>, reason?: string) => Promise<void>;
+  /** บันทึกการประชุม (sql/061): save the notes · send = notify everyone else in the meeting (returns how many). */
+  handleSaveMeetingNotes: (id: string, notes: { notes: string; links: { label: string; url: string }[]; fileIds: string[] }) => Promise<void>;
+  handleSendMeetingNotes: (id: string) => Promise<number>;
   handleAddCredential: (newItem: CredentialItem) => Promise<void>;
   handleUpdateCredential: (id: string, updates: Partial<CredentialItem>) => Promise<void>;
   handleDeleteCredential: (id: string) => Promise<void>;
@@ -184,6 +197,9 @@ interface AppDataContextValue {
   // โครงสร้างองค์กร tab. `orgSections` is every section flattened, in division order, for the
   // various department/team pickers throughout the app.
   orgDivisions: OrgDivisionData[];
+  handleSetDivisionHeads: (division: string, headEmployeeId: string | null, deputyEmployeeId: string | null) => Promise<void>;
+  handleDeactivateEmployee: (employeeId: string, handoverTo: string | null, reason: string) => Promise<HandoverSummary | null>;
+  handleReactivateEmployee: (employeeId: string) => Promise<void>;
   orgSections: string[];
   handleAddDivision: (name: string) => void;
   handleRenameDivision: (oldName: string, newName: string) => void;
@@ -232,6 +248,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const seenNotificationIds = useRef<Set<string> | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [orgDivisions, setOrgDivisions] = useState<OrgDivisionData[]>(DEFAULT_ORG_DIVISIONS);
+  const [projectRequests, setProjectRequests] = useState<ProjectApprovalLog[]>([]);
   const orgSections = useMemo(() => orgDivisions.flatMap((d) => d.sections), [orgDivisions]);
 
   // Every API call below needs a session, so all loading waits for a logged-in user and re-runs when
@@ -598,6 +615,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   // โครงสร้างองค์กร (ฝ่าย/แผนก) — a real, shared table (server/routes/org-structure.ts). Falls back
   // to keeping the DEFAULT_ORG_DIVISIONS the state started with if the API is unreachable.
+  // ผู้บริหาร: pending close / reopen requests (sql/056). Quiet on failure — before the migration it's simply empty.
+  useLoadOnLogin(userId, 'project requests', fetchProjectRequests, setProjectRequests, () => setProjectRequests([]), () => setProjectRequests([]));
+
   useLoadOnLogin(userId, 'org structure', fetchOrgStructure, setOrgDivisions, () => setOrgDivisions(DEFAULT_ORG_DIVISIONS), reportLoadFailure);
 
   // "เตือนก่อนกำหนด" — my own reminder lead times per project/task, chosen in their modals. Only marked
@@ -811,6 +831,20 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // Awaited (not optimistic) — replaces the local row with the server's freshly re-formatted
   // version rather than merging raw `updates` straight into state, since an edit may submit raw
   // ISO dates while ProjectRow.startDate/endDate must stay Thai-formatted display text.
+  // อนุมัติโครงการ — each step returns the project with its new status; the server also writes the
+  // history row and notifies the other side (executives on submit, owners on approve/reject).
+  const handleProjectApproval = async (id: string, step: ProjectApprovalStep, text?: string) => {
+    const updated = await projectApprovalStep(id, step, text);
+    setProjects((prev) => prev.map((p) => (p.id === id ? updated : p)));
+    const label: Record<ProjectApprovalStep, string> = {
+      submit: 'ส่งขออนุมัติโครงการ', withdraw: 'ดึงคำขออนุมัติคืน', approve: 'อนุมัติโครงการ', reject: 'ตีกลับโครงการ',
+      close_request: 'ส่งปิดโครงการ', close_withdraw: 'ดึงคำขอปิดโครงการคืน', close_approve: 'อนุมัติปิดโครงการ', close_reject: 'ไม่อนุมัติปิดโครงการ',
+      reopen: 'เปิด/ขอเปิดโครงการอีกครั้ง', reopen_approve: 'อนุมัติเปิดโครงการอีกครั้ง', reopen_reject: 'ไม่อนุมัติเปิดโครงการอีกครั้ง',
+    };
+    handleLogAudit('UPDATE_PROJECT', `${label[step]}: "${updated.title}" (${updated.code})${text ? ` — ${text}` : ''}`);
+    fetchProjectRequests().then(setProjectRequests).catch(() => {});
+  };
+
   const handleUpdateProject = async (id: string, updates: Partial<ProjectRow>) => {
     const before = projects.find((p) => p.id === id);
     const updated = await updateProjectRemote(id, updates, currentUser?.id ?? '');
@@ -853,7 +887,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     if (target) handleLogAudit('DELETE_PROJECT', `ลบโครงการ: "${target.title}" (${target.code}) ออกจากระบบถาวร`);
   };
 
-  // Custom project statuses (StatusSummaryCards.tsx's widget settings) — registerCustomStatusLabels
+  // Custom project statuses (ProjectFilterMenu.tsx) — registerCustomStatusLabels
   // is called again with the merged list right away so the new status's label is resolvable by
   // statusMeta.ts's STATUS_LABEL immediately, not just after the next full page load.
   const handleAddCustomProjectStatus = async (label: string) => {
@@ -903,10 +937,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       return created.parentTaskId ? recomputeAncestorTaskStatuses(next, created.parentTaskId) : next;
     });
 
-    // Mirrors the server's own auto-promotion (see POST /api/project-tasks) — a 'draft' project
-    // isn't a draft anymore once it has a real task, so reflect that locally right away instead
-    // of waiting for a full reload to notice the server already flipped it.
-    setProjects((prev) => prev.map((p) => (p.id === created.projectId && p.status === 'draft' ? { ...p, status: 'in_progress' } : p)));
+    // (The old local "ร่าง → กำลังดำเนินการ on first task" mirror is gone with อนุมัติโครงการ — the
+    // server no longer does it either; a project only starts once ผู้บริหาร approves it.)
 
     // Notify each assignee — except whoever created it, who doesn't need telling about their own
     // action. Random-suffixed (not deterministic) id: reassigning a task later should genuinely
@@ -919,10 +951,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           targetEmployeeId: assigneeId,
           title: 'ได้รับมอบหมายงานใหม่',
           category: 'assignment',
-          message: `คุณได้รับมอบหมายงาน "${created.title}" ในโครงการ ${projectTitle}`,
+          message: created.projectId ? `คุณได้รับมอบหมายงาน "${created.title}" ในโครงการ ${projectTitle}` : `คุณได้รับมอบหมายงาน "${created.title}"`,
           type: 'info',
-          linkType: 'project',
-          linkId: created.projectId,
+          ...(created.projectId ? { linkType: 'project' as const, linkId: created.projectId } : {}),
         });
       });
 
@@ -997,6 +1028,85 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   };
 
   // Posting/deleting a comment never touches project_task itself, so it never flows through
+  // วงจรงาน: one step (start / submit / pass / approve / send_back / reopen / flag / unflag) checked by the
+  // server, then the same notifications the old status edits sent.
+  const reloadProjectTasks = async () => { setProjectTasks(await fetchProjectTasks()); };
+
+  const handleTaskAction = async (taskId: string, action: TaskActionName, body: TaskActionBody = {}) => {
+    const updated = await taskActionRemote(taskId, action, body);
+    if (action === 'split') {
+      // New subtasks were made (and their people may have joined the project team) — reload both.
+      const [freshTasks, freshProjects] = await Promise.all([fetchProjectTasks(), fetchProjects()]);
+      setProjectTasks(freshTasks); setProjects(freshProjects);
+      return updated;
+    }
+    if (action === 'move_to_project') {
+      // Its subtasks moved along — reload rather than patch each one.
+      setProjectTasks(await fetchProjectTasks());
+      return updated;
+    }
+    setProjectTasks((prev) => {
+      // ลบแล้ว (cancelled) leaves the normal task list.
+      if ((updated.status as string) === 'cancelled') return prev.filter((t) => t.id !== taskId);
+      const next = prev.map((t) => (t.id === taskId ? updated : t));
+      return updated.parentTaskId ? recomputeAncestorTaskStatuses(next, updated.parentTaskId) : next;
+    });
+    // ส่งต่อแผนก: the next ฝ่าย's person may just have joined the project team on the server.
+    if (updated.relayLeg !== undefined && (action === 'pass' || action === 'reassign')) fetchProjects().then(setProjects).catch(() => {});
+    const projectTitle = projects.find((p) => p.id === updated.projectId)?.title ?? 'โครงการ';
+    const notifyEach = (ids: string[] | undefined, payload: Omit<CreateNotificationPayload, 'targetEmployeeId'>) => {
+      (ids ?? []).filter((id) => id !== currentUser?.id).forEach((id) => pushNotification({ ...payload, targetEmployeeId: id }));
+    };
+    const base = { linkType: 'project' as const, linkId: updated.projectId };
+    const execs = employees.filter((e) => e.accountType === 'executive').map((e) => e.id);
+    const approvers = updated.fromExecutiveId ? [updated.fromExecutiveId] : execs;
+    if (action === 'submit') notifyEach(updated.reviewerEmployeeIds, { ...base, title: 'มีงานรอตรวจ', category: 'review', type: 'warning', message: `งาน "${updated.title}" ในโครงการ ${projectTitle} ถูกส่งมาให้ตรวจแล้ว` });
+    if ((action === 'pass' || action === 'flag') && updated.reviewStage === 2) notifyEach(approvers, { ...base, title: 'มีงานรออนุมัติ', category: 'review', type: 'warning', message: `งานสำคัญ "${updated.title}" ในโครงการ ${projectTitle} รอคุณอนุมัติ` });
+    if (updated.status === 'done' && (action === 'pass' || action === 'approve')) notifyEach(updated.assigneeEmployeeIds, { ...base, title: 'งานของคุณผ่านการตรวจแล้ว', category: 'review', type: 'success', message: `งาน "${updated.title}" ในโครงการ ${projectTitle} ผ่านการตรวจเรียบร้อย` });
+    if (action === 'send_back' || action === 'reopen') notifyEach(updated.assigneeEmployeeIds, { ...base, title: 'งานของคุณถูกตีกลับ', category: 'review', type: 'warning', message: `งาน "${updated.title}" ถูกตีกลับ: ${body.note || 'ไม่ได้ระบุเหตุผล'}` });
+    if (action === 'flag') notifyEach(updated.assigneeEmployeeIds, { ...base, title: 'งานของคุณเป็นงานสำคัญ', category: 'review', type: 'info', message: `งาน "${updated.title}" ถูกตั้งเป็นงานสำคัญ · ผู้บริหารจะตรวจหลังผู้ตรวจ` });
+    return updated;
+  };
+
+  const handleSetDivisionHeads = async (division: string, headEmployeeId: string | null, deputyEmployeeId: string | null) => {
+    setOrgDivisions(await setDivisionHeadsRemote(division, headEmployeeId, deputyEmployeeId));
+  };
+
+  // ปิดใช้งานบัญชี (2569-12-01): optionally hand every unfinished task / open project / ฝ่าย role to someone
+  // else first, then switch the account off. Data is refetched after a handover since it touches many rows.
+  const handleDeactivateEmployee = async (employeeId: string, handoverTo: string | null, reason: string) => {
+    const target = employees.find((e) => e.id === employeeId);
+    const receiver = employees.find((e) => e.id === handoverTo);
+    let moved: HandoverSummary | null = null;
+    if (handoverTo) {
+      moved = await handoverEmployeeRemote(employeeId, handoverTo);
+      const [freshProjects, freshTasks, freshOrg] = await Promise.all([fetchProjects(), fetchProjectTasks(), fetchOrgStructure()]);
+      setProjects(freshProjects); setProjectTasks(freshTasks); setOrgDivisions(freshOrg);
+    }
+    const updated = await setEmployeeActiveRemote(employeeId, false);
+    setEmployees((prev) => prev.map((e) => (e.id === employeeId ? updated : e)));
+    if (target) {
+      const handed = moved && receiver ? ` · โอนงาน ${moved.tasks} งาน โครงการ ${moved.projects} โครงการ${moved.divisions.length ? ` และหัวหน้า/ผู้แทน ${moved.divisions.join(', ')}` : ''} ให้ "${receiver.name}"` : '';
+      handleLogAudit('DEACTIVATE_EMPLOYEE', `ปิดใช้งานบัญชี: "${target.name}"${handed}${reason ? ` — เหตุผล: ${reason}` : ''}`);
+    }
+    return moved;
+  };
+  const handleReactivateEmployee = async (employeeId: string) => {
+    const updated = await setEmployeeActiveRemote(employeeId, true);
+    setEmployees((prev) => prev.map((e) => (e.id === employeeId ? updated : e)));
+    handleLogAudit('REACTIVATE_EMPLOYEE', `เปิดใช้งานบัญชีอีกครั้ง: "${updated.name}"`);
+  };
+
+  const handleTaskWorkflow = async (taskId: string, action: 'review_pass' | 'executive_approve' | 'executive_reject', note?: string) => {
+    const updated = action === 'review_pass'
+      ? await workflowReviewPass(taskId, note)
+      : await workflowExecutiveDecide(taskId, action === 'executive_approve' ? 'approve' : 'reject', note);
+    setProjectTasks((prev) => {
+      const next = prev.map((t) => (t.id === taskId ? updated : t));
+      return updated.parentTaskId ? recomputeAncestorTaskStatuses(next, updated.parentTaskId) : next;
+    });
+  };
+
   // handleUpdateProjectTask above — this is purely a local patch, called by TaskDetailModal right
   // after its own comment-thread state changes, so every row showing this task's comment badge
   // (table rows, not just the open modal) updates immediately without a full task re-fetch.
@@ -1373,6 +1483,16 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // `reason` covers both edit ("แก้ไขสถานที่/ลิงก์") and cancel — cancel's own reason already
   // lands in updates.cancellationReason on the row itself, but logging it here too means both
   // kinds of change show up the same way in the audit trail (บันทึกกิจกรรม), not just cancels.
+  const handleSaveMeetingNotes = async (id: string, notes: { notes: string; links: { label: string; url: string }[]; fileIds: string[] }) => {
+    const updated = await saveMeetingNotesRemote(id, notes);
+    setMeetings((prev) => prev.map((m) => (m.id === id ? updated : m)));
+  };
+  const handleSendMeetingNotes = async (id: string) => {
+    const { sentTo, ...updated } = await sendMeetingNotesRemote(id);
+    setMeetings((prev) => prev.map((m) => (m.id === id ? updated : m)));
+    return sentTo ?? 0;
+  };
+
   const handleUpdateMeeting = async (id: string, updates: Partial<Meeting>, reason?: string) => {
     const updated = await updateMeetingRemote(id, updates);
     setMeetings((prev) => prev.map((m) => (m.id === id ? updated : m)));
@@ -1476,6 +1596,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     handleDeleteEmployee,
     handleAddProject,
     handleUpdateProject,
+    handleProjectApproval,
+    projectRequests,
     handleDeleteProject,
     customProjectStatuses,
     handleAddCustomProjectStatus,
@@ -1485,6 +1607,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     handleDeleteCustomProjectType,
     handleAddProjectTask,
     handleUpdateProjectTask,
+    handleTaskWorkflow,
+    handleTaskAction,
+    reloadProjectTasks,
+    handleSetDivisionHeads,
+    handleDeactivateEmployee,
+    handleReactivateEmployee,
     handleTaskCommentCountChange,
     handleDeleteProjectTask,
     changeRequests,
@@ -1502,6 +1630,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     setTaskSelectedTab,
     handleAddMeeting,
     handleUpdateMeeting,
+    handleSaveMeetingNotes,
+    handleSendMeetingNotes,
     handleAddCredential,
     handleUpdateCredential,
     handleDeleteCredential,

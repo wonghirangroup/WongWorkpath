@@ -7,6 +7,7 @@ import { applyProjectFields, deleteProjectCascade } from './projects.ts';
 import { applyTaskFields, deleteTaskCascade } from './project-tasks.ts';
 import { applyEmployeeFields } from './employees.ts';
 import { isOwner, isExecutiveActor, isEmployeeManagerActor, resolveValidOwnerIds } from '../lib/ownership.ts';
+import { changeRequestApprovalError } from '../lib/projectApproval.ts';
 
 export const changeRequestsRouter = Router();
 
@@ -90,6 +91,11 @@ changeRequestsRouter.post('/', async (req, res) => {
   }
 
   try {
+    // อนุมัติโครงการ: an edit request can't be the way around the executive's approval either.
+    if (b.requestType === 'edit') {
+      const why = await changeRequestApprovalError(b.entityType, b.entityId, b.proposedChanges, await isExecutiveActor(req.actorId));
+      if (why) return res.status(403).json({ message: why });
+    }
     // At most one pending request per entity at a time — a second person can't file a competing
     // one until the first is decided, so two proposed edits never race each other.
     const [[existingPending]] = await pool.query<RowDataPacket[]>(
@@ -171,6 +177,9 @@ changeRequestsRouter.put('/:id/decide', async (req, res) => {
     if (b.decision === 'approve') {
       if (existing.request_type === 'edit') {
         const proposedChanges = existing.proposed_changes ? JSON.parse(existing.proposed_changes) : {};
+        // Checked again: the project's status may have changed while the request waited.
+        const why = await changeRequestApprovalError(existing.entity_type, existing.entity_id, proposedChanges, await isExecutiveActor(req.actorId));
+        if (why) return res.status(403).json({ message: why });
         if (existing.entity_type === 'project') {
           await applyProjectFields(existing.entity_id, proposedChanges);
         } else if (existing.entity_type === 'employee') {

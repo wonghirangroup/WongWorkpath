@@ -1,108 +1,295 @@
-# CLAUDE.md
+# CLAUDE.md: คู่มือทำงานกับโปรเจกต์ Wong Workpath
 
-ไฟล์นี้ให้คำแนะนำสำหรับ Claude Code (claude.ai/code) เมื่อทำงานกับโค้ดในโปรเจกต์นี้
+ไฟล์นี้คือคู่มือสำหรับ Claude Code (และคนในทีม) อ่านทุกครั้งก่อนเริ่มงาน
+**อ่านหัวข้อ 1 ก่อนเสมอ** เพราะเป็นเรื่องที่พลาดแล้วกระทบระบบจริง
 
-## แนวทางการทำงานร่วมกัน (Collaboration guidelines)
+---
 
-- คุยกับผู้ใช้เป็นภาษาไทยโดยภาษาที่เข้าใจง่ายๆ เหมือนคุยกับเพื่อน
-- หากติดปัญหา ไม่แน่ใจ หรือไม่ชัดเจนว่าควรทำแบบไหน ให้ถามผู้ใช้ก่อนเสมอ อย่าเดาเอาเอง
-- อธิบายให้ผู้ใช้เข้าใจ
-- ให้อธิบายเวลาเริ่มทำงานของวัน ต้องอัพเดตกับผู้ใช้ว่าทำอะไรอยู่
-- เตือนผู้ใช้เสมอว่าตรงไหนผิด พร้อมทางแก้ไข
+## 1. ⚠️ ข้อควรระวังสูงสุด (อ่านก่อนทำอะไร)
 
-## ⚠️ มี production deployment จริงแยกต่างหากแล้ว (Vercel + Render) — แต่เครื่องนี้ก็ยังชี้ไปฐานข้อมูลจริงเหมือนกัน
+1. **ระบบนี้มีพนักงานใช้งานจริงทุกวัน** ไม่ใช่ demo
+2. **เครื่องพัฒนาต่อฐานข้อมูลจริง** (MySQL ตัวเดียวกับระบบจริง)
+   - ทดสอบ / รัน migration / สร้างหรือลบข้อมูล = กระทบข้อมูลจริงทันที
+   - ข้อมูลทดสอบต้องตั้งชื่อขึ้นต้น `E2E_` / `e2e_` และ**ลบทิ้งทุกครั้ง**หลังทดสอบ
+   - อย่าสร้างบัญชี superadmin / ผู้บริหาร ทดสอบค้างไว้
+3. **push ขึ้น branch `main` = ขึ้นระบบจริงทันที** (ทั้งหน้าเว็บและ backend)
+   - backend deploy เองแต่**ไม่รัน migration ให้** ต้อง apply schema บน DB **ก่อน** push เสมอ
+   - frontend กับ backend ต้องขึ้นคู่กัน ถ้าขึ้นไม่พร้อมกัน ระหว่างนั้นจะล็อกอิน/เรียก API ไม่ได้ ควร push ตอนคนใช้น้อย
+4. **ห้ามรันคำสั่งฆ่า process แบบเหมารวม** เช่น `taskkill //F //IM node.exe //T` อาจฆ่างานอื่นที่รันอยู่
+5. **อย่า SSH เข้า VPS ถี่ๆ** จะโดนบล็อก IP ชั่วคราว และอย่าแตะอะไรนอก `/opt/workpath-backend` (มี container ของโปรเจกต์อื่นอยู่ด้วย)
 
-**พนักงานใช้งานจริงทุกวันผ่าน frontend (Vercel) ซึ่งเรียก backend ที่ `wongworkpath-jxiy.onrender.com` (Render, รันด้วย `npm run server:start`)** สอง service นี้แยกอิสระจากเครื่องพัฒนาเครื่องนี้โดยสิ้นเชิง (ยืนยันแล้วว่าเป็นคนละ process/คนละโฮสต์ ตั้งค่าไว้ตั้งแต่ 2569-08-25 โดยทีม ไม่ใช่ของ session นี้) **การปิด/เปิด session ของ Claude Code หรือการเปิด-ปิด `npm run dev` / `npm run server:dev` บนเครื่องนี้ ไม่กระทบบริการจริงที่พนักงานใช้อยู่เลย**
+---
 
-⚠️⚠️ **อัปเดต 2569-10-02: frontend จริง (`workpath.wonghiran.com`) เรียก backend ที่ `https://workpath-api.wonghiran.com` ซึ่งรันบน VPS (`178.128.119.174`, Docker container `workpath-backend` ที่ `/opt/workpath-backend`, nginx → `127.0.0.1:3003`) ไม่ใช่ Render** — VPS ไม่ได้ใช้ git แต่มี **auto-deploy ผ่าน GitHub Actions** (`.github/workflows/deploy-vps-backend.yml`): push ขึ้น `main` ที่แก้ `server/**`/`src/data/**`/`package*.json`/`tsconfig.json` → lint → ส่งโค้ดไปให้ `/usr/local/bin/workpath-deploy` บน VPS (ต้นฉบับ `scripts/vps/workpath-deploy.sh` — แก้แล้วต้อง copy ขึ้น VPS เอง) ซึ่ง backup → build → เช็ค health → ย้อนกลับเองถ้าพัง; deploy มือสำรองคือ `npm run deploy:vps` · **push = backend จริงเปลี่ยนทันที และไม่รัน migration — apply schema ก่อน push เสมอ** · อย่า SSH เข้า VPS ถี่ๆ จะโดนบล็อก IP ชั่วคราว รายละเอียด/วิธีย้อนกลับอยู่ใน `docs/project-docs/Setup_Deployment_Guide.md` · VPS นี้มี container ของโปรเจกต์อื่นอยู่ด้วย อย่าแตะนอก `/opt/workpath-backend` · ข้อความเรื่อง Render ด้านล่างเขียนไว้ก่อนย้าย ยังไม่ได้ยืนยันว่า Render ยังใช้อยู่หรือเลิกแล้ว
+## 2. วิธีทำงานกับผู้ใช้
 
-⚠️ **`wongworkpath-jxiy.onrender.com` (2569-09-30) เป็น service ใหม่ที่แยกออกมาต่างหาก ไม่ใช่แค่เปลี่ยนชื่อ URL เดิม** (`wongworkpath.onrender.com` ตัวเก่าถูกระงับเพราะใช้โควต้าฟรีของ Render หมด) — service ใหม่ที่สร้างขึ้นมาแยกจะ**ไม่มี environment variable ติดมาด้วยเลย** ต้องตั้งค่าใหม่ทั้งหมดให้ตรงกับตัวเก่าก่อนถึงจะใช้งานได้จริง อย่างน้อยต้องมี: `DB_HOST`/`DB_USER`/`DB_PASSWORD`/`DB_NAME`/`DB_PORT` (ชี้ไป MySQL ตัวเดียวกับที่เครื่องนี้ใช้), `JWT_SECRET` (ต้องตั้งค่าเดียวกับตัวเก่าไว้ ถ้าเปลี่ยนจะทำให้ทุกคนที่ล็อกอินค้างอยู่หลุดหมด), `CORS_ORIGIN` (ต้องใส่โดเมน frontend จริงที่ใช้งานอยู่ เช่น `https://workpath.wonghiran.com`), `RESEND_API_KEY`/`RESEND_FROM_EMAIL` (ถ้าต้องการให้ฟีเจอร์ลืมรหัสผ่านทำงาน) และต้องอัปเดต `VITE_API_BASE_URL` บน Vercel ให้ชี้มาที่โดเมนใหม่นี้ด้วย ไม่งั้น frontend จะยังคงยิงไปหา backend ตัวเก่าที่ถูกระงับอยู่
+- คุยเป็น**ภาษาไทยแบบเข้าใจง่าย** เหมือนคุยกับเพื่อน
+- **ไม่แน่ใจ / ไม่ชัดเจน → ถามก่อนเสมอ** อย่าเดาเอง
+- อธิบายให้เข้าใจว่าทำอะไร ทำไม
+- เริ่มงานของวัน → สรุปให้ผู้ใช้รู้ว่ากำลังทำอะไรอยู่
+- เห็นอะไรผิด → **เตือนพร้อมบอกทางแก้**
 
-- **แต่ Render กับเครื่องนี้ต่อ MySQL ตัวเดียวกัน (ฐานข้อมูลจริงเดียวกัน, ยืนยันแล้วว่าข้อมูลพนักงานตรงกันเป๊ะ)** — ดังนั้นการทดสอบ/รัน migration/สร้างลบข้อมูลบนเครื่องนี้ยังกระทบข้อมูลจริงเหมือนเดิมทุกประการ ต้องระวังเรื่องข้อมูลทดสอบเหมือนเดิม
-- **Render เป็นแพลนฟรี (ยืนยันแล้ว)** จะ "หลับ" เองถ้าไม่มีคนใช้นานๆ แล้วต้องใช้เวลาสัก 30-60 วินาทีตอนตื่นครั้งแรกหลังจากนั้น (หน้าเว็บจะโหลดช้า/error รอบแรก) ไม่เกี่ยวกับเครื่องนี้หรือ session ของ Claude Code — เป็นข้อจำกัดของแพลนฟรี ถ้าอยากแก้ต้องอัปเกรดแพลน Render
-- **Vercel และ Render ตั้ง auto-deploy จาก GitHub push ไว้แล้ว (ยืนยันแล้ว)** — โค้ดที่ push ขึ้น branch `main` จะขึ้นจริงให้พนักงานเห็นเองอัตโนมัติ ไม่ต้องมีใครไป deploy มือที่ dashboard แต่ก็หมายความว่า **การ push ขึ้น `main` คือการขึ้นระบบจริงทันที** ควรระวังเรื่องนี้เป็นพิเศษก่อน push (โดยเฉพาะ schema/migration ที่ผูกกับโค้ดเวอร์ชันใหม่)
-- ถึงจะไม่กระทบบริการจริงแล้ว **ก็ยังไม่ควรรันคำสั่งฆ่า process แบบกว้างๆ เช่น `taskkill //F //IM node.exe //T`** บนเครื่องนี้โดยไม่จำเป็น เพราะอาจฆ่างานอื่นที่กำลังทดสอบอยู่ — ถ้าจำเป็นต้องเริ่ม server ที่ยังไม่ได้รัน ให้สั่งรันเพิ่มเท่านั้น
+---
 
-## คำสั่ง (Commands)
+## 3. โปรเจกต์นี้คืออะไร
+
+**Wong Workpath** (ชื่อเดิม "UnitySpace") คือเครื่องมือภายในบริษัทสำหรับ:
+โครงการและงาน · ปฏิทินและนัดประชุม · เอกสาร (Drive) · คลังรหัสผ่าน · พนักงานและโครงสร้างองค์กร
+
+| ส่วน | เทคโนโลยี |
+|---|---|
+| หน้าเว็บ (frontend) | React 19 + TypeScript + Vite + Tailwind CSS v4 |
+| หลังบ้าน (backend) | Express + MySQL (`mysql2`) |
+| ไอคอน | `lucide-react` + รูป PNG ของเมนู sidebar |
+
+---
+
+## 4. รันบนเครื่องตัวเอง (ทีละขั้น)
+
+> บน Windows ที่ PowerShell บล็อกสคริปต์ ให้ใช้ `npm.cmd` แทน `npm`
+
+1. ติดตั้ง package: `npm install`
+2. ตรวจว่ามีไฟล์ `.env` (ค่าเชื่อม DB, `JWT_SECRET` ฯลฯ) **อย่าลืมว่ามันชี้ DB จริง**
+3. รันทั้งหน้าเว็บและ API พร้อมกัน: `npm run dev:all`
+   - หน้าเว็บ: `http://localhost:3000`
+   - API: `http://localhost:4000`
+4. เปิด/ปิดของบนเครื่องนี้**ไม่กระทบ**ระบบที่พนักงานใช้อยู่
+
+### คำสั่งทั้งหมด
+
+| คำสั่ง | ใช้ทำอะไร |
+|---|---|
+| `npm run dev` | เปิดหน้าเว็บ (Vite, พอร์ต 3000) |
+| `npm run server:dev` | เปิด API แบบ hot-reload (พอร์ต 4000) |
+| `npm run dev:all` | เปิดทั้งสองอย่างพร้อมกัน |
+| `npm run lint` | **ตรวจชนิดข้อมูล (`tsc --noEmit`)** ใช้หลังแก้โค้ดทุกครั้ง |
+| `npm run build` | build หน้าเว็บสำหรับขึ้นจริง |
+| `npm run server:start` | รัน API แบบ production |
+| `npm run server:migrate` | รัน migration ทั้งหมดใน `server/sql/*.sql` ⚠️ กระทบ DB จริง |
+| `npm run server:seed*` | ใส่ข้อมูลเริ่มต้น ⚠️ กระทบ DB จริง |
+| `npm run deploy:vps` | deploy backend ขึ้น VPS แบบทำมือ (สำรองไว้ใช้) |
+
+---
+
+## 5. ตรวจงานหลังแก้โค้ด (ทีละขั้น)
+
+โปรเจกต์นี้**ไม่มีชุด test อัตโนมัติ** (ไม่มี Jest/Vitest)
+
+1. รัน `npm run lint` ต้องผ่านไม่มี error
+2. ถ้าแก้หน้าตา / พฤติกรรมบนหน้าเว็บ ให้ทดสอบในเบราว์เซอร์:
+   - ติดตั้ง playwright ชั่วคราว: `npm install --no-save playwright`
+   - เขียนสคริปต์ทดสอบแบบใช้ครั้งเดียว
+   - **API ทุกตัวต้องล็อกอิน** สร้างบัญชีทดสอบ (`E2E_...`) ด้วยสคริปต์ `tsx` แล้ว**ลบทิ้งหลังทดสอบ**
+   - หรือ mock API ทั้งหมดในสคริปต์ (ปลอดภัยกว่า ไม่แตะ DB จริง)
+   - เสร็จแล้วถอนการติดตั้ง playwright และเช็คว่า `package.json` ไม่เปลี่ยน
+
+---
+
+## 6. ระบบจริงและการ deploy
+
+| ส่วน | อยู่ที่ไหน | deploy ยังไง |
+|---|---|---|
+| หน้าเว็บ | `workpath.wonghiran.com` (Vercel) | push `main` แล้วขึ้นเอง |
+| backend | `workpath-api.wonghiran.com` บน VPS `178.128.119.174` (Docker `workpath-backend`, `/opt/workpath-backend`, nginx → `127.0.0.1:3003`) | push `main` แล้วขึ้นเอง ผ่าน GitHub Actions |
+| ฐานข้อมูล | MySQL ตัวเดียว ใช้ร่วมกับเครื่องพัฒนา | migration ต้องรันเอง |
+
+### ขั้นตอน deploy backend อัตโนมัติ
+1. push ขึ้น `main` ที่แก้ `server/**`, `src/data/**`, `package*.json` หรือ `tsconfig.json`
+2. GitHub Actions (`.github/workflows/deploy-vps-backend.yml`) รัน lint
+3. ส่งโค้ดไปให้ `/usr/local/bin/workpath-deploy` บน VPS
+4. สคริปต์ backup → build → เช็ค health → **ถ้าพังจะย้อนกลับเอง**
+
+- ต้นฉบับสคริปต์บน VPS คือ `scripts/vps/workpath-deploy.sh` แก้แล้วต้อง copy ขึ้น VPS เอง
+- รายละเอียดและวิธีย้อนกลับ: `docs/project-docs/Setup_Deployment_Guide.md`
+- **Render** (`wongworkpath-jxiy.onrender.com`) เป็น backend รุ่นก่อนย้ายไป VPS ยังไม่ได้ยืนยันว่าเลิกใช้แล้วหรือยัง ถ้าจะใช้ต้องตั้ง env ให้ครบ (`DB_*`, `JWT_SECRET` ค่าเดียวกับตัวจริง, `CORS_ORIGIN`, `RESEND_*`)
+
+---
+
+## 7. โครงสร้างโค้ด (อะไรอยู่ไหน)
 
 ```
-npm run dev                        # เปิด Vite dev server ที่พอร์ต 3000 (host 0.0.0.0) — สำหรับพัฒนา/ทดสอบบนเครื่องนี้เท่านั้น ไม่ใช่สิ่งที่พนักงานใช้จริง
-npm run server:dev                 # เปิด Express API server ที่พอร์ต 4000 พร้อม hot-reload (tsx watch) — สำหรับพัฒนา/ทดสอบบนเครื่องนี้เท่านั้น
-npm run dev:all                    # รันทั้ง dev + server:dev พร้อมกันด้วย concurrently
-npm run server:start               # รัน API server แบบ production (ไม่มี watch) — คำสั่งที่ Render ใช้รัน backend จริงบน wongworkpath-jxiy.onrender.com
-npm run build                      # บิลด์เวอร์ชันโปรดักชันด้วย Vite (ฝั่ง frontend เท่านั้น) — สิ่งที่ Vercel ใช้ build workpath.wonghiran.com
-npm run preview                    # พรีวิวเวอร์ชันโปรดักชันที่บิลด์แล้ว
-npm run lint                       # tsc --noEmit (เช็คชนิดข้อมูลอย่างเดียว ไม่มี linter แยกต่างหาก)
-npm run clean                      # rm -rf dist server.js
-npm run server:migrate             # รัน migration SQL ทั้งหมดใน server/sql/*.sql ตามลำดับ
-npm run server:seed                # seed ข้อมูลเริ่มต้น (โปรเจกต์/งาน ฯลฯ)
-npm run server:seed-employees      # seed ข้อมูลพนักงานเริ่มต้น
-npm run server:seed-credentials    # seed ข้อมูลคลังรหัสผ่านเริ่มต้น
-npm run server:seed-employee-logins # seed บัญชีล็อกอินของพนักงาน (username/password hash)
+src/
+  pages/*.tsx              ← หน้าแต่ละเมนู (บางๆ ดึงข้อมูลจาก useAppData แล้วส่งต่อ)
+  components/*.tsx         ← หน้าจอหลักแต่ละเมนู (Dashboard, CalendarView, DocVault, ...)
+  components/layout/       ← AppLayout, Header, Sidebar
+  components/dashboard/    ← ชิ้นส่วนของหน้าภาพรวม
+  components/projectBoard/ ← "จัดการงานและโครงการ" ทั้งหมด (โครงการ, งาน, Gantt, ส่งงาน)
+  context/AppDataContext.tsx ← state ทั้งแอป + เรียก API ทุกโดเมน (ใช้ผ่าน useAppData())
+  lib/api.ts               ← ฟังก์ชันเรียก API ทั้งหมด
+  lib/permissions.ts, lib/ownership.ts ← เช็คสิทธิ์ฝั่งหน้าเว็บ
+  types.ts                 ← ชนิดข้อมูลกลาง (ใช้ตัวนี้ ไม่สร้างใหม่เอง)
+server/
+  index.ts                 ← Express app, mount route ทั้งหมด
+  routes/*.ts              ← API แต่ละโดเมน (มีเช็คสิทธิ์ของตัวเอง)
+  lib/                     ← auth, ownership, access, rateLimit, datetime
+  sql/NNN_*.sql            ← migration ตามลำดับเลข
+  seed*.ts                 ← ข้อมูลเริ่มต้น
+docs/handoff/              ← สเปกงาน backend ที่รอทำ (ดูหัวข้อ 10)
+images/                    ← โลโก้, favicon, ไอคอน sidebar (ไม่ได้อยู่ใน src/assets)
 ```
 
-โปรเจกต์นี้ไม่มีการตั้งค่า test runner (ไม่มีชุดทดสอบ Jest/Vitest/Playwright ไม่มีสคริปต์ `test`) ให้ใช้ `npm run lint` (`tsc --noEmit`) เป็นการตรวจสอบความถูกต้องอัตโนมัติหลักหลังจากแก้ไขโค้ด สำหรับการตรวจสอบพฤติกรรมจริงในเบราว์เซอร์ แนวทางที่ใช้ประจำคือติดตั้ง `playwright` แบบชั่วคราว (`npm install --no-save playwright`) เขียนสคริปต์ทดสอบแบบ throwaway ที่ล็อกอินจริงและสร้าง/ลบข้อมูลทดสอบของตัวเอง แล้วถอนการติดตั้งออกหลังใช้เสร็จ **หลังมีระบบ token แล้ว API ยิงตรงไม่ได้ถ้าไม่ล็อกอิน** — สคริปต์ทดสอบต้องมีบัญชีทดสอบ (สร้างด้วยสคริปต์ `tsx` ที่ insert ตรงลง `employee`+`login` ด้วย id/username ขึ้นต้น `E2E_`/`e2e_` แล้วลบทิ้งหลังทดสอบ — อย่าสร้างบัญชี superadmin/executive ทดสอบเผื่อไว้นานเกินจำเป็น)
+- Path alias `@/` ชี้ไปที่ **root ของโปรเจกต์** (ไม่ใช่ `src/`)
+- Tailwind v4 ไม่มี `tailwind.config` ค่าธีมอยู่ใน `src/index.css` (`@theme`)
+- `vite.config.ts` มีส่วน `DISABLE_HMR` สำหรับ AI Studio **อย่าลบ**
 
-## สถาปัตยกรรม (Architecture)
+---
 
-นี่คือแอป **React 19 + TypeScript + Vite + Tailwind CSS v4** ฝั่ง frontend คู่กับ **Express + MySQL** ฝั่ง backend ("Wong Workpath" — เดิมชื่อ "UnitySpace" ตอนนี้ไล่แก้ localStorage/sessionStorage key prefix จาก `unityspace_*` เป็น `wongworkpath_*` ครบทุกจุดแล้ว 2569-10-01) เป็นเครื่องมือภายในบริษัทสำหรับจัดการโปรเจกต์/งาน/นัดประชุม/เอกสาร/รหัสผ่าน/พนักงาน ใช้งานจริงทุกวันโดยพนักงานจริง (ไม่ใช่ mock/demo) Tailwind v4 เชื่อมต่อผ่าน `@tailwindcss/vite` โดยไม่มีไฟล์ `tailwind.config.*` — theme tokens อยู่ใน `src/index.css` ภายใต้ `@theme`
+## 8. ระบบหลักที่ต้องเข้าใจ
 
-**Backend เป็นของจริง ไม่ใช่ localStorage-only แล้ว** — `server/index.ts` เป็น Express app เชื่อมต่อ MySQL จริงผ่าน `server/db.ts` (`mysql2`) ตาราง/route หลักที่มีอยู่ใน `server/routes/`: `auth.ts` (ล็อกอินจริงด้วย bcrypt + ระบบลืมรหัสผ่าน/OTP ผ่าน `resend`), `employees.ts`, `projects.ts`, `project-tasks.ts`, `project-custom-statuses.ts`, `documents.ts`, `credentials.ts`, `meetings.ts`, `notifications.ts`, `change-requests.ts`, `org-structure.ts` (โครงสร้างองค์กร ฝ่าย/แผนก), `audit-logs.ts` (บันทึกกิจกรรม) แต่ละ route มี authorization check ของตัวเอง (ดูหัวข้อ Role & Permission ด้านล่าง) ไม่ใช่ trust client เหมือนเวอร์ชันแรกๆ ของโปรเจกต์ Migration อยู่ที่ `server/sql/NNN_description.sql` รันผ่าน `npm run server:migrate`; ข้อมูลเริ่มต้นอยู่ใน `server/seed*.ts`
+### 8.1 ล็อกอินและ session
+1. `POST /api/auth/login` เช็ครหัสด้วย bcrypt แล้วคืน `token` (อายุ 30 วัน, เซ็นด้วย `JWT_SECRET`)
+2. หน้าเว็บเก็บ token ใน `localStorage` (`wongworkpath_auth_token`) แล้วส่งเป็น `Authorization: Bearer`
+3. ทุก API (ยกเว้น login/ลืมรหัส/health) ผ่าน `requireAuth` ซึ่ง**เขียนทับตัวตนผู้เรียกด้วยค่าจาก token** (client ปลอมตัวไม่ได้) ใน route ให้ใช้ `req.actorId`
+4. เรียก API ใหม่ต้องใช้ `authFetch` (ใน `lib/api.ts`) **ไม่ใช่ `fetch` ตรงๆ** เพราะเจอ 401 แล้วจะเด้งไปหน้า login ให้เอง
+5. ล็อกอินผิดเกิน 5 ครั้ง / 15 นาที → ถูกล็อก (429)
+6. ลืมรหัสผ่าน: OTP ทางอีเมล (Resend) → ได้ `resetToken` (10 นาที) → ตั้งรหัสใหม่
 
-**ระบบยืนยันตัวตนเป็นของจริง ไม่ใช่ mock login แล้ว** — `src/components/Login.tsx` เรียก `POST /api/auth/login` ซึ่งเช็ครหัสผ่านจริงด้วย `bcrypt.compare` กับ `login.password_hash` ในฐานข้อมูล (ไม่ใช่ "รหัสผ่านอะไรก็ผ่านหมด" เหมือนเวอร์ชันแรกของโปรเจกต์อีกต่อไป) flow ลืมรหัสผ่าน/OTP ก็ต่อกับ backend จริงผ่าน `server/routes/auth.ts` + `resend` (ส่งอีเมลจริง ถ้ามี `RESEND_API_KEY`) 
+### 8.2 สิทธิ์ (บัญชี 4 ระดับ)
 
-**Session/token (2569-09-24)** — เดิมเซิร์ฟเวอร์ไม่มี session เลย ใครรู้ URL ก็ยิง API ได้และอ้างตัวตนผ่าน `actorEmployeeId` ที่ client ส่งมาเอง ตอนนี้แก้แล้ว:
-- `POST /api/auth/login` คืน `{ token, employee }` — token เซ็นด้วย HMAC-SHA256 (`server/lib/auth.ts`, อายุ 30 วัน, secret จาก env `JWT_SECRET`; ถ้าไม่ตั้ง จะสร้างจาก DB credentials พร้อม log warning) เก็บใน `localStorage` (`wongworkpath_auth_token`) ส่งเป็น `Authorization: Bearer` (ไม่ใช้ cookie เพราะ Vercel กับ Render อยู่คนละโดเมน)
-- ทุก route ใต้ `/api` ยกเว้น `/api/health` และ `/api/auth/{login,forgot-password,verify-otp,reset-password}` ต้องผ่าน `requireAuth` (mount ใน `server/index.ts`) ซึ่งตรวจ token + ว่าบัญชียังใช้ได้ (cache 30 วิ; ลบพนักงานแล้ว `forgetActor` ทันที) แล้ว **เขียนทับ** `actorEmployeeId` (query/body), `decidedBy`, `requestedBy` ด้วยตัวตนจริงจาก token — client ปลอมตัวตนไม่ได้ ใน route ให้ใช้ `req.actorId` เป็นหลัก
-- `src/lib/api.ts` มี `authFetch` (แนบ token, เจอ 401 → ล้าง token แล้วเรียก handler ให้เด้งไปหน้า login พร้อมข้อความ "เซสชันหมดอายุ") — เรียก API ใหม่ต้องใช้ `authFetch` ไม่ใช่ `fetch` ตรงๆ
-- restore session ตอนโหลดหน้าใหม่ = `GET /api/auth/me` (ไม่มี `unityspace_current_user_id` แล้ว); ข้อมูลทุกโดเมนโหลดหลังล็อกอินเท่านั้น (`useLoadOnLogin` ใน `AppDataContext`) และไม่ cache รายชื่อพนักงานใน localStorage แล้ว
-- ล็อกอินผิดเกิน 5 ครั้ง/15 นาที (ต่อ IP+username; รวมต่อ IP 30 ครั้ง) → 429 (`server/lib/rateLimit.ts`, เก็บใน memory)
-- ลืมรหัสผ่าน: OTP สร้างด้วย `crypto.randomInt`; `verify-otp` คืน `resetToken` (เซ็น, อายุ 10 นาที, ผูกกับอีเมล) และ `reset-password` ต้องแนบ token นี้
-- ⚠️ frontend กับ backend ต้อง deploy คู่กัน: frontend ใหม่ + backend เก่า (หรือกลับกัน) จะล็อกอิน/เรียก API ไม่ได้ชั่วคราวระหว่าง deploy ควร push ตอนที่คนใช้น้อย และตั้ง `JWT_SECRET` ที่ Render ก่อน
+| ระดับ | สรุป |
+|---|---|
+| `employee` | แก้ได้เฉพาะข้อมูลติดต่อของตัวเอง |
+| `admin` | จัดการพนักงานระดับ employee ได้ |
+| `superadmin` | มีได้คนเดียว ตั้งคนใหม่ คนเก่าถูกลดอัตโนมัติ |
+| `executive` (ผู้บริหาร) | มีได้ไม่เกิน 2 คน, ไม่ต้องขออนุมัติเวลาแก้งาน/โครงการ |
 
-**การทำ routing ใช้ `react-router-dom` v7** ติดตั้งผ่าน `<BrowserRouter>` ใน `src/main.tsx` ไฟล์ `src/App.tsx` กำหนด route ทั้งหมด: `/login` (เข้าถึงได้แบบสาธารณะ) และ `/dashboard`, `/tasks`, `/gantt`, `/calendar`, `/docs`, `/vault`, `/employees`, `/settings` ซึ่งอยู่หลัง `ProtectedLayoutRoute` ที่จะ redirect ไปหน้า `/login` เมื่อ `currentUser` เป็น null ทุก route (ยกเว้น `/dashboard` และ `/settings` ที่เปิดให้ทุกบัญชีเสมอและ admin จำกัดรายคนไม่ได้) ยังผ่าน `NavGuardRoute` ที่บล็อกการเข้าถึงตรงด้วย URL หากสิทธิ์ของบัญชีนั้นไม่อนุญาต (เช็คเดียวกับที่ Sidebar ใช้ซ่อนลิงก์) **หมายเหตุ**: `/gantt` ไม่ได้แสดง Gantt chart แบบเดิมแล้ว แต่ render `MyWorkspace` ("งานของฉัน" — มุมมองงาน/โครงการ/Timeline ของผู้ใช้คนนั้นเอง ข้ามหลายโครงการ) แต่ละ route จะ render page component แบบบางๆ ใน `src/pages/*.tsx` ที่ดึงข้อมูล/handler จาก `useAppData()` แล้วส่งเป็น props ไปยัง component ที่แสดงผลจริงใน `src/components/`
+- **อ่าน**โครงการ/งาน/นัดประชุมได้ทั้งบริษัท (ตั้งใจ) ส่วนเอกสารกับคลังรหัสผ่าน เซิร์ฟเวอร์กรองให้เห็นเฉพาะที่มีสิทธิ์
+- **แก้/ลบ**งานหรือโครงการของคนอื่น → ต้องส่งคำขอให้เจ้าของอนุมัติก่อน (ผู้บริหารแก้ได้เลย)
+- **ลบโครงการ**ได้เฉพาะ admin / superadmin / ผู้บริหาร
+- ตรรกะสิทธิ์: หน้าเว็บ `src/lib/permissions.ts`, `src/lib/ownership.ts` · เซิร์ฟเวอร์ `server/lib/ownership.ts`, `server/lib/access.ts`
+- คลังรหัสผ่าน**ไม่มี PIN ชั้นที่สอง** (ทีมตัดสินใจแล้ว) ความปลอดภัยคือการล็อกอิน + การกรองฝั่งเซิร์ฟเวอร์
 
-**state ฝั่ง client ทั้งหมดอยู่ใน `src/context/AppDataContext.tsx`** เข้าถึงผ่าน hook `useAppData()` (`AppDataProvider` ครอบ router ไว้ใน `App.tsx`) ไม่มี state library อื่นนอกจากนี้ **ทุกโดเมนดึงข้อมูลจริงจาก API ผ่าน `src/lib/api.ts`** (พนักงาน, โครงการ, งาน, เอกสาร, รหัสผ่าน, นัดประชุม, การแจ้งเตือน, คำขออนุมัติแก้ไข/ลบ, โครงสร้างองค์กร, บันทึกกิจกรรม) แล้วเก็บผลไว้ใน React state — ทุกการเปลี่ยนแปลงข้อมูลเรียก API จริง (`handleSaveTask`, `handleAddCredential`, `handleUpdateEmployee`, `handleLogAudit`, `handleAddDivision` ฯลฯ) ไม่ได้เขียนกลับ localStorage เป็นหลักแหล่งข้อมูลอีกต่อไป (2569-09-22: ย้าย โครงสร้างองค์กร และ บันทึกกิจกรรม ออกจาก localStorage-only ขึ้นเป็นตาราง `org_division`/`org_section`/`audit_log` จริงแล้ว ผ่าน `server/routes/org-structure.ts`/`audit-logs.ts` — สองโดเมนสุดท้ายที่เคยเป็น localStorage-only เป็นของจริงหมดแล้ว ระบบงานเก่าแบบ mock `unityspace_tasks`/`Task[]`/`HandoverRecord` ที่เคยค้างอยู่ก็ถูกลบทิ้งทั้งระบบ ไม่มีอยู่ในโค้ดแล้ว — ระบบงานจริงคือ `projectTasks`/`ProjectTaskItem[]` จาก `project_task` table เท่านั้น)
+### 8.3 ข้อมูล
+- ทุกโดเมนดึงจาก API จริง เก็บใน React state ใน `AppDataContext` (ไม่มี state library อื่น)
+- **ไม่ใช้ localStorage เป็นที่เก็บข้อมูลหลัก**แล้ว ยกเว้นของชั่วคราวที่ระบุไว้ในหัวข้อ 10
+- ระบบงานจริงคือ `projectTasks` (`ProjectTaskItem` จากตาราง `project_task`)
+- ลบโครงการ = ลบงาน, ไฟล์ใน Drive และคำขออนุมัติที่เกี่ยวข้องด้วย (รหัสผ่านที่ผูกโครงการไม่ถูกลบ แต่กลับไปเป็นของคนสร้าง)
 
-**การแจ้งเตือนกำหนดส่งงาน/โครงการ (2569-09-24)** — ไม่มี scheduler ฝั่งเซิร์ฟเวอร์ ตัวสแกนอยู่ใน `AppDataContext.tsx` (effect ที่ใช้ `pickReminderLead`) ทำงานบน client ของแต่ละคนตอนเปิดแอป/ข้อมูลเปลี่ยน (รอให้โหลดการแจ้งเตือนเดิมและตารางช่วงเตือนเสร็จก่อนถึงสแกน กันเตือนซ้ำ): **งาน** ที่ตัวเองเป็นผู้รับผิดชอบ + ยังไม่ done + มีวันกำหนด → เลยกำหนด = แจ้ง "เลยกำหนดส่ง" ครั้งเดียวต่องาน; ยังไม่เลย = แจ้ง "ใกล้ครบกำหนด" ตามช่วงที่ตั้งไว้ · **โครงการ** ที่ตัวเองเป็นผู้รับผิดชอบหลัก/ร่วม + สถานะไม่ใช่เสร็จสิ้น/ยกเลิก + มีวันสิ้นสุด → แจ้ง "โครงการใกล้สิ้นสุด" (ไม่มีแจ้งเลยกำหนดของโครงการ ตั้งใจไว้กันแจ้งรัวตอนเปิดแอป) · **ช่วงเตือนตั้งเองได้ต่อคนต่องาน/โครงการ ใน modal ของสิ่งนั้นเลย (ไม่มีในหน้าตั้งค่าแล้ว)** — `DeadlineReminderField` ใน AddTaskModal / TaskDetailModal / CreateProjectModal / EditProjectModal; ตั้งของตัวเองเท่านั้น ไม่กระทบคนอื่นและ **ไม่ต้องขออนุมัติ** (บันทึกทันทีผ่าน `PUT /api/deadline-reminders/:entityType/:entityId`, ตาราง `deadline_reminder` — migration 047, คีย์ = employee+project|task+id; ลบงาน/โครงการแล้วลบแถวตามใน cascade); ไม่มีแถว = ค่าเริ่มต้น เตือนเมื่อเหลือ 2 วัน, `[]` = ปิดการเตือนล่วงหน้าของรายการนั้น; เลือกได้ 1 วัน/3 วัน/7 วัน/1 เดือน/3 เดือน หรือกำหนดเอง 1–365 วัน สูงสุด 6 ช่วง; **ตั้งได้ไม่เกินจำนวนวันระหว่างวันเริ่ม→วันกำหนดส่ง/สิ้นสุดของรายการนั้น** (`reminderLimit` — ไม่มีวันเริ่มนับจากวันนี้, ไม่มีวันกำหนดส่งจะตั้งเตือนไม่ได้เลย; ใน modal ช่วงที่เกินกดไม่ได้ + ช่องกำหนดเองปฏิเสธพร้อมบอกเหตุผล; ตัวสแกนก็ตัดช่วงที่เกินกรอบทิ้งเองด้วย (`effectiveReminderLeads`) เผื่อแก้วันที่ภายหลัง — ยกเว้นค่าเริ่มต้น 2 วัน ที่ไม่ถูกตัด; ฝั่งเซิร์ฟเวอร์ไม่ได้บังคับ เพราะเป็นค่าส่วนตัวและตัวสแกนกันไว้แล้ว); ตอนสร้างงาน/โครงการใหม่จะบันทึกช่วงเตือนก็ต่อเมื่อผู้ใช้เลือกเองเท่านั้น · แต่ละช่วงเตือนครั้งเดียวต่อรายการ **ต่อผู้รับ** (id แจ้งเตือนมี id พนักงานอยู่ด้วยเพราะ `notification.id` เป็น PK ทั้งตาราง ถ้าไม่ใส่ ผู้รับคนที่สองจะไม่ได้รับ) โดยเลือกเฉพาะช่วงที่เล็กที่สุดที่ยังครอบวันที่เหลือ ไม่ยิงทุกช่วงพร้อมกัน และไม่แจ้งซ้ำถ้าเคยเตือนที่ช่วงใกล้กำหนดกว่าไปแล้ว (`closestRemindedLead`); id เก่ารูปแบบ `notif_duesoon_<taskId>` ถือเป็นช่วง 2 วัน จึงไม่เตือนซ้ำงานที่เคยแจ้งไปแล้ว ตรรกะร่วม/ค่าคงที่อยู่ที่ `src/lib/deadlineReminders.ts` (ต้องตรงกับ `server/lib/notificationCategories.ts`); ⚠️ ตัวเลือกช่วงเตือนใน modal ใช้ปุ่ม Escape ปิดเฉพาะแผงเลือก ไม่ปิด modal ด้วยการดัก keydown ที่ระดับ document (capture) เพราะพอลบชิปแล้ว focus หลุดไป `<body>` (`useEscapeToClose` เป็น document listener) อย่าเปลี่ยนกลับไปดักที่ wrapper; นัดประชุมแจ้งเฉพาะ "วันนี้/พรุ่งนี้" แยกต่างหาก
+### 8.4 การแจ้งเตือนกำหนดส่ง
+- **ไม่มี scheduler ฝั่งเซิร์ฟเวอร์** ตัวสแกนรันบนหน้าเว็บของแต่ละคนตอนเปิดแอป (`AppDataContext`)
+- เตือนงานที่ตัวเองรับผิดชอบ (ใกล้ครบ / เลยกำหนด) และโครงการที่ตัวเองดูแล (ใกล้สิ้นสุด)
+- แต่ละคนตั้งช่วงเตือนเองได้ในหน้าต่างของงาน/โครงการ (ค่าเริ่มต้น 2 วัน) ไม่ต้องขออนุมัติ
+- ตรรกะอยู่ที่ `src/lib/deadlineReminders.ts` (ต้องตรงกับ `server/lib/notificationCategories.ts`)
 
-**ระบบสิทธิ์การใช้งาน (Role & Permission)** สร้างขึ้นจริงแล้ว ไม่ใช่แค่ enum เฉยๆ — `AccountType` มี 4 ระดับ: `employee | admin | superadmin | executive` (Super Admin เป็น singleton เดียวในระบบ ตั้งคนใหม่จะลดตำแหน่งคนเก่าอัตโนมัติ; **ผู้บริหาร (executive) มีได้ไม่เกิน 2 คน; Super Admin และผู้บริหารด้วยกันเพิ่ม/ลดตำแหน่งผู้บริหารได้** — บังคับที่เซิร์ฟเวอร์ใน `accountTypeChangeError` ของ `server/routes/employees.ts`, ตั้งคนที่ 3 จะถูกปฏิเสธพร้อมข้อความให้ลดคนเดิมก่อน; admin ธรรมดากำหนดได้แค่ระดับ `employee`; พนักงานธรรมดาแก้ได้เฉพาะรูป/เบอร์/ที่อยู่/อีเมล/การแจ้งเตือนของตัวเอง ไม่ใช่ตำแหน่ง/แผนก/สิทธิ์) ตรรกะสิทธิ์อยู่ที่:
-- `src/lib/permissions.ts` — ฝั่ง client: `canManageEmployees`, `canSeeAllProjects` (executive เท่านั้นที่เห็นทุกโครงการโดย default), `canEditOrgStructure`, `canEditOrDeleteTarget`, `isNavAllowedByRole` ฯลฯ
-- `src/lib/ownership.ts` — `isResponsibleForProject` (owner หรือ member) ใช้กำหนดมุมมอง "ของฉัน" แบบ default ใน Dashboard/จัดการงานฯ/ปฏิทิน
-- `server/lib/ownership.ts` — ฝั่ง server: `isOwner`, `isExecutiveActor` (bypass การขออนุมัติสำหรับ executive) — ใช้จริงใน `projects.ts`/`project-tasks.ts`/`employees.ts`/`credentials.ts` ไม่ใช่แค่ trust client อีกต่อไป · เซิร์ฟเวอร์บังคับให้ตรงกับที่หน้าเว็บซ่อนปุ่ม (2569-09-25): **ลบโครงการ** ได้เฉพาะ admin/superadmin/executive (`isProjectDeleterActor` → 403 ก่อนเช็คเจ้าของ; พนักงานทั่วไปที่เป็นเจ้าของโครงการก็ลบเองไม่ได้), **`DELETE /api/meetings/:id`** ได้เฉพาะผู้สร้างนัดหรือ admin-like (หน้าเว็บไม่เคยเรียก route นี้ — ยกเลิกนัดคือการแก้ status; ส่วนการ *แก้* นัดยังเปิดให้ทุกคนตามเดิม เพราะหน้าเว็บก็ไม่จำกัด), **`POST /api/audit-logs`** อ่านชื่อ/ตำแหน่ง/แผนกจากบัญชีที่ล็อกอิน ไม่ใช้ค่าที่ client ส่งมา (ปลอมชื่อผู้ทำรายการไม่ได้; `id`/`timestamp` ยังมาจาก client) — การอ่านโครงการ/งาน/นัดประชุมยังเปิดทั้งบริษัทโดยตั้งใจ ("ของฉัน" เป็นแค่ค่าเริ่มต้นของหน้าจอ สลับ "ทั้งหมด" ได้ทุกคน) มีแต่เอกสารกับคลังรหัสผ่านที่เซิร์ฟเวอร์กรองให้ · ⚠️ อนุมัติคำขอ "ลบ" โครงการ/งานแล้ว cascade จะลบตัวคำขอเองด้วย จึงไม่มีแถวให้อ่านกลับมา — route `decide` ตอบด้วยแถวที่สร้างจากข้อมูลเดิม (เคย 500 หลังลบสำเร็จแล้ว)
-- **นัดประชุมที่ยกเลิกจะบันทึกว่าใครยกเลิกด้วย (2569-09-27)** — เดิมมีแค่ `meeting.cancellation_reason` (เหตุผล) ไม่มีเก็บว่าใครกด เพิ่มคอลัมน์ `meeting.cancelled_by` (FK → `employee.id`, migration 048) ตั้งพร้อมกับ `cancellation_reason` ทุกครั้งที่ `PUT /api/meetings/:id` เปลี่ยน status เป็น `cancelled` (ค่ามาจาก `req.actorId` เท่านั้น ปลอมผ่าน body ไม่ได้) และล้างเป็น `NULL` ถ้าตั้งกลับเป็น `scheduled`; แสดงผลที่ 3 จุด: แผงรายละเอียดวันในปฏิทิน (`CalendarView.tsx`), `MeetingDetailModal.tsx`, และ tooltip ในตาราง "การประชุม" ของหน้ารายละเอียดโครงการ (`ProjectDetail.tsx`) — ตรรกะ "นัดนี้ผ่านไปแล้วหรือยัง" (`isPastMeeting`) ก็ย้ายมารวมไว้ที่ `src/lib/datetime.ts` แล้วเช่นกัน (เดิมมีแต่ในปฏิทิน หน้ารายละเอียดโครงการไม่เคยเช็ค จึงเคยขึ้น "นัดหมายแล้ว" สีเขียวทั้งที่นัดผ่านไปแล้ว)
-- `server/lib/access.ts` — ใครเห็นอะไร: `loadActorContext`, `canSeeDocument`, `canSeeCredential`, `canAddToProject` — ใช้ทั้งตอนอ่านและตอนแก้/ลบเอกสาร/รหัสผ่าน (ใครเห็นรายการนั้นถึงแก้/ลบได้; ของที่ไม่เห็นตอบ 404)
-- ลบโครงการ (`deleteProjectCascade` ใน `projects.ts`) = ลบงาน, ไฟล์/โฟลเดอร์ใน Drive ของโครงการนั้น, และคำขออนุมัติที่เกี่ยวข้องไปด้วย ส่วนรหัสผ่านใน vault ที่ผูกกับโครงการจะ **ไม่ถูกลบ** แต่ย้ายกลับเป็นของส่วนตัวของคนสร้าง; ลบ "สถานะโครงการที่สร้างเอง" ที่ยังมีโครงการใช้อยู่ไม่ได้ (409); เปลี่ยนชื่อฝ่าย/แผนกจะ cascade ไปพนักงาน (และโครงการ/นัดประชุม/vault ทีม สำหรับแผนก) ฝั่งเซิร์ฟเวอร์ใน transaction เดียว
-- สร้างโครงการ (`POST /api/projects`): โฟลเดอร์ Drive ของโครงการ (ติ๊ก "สร้างโฟลเดอร์เอกสาร" ใน `CreateProjectModal`) **สร้างพร้อมโครงการใน transaction เดียว** ผ่าน `createFolderName` — ตอบกลับพร้อม `createdFolder` ให้หน้าเว็บเอาไปแสดงใน Drive ทันที (`handleAddProject` คืน `folderCreated`) บันทึกโครงการพังแล้วจะไม่มีโฟลเดอร์ค้าง และกดสร้างซ้ำไม่ได้โฟลเดอร์ซ้ำ (เดิมหน้าเว็บสร้างโฟลเดอร์ก่อนแล้วค่อยสร้างโครงการ) เซิร์ฟเวอร์ยังรับ `id` + `docFolderId` จากแท็บเก่าได้ตามเดิม; ⚠️ เอกสารของโครงการเห็นได้เฉพาะเจ้าของ/สมาชิก — สร้างโครงการโดยไม่ใส่ตัวเองเป็นผู้รับผิดชอบ ผู้สร้างก็ไม่เห็นโฟลเดอร์นั้นใน Drive (กฎเดิม ไม่ใช่บั๊กของขั้นตอนนี้); ป้ายขั้นที่ 3 ของ wizard คือ "ตรวจสอบ" (เป็นแค่หน้าสรุป ยังไม่ได้บันทึก)
-- สร้างงาน (`AddTaskModal`, เปิดได้จากหน้ารายละเอียดโครงการเท่านั้น): บันทึกงานก่อน แล้วค่อยตั้งเตือนส่วนตัว → สร้างโฟลเดอร์ → แนบไฟล์/ลิงก์ ทีละขั้นจากหน้าเว็บ (ไม่ใช่ transaction เดียวเหมือนโครงการ) — **พอบันทึกงานสำเร็จแล้ว ขั้นหลังพังต้องไม่ถูกรายงานเป็น "เพิ่มงานไม่สำเร็จ" และห้ามค้างฟอร์มไว้** เพราะกดซ้ำจะได้งานซ้ำ: แต่ละขั้นมี try/catch ของตัวเอง ฟอร์มปิด แล้วแจ้งผ่าน `reportAppError` (toast ด้านบนกลางจอ) ว่างานสร้างแล้วแต่อะไรไม่สำเร็จ (โฟลเดอร์พัง → ไฟล์/ลิงก์ที่แนบถูกข้ามด้วย เพราะปลายทางไม่มี); บันทึกงานเองพัง → ฟอร์มค้างพร้อมข้อความผิดพลาดตามเดิม (ยังไม่มีอะไรถูกสร้าง กดซ้ำได้) · ⚠️ การสร้าง/แก้/ลบงานยังไม่ถูกบันทึกลงบันทึกกิจกรรม (Log)
+---
 
-**`CredentialVault` (คลังรหัสพนักงาน, route `/vault`) ไม่มีการยืนยันตัวตนชั้นที่สองแยกต่างหากจากการล็อกอินหลัก** — เคยมีแผน/เอกสารเก่าพูดถึงระบบ PIN 4 หลัก + เข้ารหัสข้อมูลด้วย PIN แต่เช็คโค้ดจริงแล้วไม่เคยมีการ implement จริง (ไม่มี `master_password_hash`, ไม่มี `src/utils/crypto.ts`) ทีมตัดสินใจแล้วว่าไม่ต้องการฟีเจอร์นี้ (2569-09-18) — การล็อกอินหลักของระบบคือขอบเขตความปลอดภัยเดียวสำหรับหน้านี้ ความปลอดภัยของข้อมูลจริงตอนนี้อยู่ที่การกรองสิทธิ์ฝั่งเซิร์ฟเวอร์ใน `server/routes/credentials.ts` (ส่วนตัว/ทีม/โครงการ ตาม employee id จริง ไม่ใช่ชื่อที่แสดง)
+## 9. กฎการออกแบบหน้าจอ
 
-**สีข้อความ/ไอคอนสีเทา (contrast, ปรับทั้งแอป 2569-09-24 ตรวจด้วย axe-core)** — บนพื้นขาว/พื้นอ่อนห้ามใช้ `text-slate-400`/`text-slate-300` (Tailwind v4 slate-400 = #90a1b9 ได้แค่ 2.6:1) และ `#B0B0B0` ให้ใช้ `text-slate-500` (ข้อความ/ไอคอนจาง; ปุ่มไอคอนให้ `hover:text-slate-800`), `text-[#6F6F6F]` (ข้อความรอง — แทน `#767676` ที่บนพื้น `#F6F6F6`/slate-100 ได้แค่ ~4.2:1), `placeholder:text-[#767676]` (placeholder), และ `#5B6B82` สำหรับสถานะ "ยังไม่เริ่ม" (`TASK_STATUS_COLOR.todo` ใช้ทั้งข้อความป้าย/กราฟ/จุด) ที่ยกเว้นได้: สิ่งที่ `disabled`/`cursor-not-allowed` (WCAG ยกเว้น), ข้อความบนพื้นดำ (sidebar, toast `bg-slate-900`, tooltip — เทาอ่อนอ่านชัดอยู่แล้ว **อย่าทำให้เข้มขึ้น**) ⚠️ ที่ยังไม่ผ่านเกณฑ์และยังไม่ได้ตัดสินใจ: สีส้มแบรนด์ `#FF6537` (ตัวอักษรขาวบนปุ่มส้ม 2.92:1, ตัวอักษรส้มบนขาว 2.92:1 / บนส้มอ่อน `#FFF1EC` 2.65:1) — เป็นเรื่องอัตลักษณ์แบรนด์ ต้องให้เจ้าของตัดสินใจก่อนเปลี่ยน
+1. **สีตัวอักษรเทาบนพื้นขาว:** ห้าม `text-slate-400` / `text-slate-300` (อ่านไม่ออก)
+   - ข้อความจาง/ไอคอน → `text-slate-500`
+   - ข้อความรอง → `text-[#6F6F6F]` · placeholder → `placeholder:text-[#767676]`
+   - ยกเว้นปุ่มที่ disabled และตัวอักษรบนพื้นดำ (sidebar, toast)
+2. **การ์ดตัวเลขสรุป (stat cards) เป็นแค่แสดงผล** ห้ามทำให้กดกรองได้ การกรองใช้ dropdown / แท็บ
+   - ยกเว้นการ์ด "สรุปงานของฉัน" ในหน้าของฉัน: กดแล้วเปิดแผงด้านข้าง (กรองตามการ์ดนั้น) บนหน้าเดิม ไม่ย้ายหน้า
+3. **สีแบรนด์ (branch redesign = SYNCZAG น้ำเงิน `#0066FF` แทนส้ม `#FF6537` ของ `main`)** — ใช้โทเคนใน `@theme` (ดู 12.2) · สีแบรนด์ใช้แค่ปุ่มหลักกับสิ่งที่ถูกเลือก · ลิงก์/ปุ่มรอง ("ดูทั้งหมด", "ดูงาน", ลูกศร) = เทา `text-ink-3` (hover `text-ink`) กรอบเทา
+4. ระดับความสำคัญใช้ 3 ระดับ (ต่ำ/กลาง/สูง) ผ่าน `PriorityPicker` แต่ DB ยังเก็บเลข 1–5 (สูง=1, กลาง=3, ต่ำ=5)
+5. เอกสารสรุป design ทุกหน้า: `Design.md`
+6. **สีตามสถานะงาน (ใช้ชุดเดียวกันทุกที่):** ใกล้กำหนด = แดงอ่อน · ต้องแก้ไข = เหลือง/ส้มอ่อน (`#FEF6EC`) · กำลังทำ = ฟ้า · รอตรวจ = เทาอมฟ้า (`#F1F5F9`) · เสร็จ/อนุมัติ = เขียวอ่อน
+   - ผู้ใช้ไม่ชอบการ์ดหลากสี/ไล่สีที่ไม่สื่อความหมาย ใช้สีตามสถานะเท่านั้น
+7. **สีรูปโปรไฟล์ (avatar):** ส่ง `emp.name` เข้า `getAvatarColor` / `EmployeeAvatar` เสมอ (ไม่ใช่ชื่อเล่น/displayName) ไม่งั้นสีไม่ตรงกันข้ามหน้า
+8. **ลำดับ "งานเร่งด่วนและสำคัญ":** ใช้ `compareUrgency` ใน `src/lib/myWork.ts` ที่เดียว (ถูกส่งกลับแก้/เลยกำหนด → ช่วงวันส่ง → ความสำคัญ → วันที่) อย่าเขียนการเรียงใหม่เอง
+9. **Transition แบบทางการ:** ใช้ `PageEnter` / `TabFade` ใน `src/components/Motion.tsx` (นุ่ม เร็ว ไม่เด้ง) แผงด้านข้างเลื่อนจากขวา ทั้งแอปเคารพ "ลดการเคลื่อนไหว" ของเครื่อง
+11. **ฟอนต์ (30 พ.ย. — แทน Anuphan/IBM Plex เดิม):** **Kanit ทั้งเว็บ** ตาม CI SYNCZAG (หัวข้อ เนื้อหา ตัวเลข โลโก้ และรายงาน PDF) · `tabular-nums` = Kanit ตัวเลขกว้างเท่ากัน · Kanit หนากว่าฟอนต์เดิม จึงลดน้ำหนักลง 1 ขั้นใน `@theme` (`font-semibold` = 500, `font-bold` = 600) · ห้ามตัวเอียง
+10. **ขนาด:** ผู้ใช้ชอบแบบกะทัดรัด ตัวอักษรในแถบเครื่องมือ/แท็บ/ตาราง ~13px (`text-[13px]`/`text-xs`) อย่าทำใหญ่เกิน · ตารางใช้ `table-fixed` + `colgroup` ให้ระยะคอลัมน์เท่ากัน
 
-**ไอคอนใน nav มาจาก 2 แหล่งที่ต่างกัน** ไอคอนส่วนใหญ่มาจาก `lucide-react` แต่เมนู sidebar ส่วนใหญ่ (`NAV_ITEMS` ใน `src/components/layout/Sidebar.tsx`) ใช้ไฟล์ PNG แบบ active/inactive คู่กันจาก `images/new side bar/` ที่ root ของ repo สลับกันตาม route ปัจจุบันและสถานะ hover (เมนู "จัดการพนักงาน" ไม่มีชุด PNG เป็นของตัวเอง ใช้ lucide `Users` แทน) ทรัพยากรแบรนด์ (โลโก้, favicon) ก็อยู่ใน root directory `images/` เช่นกัน ไม่ได้อยู่ใน `src/assets/` ทั้งหมด
+---
 
-**Path alias**: `@/*` ชี้ไปที่ root ของโปรเจกต์ (ไม่ใช่ `src/`) ตั้งค่าไว้ทั้งใน `tsconfig.json` และ `vite.config.ts`
+## 10. งานที่รอ backend (frontend ทำไว้แล้ว)
 
-**`vite.config.ts` มีการจัดการ HMR เฉพาะสำหรับ AI Studio** (ตัวแปร env `DISABLE_HMR` ใช้เปิด/ปิด `server.hmr`/`server.watch`) เพื่อลดการกระพริบขณะที่ agent กำลังแก้ไขไฟล์ในสภาพแวดล้อมนั้น — อย่าลบส่วนนี้โดยไม่ตรวจสอบบริบทของการ deploy ก่อน
+สเปกอยู่ใน `docs/handoff/` อ่านก่อนแตะ backend ส่วนนี้
 
-**เอกสารอ้างอิงระบบ design ที่มีอยู่แล้ว**: ดู `Design.md` ที่ root ของ repo — เป็นเอกสารที่สรุปมาจากโค้ดจริง (ไม่ใช่ spec ที่บังคับ) ครอบคลุมทุกหน้าแล้ว: Login, Sidebar/Header, Employee Management, จัดการงานและโครงการ, เอกสาร Drive, คลังรหัสผ่าน, แดชบอร์ด, ปฏิทินและตารางเวลา, "งานของฉัน" (`/gantt`), และการตั้งค่า (ไม่มีหน้า "Reports" (`/reports`) แล้ว — เคยเป็นแค่ placeholder ที่ยังไม่ได้สร้างจริง ถูกลบออกจากโค้ดไปแล้ว)
+| เรื่อง | ไฟล์สเปก | ตอนนี้หน้าเว็บทำยังไง |
+|---|---|---|
+| อนุมัติโครงการ (ร่าง → ผู้บริหารอนุมัติ) | `project-approval-backend.md` | ✅ ทำแล้วบน branch redesign (migration 056 + ส่งปิด/เปิดอีกครั้ง, 1 ธ.ค.) |
+| **วงจรชีวิตงาน** (เปลี่ยนสถานะที่เซิร์ฟเวอร์, งานเดี่ยว/ส่วนตัว, ไม่มีผู้ตรวจ, งานสำคัญตรวจ 2 ขั้น, ส่งต่อแผนก, หัวหน้า/ผู้แทน, 10 กรณีเมนู ⋯, ผู้บริหารมอบโปรเจกต์) | `task-lifecycle-backend.md` (30 พ.ย. — แทน §7 ของ `task-workflow-backend.md`) | ✅ ส่วนใหญ่ทำแล้วบน branch redesign (migration 052–054, 057) · ส่งต่อแผนก ✅ (058) · ผู้บริหารมอบโปรเจกต์ ✅ · หัวหน้ารับทำ/แตกงาน ✅ (059) · **ครบแล้ว** |
+| เทมเพลตของโครงการ | `task-workflow-backend.md` §8 | ✅ ทำแล้วบน branch redesign (migration 055 `review_template` + `project.template_id`, 1 ธ.ค.) |
+| เชื่อม Google Drive + งานค้างอื่นๆ | `google-drive-backend.md` | ซ่อนปุ่ม Google Drive ไว้ |
+| หน้าภาพรวม / รายงาน (`/reports`) | `reports-backend.md` | คำนวณจากข้อมูลโครงการ/งานที่โหลดมาแล้วบนหน้าเว็บ (`src/lib/reports.ts`) |
 
-### โครงสร้างโค้ด (Code layout)
+---
 
-- `src/pages/*.tsx` — wrapper ระดับ route แบบบางๆ หนึ่งไฟล์ต่อหนึ่งแท็บ เชื่อม `useAppData()` เข้ากับ component ที่ตรงกันใน `src/components/`
-- `src/components/layout/` — `AppLayout` (Header + Sidebar + `<Outlet>` + `TaskModal` แบบ global), `Header`, `Sidebar`
-- `src/components/*.tsx` — component แสดงผลหนึ่งตัวต่อหนึ่งแท็บหลัก (`Dashboard`, `CalendarView`, `DocVault`, `CredentialVault`, `MyWorkspace`, `EmployeeManagement`, `EmployeeDirectory`) รวมถึง `Login`, `EmployeeProfileModal`
-- `src/components/dashboard/*.tsx` — ชิ้นส่วนแสดงผลย่อยๆ ที่ประกอบกันอยู่ใน `Dashboard.tsx` เท่านั้น
-- `src/components/projectBoard/*.tsx` — "จัดการงานและโครงการ" ทั้งโมดูล (`ProjectBoard`, `ProjectDetail`, `ProjectGantt`, `TaskDetailModal`, `CreateProjectModal` ฯลฯ)
-- `src/context/AppDataContext.tsx` — state ทั้งหมดของแอปฝั่ง client และการเรียก API ทุกโดเมน (ดูหัวข้อสถาปัตยกรรมด้านบน)
-- `src/lib/api.ts` — ฟังก์ชันเรียก API ทั้งหมด (`fetchEmployees`, `createProject`, `updateEmployeeRemote` ฯลฯ) และ `ApiError`
-- `src/lib/permissions.ts`, `src/lib/ownership.ts` — ตรรกะสิทธิ์ฝั่ง client (ดูหัวข้อ Role & Permission ด้านบน)
-- `src/data/mockData.ts` — seed data ที่ยังใช้เป็น fallback สำหรับบางโดเมน
-- `src/types.ts` — โมเดลข้อมูลกลางที่ใช้ร่วมกัน — ทุก component ใช้ type เหล่านี้แทนที่จะสร้าง type ของตัวเอง
-- `server/index.ts` — Express app, mount routes ทั้งหมด
-- `server/routes/*.ts` — API endpoint แต่ละโดเมน พร้อม authorization check ของตัวเอง
-- `server/lib/ownership.ts`, `server/lib/datetime.ts` — helper ฝั่ง server (ownership/permission check, เวลาแบบ Bangkok wall-clock)
-- `server/db.ts` — MySQL connection pool (`mysql2`)
-- `server/sql/NNN_description.sql` — migration แต่ละไฟล์ รันตามลำดับผ่าน `npm run server:migrate`
-- `server/seed*.ts` — สคริปต์ seed ข้อมูลเริ่มต้นแต่ละโดเมน
+## 11. เอกสารอ้างอิงอื่น
+
+- `Design.md` สรุป design และหน้าตาทุกหน้า
+- `docs/project-docs/Setup_Deployment_Guide.md` การ deploy และวิธีย้อนกลับ
+- `docs/handoff/` สเปกงาน backend ที่รอทำ
+
+---
+
+## 12. งานรีดีไซน์ (branch `redesign`) — สรุปสั้น
+
+> ประวัติละเอียดทุกวัน (11 พ.ย. – 1 ธ.ค. 2569) ย้ายไป `docs/redesign-log.md` แล้ว — **เปิดดูเฉพาะตอนต้องการรายละเอียดเรื่องนั้น** ไม่ต้องอ่านทั้งไฟล์
+> บันทึกใหม่: เขียนสั้นๆ ต่อท้ายหัวข้อ 12.6 (1–3 บรรทัดต่อเรื่อง) รายละเอียดยาวไปไว้ใน `docs/redesign-log.md`
+
+### 12.1 กติกาการทำงานใน branch นี้
+- โฟลเดอร์ `WongWorkpath-redesign` = branch `redesign` · **ห้าม push/merge เข้า `main`** · **ยังไม่ commit จนกว่าผู้ใช้สั่ง**
+- ผู้ใช้: ปอย (developer, บัญชี `poy` superadmin) · พี่เลี้ยง = เน็ต · ผู้บริหาร = ตอง · บัญชีทดลองของผู้ใช้: `EMP-000` (พนักงาน), `test` (ผู้บริหาร — ลบ/ลดเมื่อลองเสร็จ)
+- **หลังบ้านทำกับ Claude ทีละขั้น** · แก้ DB ต้องได้ OK จากผู้ใช้ก่อนทุกครั้ง + สำรองตารางที่แตะไว้ใน `C:\Users\User\WongWorkpath-backups\` (ไฟล์สำรองมีข้อมูลลับ ห้ามแชร์)
+- รัน migration **ทีละไฟล์** ด้วยสคริปต์ `tsx` (ข้าม errno 1050/1060/1061) ไม่ใช้ `server:migrate` ทั้งชุด · **ห้ามมี `;` ในคอมเมนต์ไฟล์ SQL** (ตัวรันตัดคำสั่งด้วย `;`)
+- ทดสอบหลังบ้าน: รัน API ตัวใหม่ที่พอร์ต **4010** (`PORT=4010`) เพราะ 4000 มีตัวอื่น · บัญชี `E2E_` ชั่วคราว (ใส่ผ่าน SQL + bcrypt) แล้วลบทุกแถว E2E (+ audit_log) · ปิดโปรเซสด้วยการหา PID จากพอร์ตแล้วเช็ค CommandLine ก่อน (TaskStop ปิดแค่ตัวห่อ)
+- ทดสอบหน้าเว็บ: playwright-core ใน scratchpad + mock `/api` ทั้งหมด บนพอร์ต 3001/3002 (พอร์ต 3000 ของผู้ใช้มักเสิร์ฟโค้ดเก่า — บอกผู้ใช้ให้รัน `npm.cmd run dev:all` ใหม่)
+- **ประหยัดโทเคน (ผู้ใช้ขอ 1 ธ.ค.):** ทำทีละเรื่อง · ถ่ายภาพเฉพาะที่จำเป็น · ไม่อ่าน `docs/redesign-log.md` ทั้งไฟล์
+- Mockup (กดได้ ข้อมูลจำลอง): https://claude.ai/artifact/M91vCjCrTsUZwnuhRnVQvp · ไฟล์อยู่ใน scratchpad `workpath-mockup/index.html` (สำรองเป็น `mockup_backup_vNN.html` ก่อนแก้) · สไลด์ผู้บริหาร: https://claude.ai/artifact/H467uv2oMwqRJfWRPjbPWx
+
+### 12.2 กฎดีไซน์ที่ตกลงแล้ว (ใช้ทุกหน้า)
+- **แบรนด์ SYNCZAG ชุดสีโลโก้:** โทเคนสีใน `@theme` ของ `src/index.css` (`ink` `ink-2` `ink-3` `line` `soft` `soft-2` `canvas` `brand` `brand-ink` `brand-soft`) · คลาสกลาง `components/ui/wp.ts` (`CARD` `CARD_H` `CARD_TITLE` `BTN` `BTN_PRI` `BTN_SM` `LINK` `PILL` `TONE` `NOT_READY`) · โลโก้/ชื่อ `components/brand/Brand.tsx` · ฟอนต์ Kanit (§9 ข้อ 11)
+- เมนูซ้ายกระจกขาว (`.liquid-side`) · แบนเนอร์ทักทายริบบิ้นน้ำเงิน→เขียวอมฟ้า (`.sz-hero`) · ที่เลือก (แท็บ/ชิป/การ์ดตัวเลือก) = น้ำเงิน CI · สีเตือนแดง/เหลืองคงไว้
+- **ตัวหนังสือน้อย:** ไม่มีคำอธิบายใต้ชื่อหน้า/หัวการ์ด · คำอธิบายวิธีใช้ = ข้อความเทาบรรทัดเดียว ไม่ทำเป็นกล่อง · บอกด้วยสี/ไอคอนแทนประโยค
+- **ห้ามใช้อิโมจิบนหน้าจอ** ใช้ไอคอน lucide (เช่นธง = `Flag` สีแดง) · ป้ายงานสำคัญหน้าชื่องาน = ข้อความ "สำคัญ" กรอบแดงอ่อน
+- แถบเครื่องมือ/หัวเว็บ **ห้ามมีพื้นทึบของตัวเอง** (ไม่ sticky) · **ห้ามกล่องเลื่อนซ้อนในป๊อปอัพ** · ป๊อปอัพงานมีแถบปุ่มล่างติดจอเสมอ
+- ปุ่มในรายการใช้กรอบเทาเหมือนกันหมด (ความด่วนบอกด้วยแถบสีซ้าย + ป้ายสถานะ) · ความเร่งด่วนเป็นคำ สูง/กลาง/ต่ำ (`PriorityPicker`) คนละเรื่องกับ "สำคัญ" (ธง)
+- สองคอลัมน์จบเท่ากัน ไม่เพิ่ม "ดูทั้งหมด" ใต้การ์ด (ใช้ลิงก์บนหัวการ์ด) · การ์ดตัวเลขแสดงผลอย่างเดียว
+- งานมือถือแก้เฉพาะจอเล็ก (`max-sm:` / `md:hidden`) ห้ามเปลี่ยนจอคอม
+- ฟีเจอร์ที่หลังบ้านยังไม่มี = ทำหน้าตาไว้ + "ยังไม่เปิดใช้งาน" (`NOT_READY`) ไม่ใส่ข้อมูล/ตัวเลขปลอม
+- เลือกคน = `components/ui/PeoplePicker.tsx` ทุกที่ (ช่องเตี้ย ชิป × รายชื่อเด้งทับ ค้นหาเมื่อเกิน 8 ซ่อนบัญชีที่ปิดใช้งาน) · **ระบบไม่เลือกผู้ตรวจให้เอง** · เลือกหลายคนตอนเพิ่มงาน = คนละ 1 งาน
+- เปิดงาน = ป๊อปอัพเดียวทั้งเว็บ `openTaskPopup(id)` (`projectBoard/TaskPopup.tsx`) · ลิงก์เก่า `/tasks?task=` เปิดป๊อปอัพให้
+
+### 12.3 กฎ flow ที่ตกลงแล้ว
+- **วงจรงาน:** เปลี่ยนสถานะผ่าน `POST /api/project-tasks/:id/actions` เท่านั้น (start · submit · pass · approve · send_back · reopen · flag · unflag · close_self · cancel · reassign · request/decide_extension · request/decide_give_back · make_public · move_to_project) · ประวัติใน `task_event`
+- ปกติ ส่งงาน → ผู้ตรวจ → จบ · **ธง (งานสำคัญ)** = ผู้ตรวจผ่านแล้วส่งต่อผู้บริหาร · กดธงได้: ผู้บริหาร + เจ้าของโครงการ ไม่ใช่งานตัวเอง ไม่ใช่งานส่วนตัว · **แบบ ข:** งานที่ผู้บริหารมอบ อนุมัติได้เฉพาะคนที่มอบ (`from_executive_id`) · ไม่มีทางสำรอง รอคนเดิมเท่านั้น (ผู้ใช้ตัดสิน 1 ธ.ค. "ไว้ก่อน")
+- **งานเดี่ยว** (ไม่อยู่ในโครงการ) สร้างได้ ไม่ต้องอนุมัติ · **ส่วนตัว** ได้เฉพาะงานเดี่ยว เห็นแค่คนสร้าง+คนทำ (ผู้บริหารก็ไม่เห็น ทุก route = 404) · ไม่มีผู้ตรวจ = ปิดเอง (`close_self`) · เลขงาน `JOB-n`
+- **ลบงาน:** ยังไม่มีใครทำ = ลบจริง · ทำไปแล้ว = ลบแบบเก็บประวัติ (เหตุผลบังคับ) → แท็บ "ลบแล้ว" · งานแม่ไม่ปิดเอง ส่งได้เมื่องานย่อยครบ
+- **โครงการ:** พนักงานสร้าง = ร่าง → ส่งขออนุมัติ → ผู้บริหารอนุมัติ/ตีกลับ (เหตุผล) · ระหว่างยังไม่อนุมัติ เพิ่มงานได้แต่เริ่ม/ส่งไม่ได้ · ผู้บริหารสร้าง = เริ่มได้เลย · **ส่งปิด** เมื่องานครบ → ผู้บริหารอนุมัติ · เปิดอีกครั้ง: ผู้บริหารเปิดเลย / เจ้าของส่งคำขอ · `SUBMIT_NEEDS_APPROVAL = true`
+- **แม่แบบการส่งงาน** = บอกแค่ใครตรวจ (ไม่มีขั้นผู้บริหาร) · ผู้บริหารสร้าง/แก้/ลบ · โครงการเลือกตอนสร้าง (`project.template_id`) · หน้า `/flows` = การ์ดจัดกลุ่มตามฝ่าย ชิป `ผู้ทำ › ผู้ตรวจที่เลือก`
+- **ส่งต่อแผนก (relay):** ตั้งเส้นทางได้ทั้งตอนสร้างงานและเมนู ⋯ (เพิ่มฝ่ายต่อท้าย) · ขาแรก = ฝ่ายของคนทำ · ผู้ตรวจผ่านขาที่ไม่ใช่ขาสุดท้าย → หัวหน้าฝ่ายถัดไป (ไม่มี = ผู้แทน) เป็นทั้งคนทำ+ผู้ตรวจ สถานะกลับเป็น todo · เลือกได้เฉพาะฝ่ายที่มีหัวหน้า/ผู้แทน · คนรับขา/ลูกทีมที่หัวหน้ามอบ **เข้าทีมโครงการอัตโนมัติ** · `relay_back` ส่งกลับฝ่ายก่อนหน้า (เหตุผลบังคับ) · เฉพาะงานหลักในโครงการ
+- **หัวข้อจากผู้บริหาร (รับงาน/แตกงาน):** หัวข้อ = งานหลักที่มี `from_executive_id` · คนทำกด "รับงาน" (`accept` → `accepted_at`, ป้าย "รับงานแล้ว", แจ้งผู้บริหาร) หรือเริ่มทำเลย (= รับด้วย) · "แตกงาน" (`split`) = หลายงานย่อย ชื่อ+คนทำ (ใครก็ได้ในบริษัท ไม่ใช่ผู้บริหาร เข้าทีมโครงการเอง) + ธงสำคัญรายงาน · ผู้ตรวจงานย่อย = หัวหน้า (งานของหัวหน้าเองที่ไม่สำคัญ = ไม่มีผู้ตรวจ ปิดเอง) · **ไม่ด่วน = หัวหน้าตรวจคนเดียว · ติดธง = หัวหน้าแล้วผู้บริหารที่มอบหัวข้อ** · หัวหน้ากดธงงานย่อยของหัวข้อตัวเองได้ · งานย่อยครบจึงส่งหัวข้อได้ · โปรเจกต์ครบ = ส่งปิดให้ผู้บริหาร (เดิม) · ผู้บริหารเห็น "งานย่อย x/y" ในหน้ามอบหมายงาน
+- **Phase (โครงการเดิม):** ไม่มีแถว `project_phase` = Phase 1 · ปิด Phase = เจ้าของ/ผู้บริหาร ไม่ต้องอนุมัติ สรุปบังคับ · งานเสร็จ/ลบแล้ว → `phase_no` = Phase นั้น (ประวัติ) · งานค้าง (`phase_no` ว่าง) ยกไป Phase ถัดไปเอง · จด requirement = ทุกคนในทีม + ผู้บริหาร (ลบได้: คนจด/เจ้าของ/ผู้บริหาร ถ้ายังไม่ใช้) · เริ่ม Phase ถัดไป = เลือก requirement → งาน (ยังไม่มีคนทำ) · ใช้ได้เฉพาะโครงการกำลังดำเนินการ · ปิดโครงการทั้งหมด = ส่งผู้บริหาร (เดิม) · route `server/routes/project-phases.ts`
+- **ประชุมส่วนตัว:** ได้เฉพาะนัดที่ไม่ผูกโครงการ (แบบ ก) · เห็นแค่คนนัด + ผู้เข้าร่วม (ผู้บริหารก็ไม่เห็น ทุก route = 404) · เปลี่ยนได้เฉพาะคนนัด · ผูกโครงการเมื่อไหร่ = สาธารณะ
+- **บันทึกการประชุม:** คนนัด + ผู้เข้าร่วมเขียน/แก้ได้ (สรุป + ลิงก์ http(s) + ไฟล์เข้า Drive: นัดโครงการ = ไฟล์โครงการ / ไม่ผูก = ไฟล์ส่วนตัว) · ไฟล์ที่แนบเปิดได้ทุกคนที่เห็นนัด (แก้/ลบตามสิทธิ์ Drive เดิม) · "ส่งให้ผู้เข้าร่วม" = แจ้งเตือนทุกคนในนัด (ต้องบันทึกก่อน)
+- **หัวหน้าฝ่าย + ผู้แทน** ตั้งที่โครงสร้างองค์กร (superadmin/ผู้บริหาร) · มอบให้หัวหน้าฝ่าย = ผู้บริหารเลือกเองว่าหัวหน้าหรือผู้แทน (**ไม่มีระบบวันลาแล้ว** — คอลัมน์ `on_leave_until` ค้างใน DB ไม่ใช้)
+- **admin/superadmin:** เมนูแยก ภาพรวมระบบ `/admin` (หน้าแรก) · จัดการพนักงาน · โครงสร้างองค์กร `/org` · บันทึกกิจกรรม `/logs` · ผู้บริหารเห็นเป็นแท็บใน จัดการพนักงาน · **ปิดใช้งานบัญชี + โอนงาน** แทนการลบ (ปุ่ม 🗑 การ์ดพนักงาน)
+
+### 12.4 ฐานข้อมูล (DB จริง ใช้ร่วมกับเว็บบน `main`)
+- ล้างข้อมูลทั้งหมดแล้ว 30 พ.ย. (สำรอง `all-2569-11-30`) · ตอนนี้มีแค่บัญชีที่ผู้ใช้สร้างเอง
+- migration ที่ติดตั้งแล้ว (ทุกอันเพิ่มอย่างเดียว เว็บบน `main` ยังใช้ได้):
+  - 052 `task_event` + `is_important` `review_stage` `from_executive_id`
+  - 053 งานเดี่ยว (`project_id` ว่างได้) + `visibility`
+  - 054 `org_division.head_employee_id/deputy_employee_id` + `employee.on_leave_until` (ไม่ใช้แล้ว)
+  - 055 `review_template` (+ แม่แบบตั้งต้น 6 อัน) + `project.template_id`
+  - 056 `project_approval_log`
+  - 057 `task_request` + `project_task.cancelled_reason/by/at` (สถานะ `cancelled`)
+  - 058 `project_task.relay_legs` (JSON เส้นทางฝ่าย) + `relay_leg` (ขาปัจจุบัน) — ส่งต่อแผนก (ไม่ได้ทำตาราง `task_relay_leg` ตามสเปก)
+  - 059 `project_task.accepted_at` — หัวหน้ารับหัวข้อจากผู้บริหาร (คอลัมน์แทนสถานะใหม่ เว็บ `main` ไม่เห็น)
+  - 060 `project_phase` + `project_requirement` + `project_task.phase_no` — Phase ของโครงการ
+  - 061 `meeting.visibility` + `notes` `notes_links` `notes_file_ids` `notes_updated_by/at` `notes_sent_at` — ประชุมส่วนตัว + บันทึกการประชุม · ⚠️ เว็บ `main` (โค้ดเก่า) ไม่กรองนัดส่วนตัว — นัดส่วนตัวที่สร้างจากเครื่องนี้จะเห็นบนเว็บจริงจนกว่าจะ deploy
+- ⚠️ backend บน VPS ยังเป็นโค้ด `main` เก่า → ของใหม่ทั้งหมดใช้ได้แค่บนเครื่องนี้จนกว่าจะ merge + deploy
+
+### 12.5 งานที่ยังเหลือ
+- **หลังบ้าน:** ข้อ 7 LINE (ต้องมี LINE OA + Messaging API) + ตัวตั้งเวลาฝั่งเซิร์ฟเวอร์
+- **สเปก:** `docs/handoff/task-lifecycle-backend.md` (ข้อ F relay, I มอบโปรเจกต์) · `docs/handoff/project-approval-backend.md` (ทำแล้ว)
+- Mockup รอผู้ใช้ตกลงก่อนย้าย: (ไม่มีค้าง — หน้ารูปแบบการส่งงานย้ายแล้ว)
+
+### 12.6 บันทึกใหม่ (สั้นๆ ต่อท้าย)
+- 1 ธ.ค. 2569: ย่อ CLAUDE.md — ประวัติย้ายไป `docs/redesign-log.md`
+- 1 ธ.ค. 2569: ตัวนับผู้บริหาร ≤2 ไม่นับบัญชีที่ปิดใช้งานแล้ว (`countActiveExecutives` ใน `server/routes/employees.ts`) + เปิดบัญชีผู้บริหารกลับมาต้องเช็คโควตา · lint ผ่าน ยังไม่ได้ทดสอบกับ DB
+- 1 ธ.ค. 2569: **ส่งต่อแผนก** ✅ migration 058 ลง DB จริงแล้ว (สำรอง `before-058-2569-12-01`) · ทดสอบ DB จริงผ่าน 25/25 ลบ E2E หมด · action `add_relay` `relay_back` · ฟอร์มเพิ่มงาน + ป๊อปอัพ (แถบเส้นทาง, เมนู ⋯) · ประวัติงานมีคำไทยครบ (รวมของข้อ 4) · ทดสอบเบราว์เซอร์ (Edge + API 4010 + บัญชี E2E) ผ่าน 9/9 ลบ E2E หมด
+- 1 ธ.ค. 2569: **ผู้บริหารมอบโปรเจกต์** ✅ (หน้าเว็บอย่างเดียว ไม่แตะ DB) · `AssignView` ประเภท งาน/โปรเจกต์ · คนแรก = เจ้าของ ที่เหลือ = ทีม / หัวหน้าฝ่าย = เจ้าของ · status `in_progress` ทันที ไม่เลือกแม่แบบ · การ์ด "โปรเจกต์ที่ฉันมอบหมาย" = `createdByEmployeeId` เป็นฉันแต่ไม่ใช่เจ้าของ (ไม่ได้เพิ่ม `project.from_executive_id`) · ทดสอบเบราว์เซอร์ผ่าน 12/12 (บัญชีผู้บริหาร E2E ชั่วคราว ผู้ใช้อนุญาต ลบแล้ว)
+- 1 ธ.ค. 2569: **หัวหน้ารับงาน/แตกงาน** ✅ migration 059 ลง DB (สำรอง `before-059-2569-12-01`) · action `accept` `split` · `close_self` งานติดธงที่ไม่มีผู้ตรวจ → รอผู้บริหาร · `split` ผ่านด่านอนุมัติโครงการ · `PeoplePicker` ไม่วาดแถวหัวถ้าไม่มี label · ทดสอบ API 27/27 + เบราว์เซอร์ 6/6 ลบ E2E หมด
+- 1 ธ.ค. 2569: **Phase (ข้อ 5)** ✅ migration 060 ลง DB (สำรอง `before-060-2569-12-01`) · แท็บ Phase ใช้ได้จริง (`ProjectPhaseTab`) · `reloadProjectTasks` ใน context · ทดสอบ API 20/20 + เบราว์เซอร์ 6/6 ลบ E2E หมด
+- 1 ธ.ค. 2569: **ข้อ 6 ประชุมส่วนตัว + บันทึกการประชุม** ✅ migration 061 ลง DB (สำรอง `before-061-2569-12-01`) · route `PUT /meetings/:id/notes` `POST /:id/notes/send` · `MeetingNotes` ใน `MeetingDetailModal` · ตัวเลือก ใครเห็นนัดนี้ ใน `ScheduleMeetingModal` · ทดสอบ API 21/21 + เบราว์เซอร์ 7/7 ลบ E2E หมด
+
+### คำถามที่ยังค้างถามผู้ใช้
+- รายงาน: พนักงานเห็นเฉพาะของตัวเอง/แผนก ผู้บริหารเห็นทั้งบริษัท — รอยืนยัน · หน้า `/reports` ใครเห็นได้บ้าง
+- อนุมัติการเพิ่มสมาชิกโครงการ: ผู้บริหารเท่านั้น หรือเจ้าของโครงการแบบเดิม
+- ป้าย "ใกล้ครบกำหนด" ของโครงการนับ ≤ 2 วัน แต่ดีไซน์เขียน 3 วัน
+- รายการเรื่องที่ส่งเข้า LINE (รอผู้บริหาร)
+- หน้าพนักงาน (งานค้างของแต่ละคน) ให้ทุกคนเห็น หรือเฉพาะผู้บริหาร/เจ้าของโครงการ

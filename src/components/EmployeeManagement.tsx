@@ -1,7 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { TabFade } from './Motion';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Plus, X, Search, Mail, Briefcase, Pencil, Trash2, Eye, AtSign, ScrollText, LayoutGrid, List, Crown, Network, LocateFixed } from 'lucide-react';
+import { Plus, X, Search, Mail, Briefcase, Pencil, Trash2, Eye, AtSign, ScrollText, LayoutGrid, List, Crown, Network, LocateFixed, Users, LayoutDashboard } from 'lucide-react';
 import { Employee, Division, AccountType, AuditLog } from '../types';
 import { ApiError } from '../lib/api';
 import { getAvatarColor } from '../lib/avatarColor';
@@ -23,6 +25,11 @@ import {
   roleExemptFromDepartment,
 } from './EmployeeFormShared';
 import Tooltip from './Tooltip';
+import EmployeeCard from './EmployeeCard';
+import DivisionHeadsPanel from './DivisionHeadsPanel';
+import AdminOverview from './AdminOverview';
+import RemoveEmployeeModal from './RemoveEmployeeModal';
+import PageFooter from './PageFooter';
 import ThaiDatePicker from './ThaiDatePicker';
 import Pagination from './Pagination';
 import PendingRequestCard from './projectBoard/PendingRequestCard';
@@ -94,9 +101,15 @@ interface EmployeeManagementProps {
     updates: Partial<Pick<Employee, 'name' | 'nickname' | 'role' | 'avatar' | 'department' | 'division' | 'username' | 'accountType' | 'restrictedMenuIds' | 'phone' | 'address'>> & { password?: string }
   ) => Promise<void>;
   onDeleteEmployee: (id: string, reason: string) => Promise<void>;
+  /** Set when admin/superadmin opens one of their own sidebar menus (/admin, /employees, /org, /logs) — the
+   *  tab bar is hidden and this page shows just that section. Executives keep the tabbed page. */
+  section?: EmployeeSection;
 }
+export type EmployeeSection = 'overview' | 'employees' | 'org' | 'heads' | 'logs';
+const SECTION_PATH: Record<EmployeeSection, string> = { overview: '/admin', employees: '/employees', org: '/org', heads: '/org?view=heads', logs: '/logs' };
 
-export default function EmployeeManagement({ employees, auditLogs, currentUserId, onAddEmployee, onUpdateEmployee, onDeleteEmployee }: EmployeeManagementProps) {
+export default function EmployeeManagement({ employees, auditLogs, currentUserId, onAddEmployee, onUpdateEmployee, onDeleteEmployee, section }: EmployeeManagementProps) {
+  const navigate = useNavigate();
   const {
     orgDivisions,
     orgSections,
@@ -115,10 +128,15 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
   const getSectionsForDivision = (divisionName: string) =>
     orgDivisions.find((d) => d.name === divisionName)?.sections ?? [];
 
-  const [activeTab, setActiveTab] = useState<'employees' | 'org' | 'logs'>('employees');
+  const [activeTab, setActiveTab] = useState<EmployeeSection>(section ?? 'overview');
+  useEffect(() => { if (section) setActiveTab(section); }, [section]);
+  // With its own sidebar menus, moving to another section is moving to another page.
+  const goSection = (t: EmployeeSection) => (section ? navigate(SECTION_PATH[t]) : setActiveTab(t));
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [searchTerm, setSearchTerm] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState<string>('__all__');
+  // "สถานะ" in the design = account level (พนักงาน / Admin / Super Admin / ผู้บริหาร).
+  const [accountFilter, setAccountFilter] = useState<string>('__all__');
   const [logSearchTerm, setLogSearchTerm] = useState('');
   const [logDateFilter, setLogDateFilter] = useState('');
   const [logDepartmentFilter, setLogDepartmentFilter] = useState<string>('__all__');
@@ -222,33 +240,9 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
     setNewAvatar(await readFileAsDataUrl(file));
   };
 
-  // Delete confirmation — requires a reason, logged to the audit trail alongside the deletion.
+  // นำออกจากระบบ (ปิดใช้งาน / ลบถาวร / เปิดใช้งานอีกครั้ง) — RemoveEmployeeModal owns the form; this is just who it's for.
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
-  const [deleteReason, setDeleteReason] = useState('');
-  const [isDeleting, setIsDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState('');
-
-  const closeDeleteModal = () => {
-    setDeleteTarget(null);
-    setDeleteReason('');
-    setDeleteError('');
-  };
-
-  useEscapeToClose(Boolean(deleteTarget), closeDeleteModal);
-
-  const confirmDelete = async () => {
-    if (!deleteTarget || !deleteReason.trim()) return;
-    setIsDeleting(true);
-    setDeleteError('');
-    try {
-      await onDeleteEmployee(deleteTarget.id, deleteReason.trim());
-      closeDeleteModal();
-    } catch (err) {
-      setDeleteError(err instanceof ApiError ? err.message : 'ลบไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
-    } finally {
-      setIsDeleting(false);
-    }
-  };
+  const closeDeleteModal = () => setDeleteTarget(null);
 
   const resetForm = () => {
     setNewName('');
@@ -320,8 +314,17 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
       || (emp.email || '').toLowerCase().includes(query)
       || (emp.username || '').toLowerCase().includes(query);
     const matchesDepartment = departmentFilter === '__all__' || emp.department === departmentFilter;
-    return matchesQuery && matchesDepartment;
+    const matchesAccount = accountFilter === '__all__' || emp.accountType === accountFilter;
+    return matchesQuery && matchesDepartment && matchesAccount;
   });
+
+  // Card view pages 12 at a time (the table view keeps its own scrolling list).
+  const CARD_PAGE_SIZE = 12;
+  const [cardPage, setCardPage] = useState(1);
+  const cardTotalPages = Math.max(1, Math.ceil(filteredEmployees.length / CARD_PAGE_SIZE));
+  useEffect(() => setCardPage(1), [searchTerm, departmentFilter, accountFilter]);
+  useEffect(() => { if (cardPage > cardTotalPages) setCardPage(cardTotalPages); }, [cardPage, cardTotalPages]);
+  const pagedCardEmployees = filteredEmployees.slice((cardPage - 1) * CARD_PAGE_SIZE, cardPage * CARD_PAGE_SIZE);
 
   const logActionOptions = Array.from(new Set(auditLogs.map((log) => log.action))).sort();
 
@@ -345,14 +348,8 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
 
   return (
     <div className="space-y-6" id="employee-management-tab">
-      {/* Tabs + whichever tab's search/filter row are grouped into one sticky unit so both stay
-          pinned below the (already-sticky) page header while the table scrolls underneath —
-          rather than each row needing its own independently-computed sticky offset. Negative
-          top looks backwards, but sticky's `top` is relative to <main>'s padding-box edge, not
-          the viewport, so it lands at (header height + <main>'s own top padding + this value) —
-          the negative value here is exactly what cancels <main>'s own padding back out so this
-          sits flush against the header with no gap for table rows to show through. */}
-      <div className="sticky -top-4 sm:-top-6 lg:-top-3.75 z-30 bg-[#F6F6F6] pt-1 space-y-4">
+      {/* Toolbar sits straight on the page — no sticky strip with its own background (user, 2569-12-01: it showed as a box). */}
+      <div className="relative z-30 space-y-4">
       {activeTab === 'employees' ? (
       <div className="flex flex-col lg:flex-row gap-3 lg:items-center">
         <div className="relative w-full lg:w-137.5 lg:flex-none">
@@ -362,7 +359,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="ค้นหาพนักงาน (ชื่อ / อีเมล)"
-            className="w-full h-10 pl-9 pr-9 bg-white border border-slate-200 rounded-xl text-[13px] font-normal focus:outline-none focus:border-[#FF6537]"
+            className="w-full h-10 pl-9 pr-9 bg-white border border-slate-200 rounded-xl text-[13px] font-normal focus:outline-none focus:border-[#0066FF]"
           />
           {searchTerm && (
             <Tooltip content="ล้างคำค้นหา">
@@ -379,29 +376,6 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
         </div>
 
         <div className="flex items-center gap-3 flex-1 min-w-0">
-          <div className="flex items-center gap-0.5 bg-white border border-slate-200 rounded-xl p-1 shrink-0">
-            <Tooltip content="มุมมองการ์ด">
-              <button
-                type="button"
-                onClick={() => setViewMode('grid')}
-                className={`w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6537] focus-visible:ring-offset-1 ${viewMode === 'grid' ? 'bg-[#FF6537] text-white' : 'text-[#6F6F6F] hover:text-[#272220]'}`}
-                aria-label="มุมมองการ์ด"
-              >
-                <LayoutGrid size={15} />
-              </button>
-            </Tooltip>
-            <Tooltip content="มุมมองรายการ">
-              <button
-                type="button"
-                onClick={() => setViewMode('list')}
-                className={`w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6537] focus-visible:ring-offset-1 ${viewMode === 'list' ? 'bg-[#FF6537] text-white' : 'text-[#6F6F6F] hover:text-[#272220]'}`}
-                aria-label="มุมมองรายการ"
-              >
-                <List size={15} />
-              </button>
-            </Tooltip>
-          </div>
-
           <div className="w-36 h-10">
             <Dropdown<string>
               value={departmentFilter}
@@ -412,13 +386,46 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
               ]}
             />
           </div>
+          <div className="w-44 h-10">
+            <Dropdown<string>
+              value={accountFilter}
+              onChange={setAccountFilter}
+              options={[
+                { value: '__all__', label: 'สถานะ: ทั้งหมด' },
+                ...(['employee', 'admin', 'superadmin', 'executive'] as const).map((t) => ({ value: t, label: ACCOUNT_TYPE_LABELS[t] })),
+              ]}
+            />
+          </div>
 
           <button
             onClick={() => setShowAddForm(true)}
-            className="bg-[#FF6537] hover:opacity-90 text-white text-sm font-bold px-4 h-10 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap lg:ml-auto"
+            className="bg-[#0066FF] hover:opacity-90 text-white text-sm font-bold px-4 h-10 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap lg:ml-auto"
           >
-            <Plus size={16} /> เพิ่มพนักงานใหม่
+            <Plus size={16} /> เพิ่มพนักงาน
           </button>
+
+          <div className="flex items-center gap-0.5 bg-soft-2 rounded-xl p-1 shrink-0">
+            <Tooltip content="มุมมองการ์ด">
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                className={`w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF] focus-visible:ring-offset-1 ${viewMode === 'grid' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'}`}
+                aria-label="มุมมองการ์ด"
+              >
+                <LayoutGrid size={15} />
+              </button>
+            </Tooltip>
+            <Tooltip content="มุมมองรายการ">
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                className={`w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF] focus-visible:ring-offset-1 ${viewMode === 'list' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'}`}
+                aria-label="มุมมองรายการ"
+              >
+                <List size={15} />
+              </button>
+            </Tooltip>
+          </div>
         </div>
       </div>
       ) : activeTab === 'logs' ? (
@@ -430,7 +437,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
               value={logSearchTerm}
               onChange={(e) => setLogSearchTerm(e.target.value)}
               placeholder="ค้นหา Log (ผู้ใช้ / การกระทำ / รายละเอียด)"
-              className="w-full h-10 pl-9 pr-9 bg-white border border-slate-200 rounded-xl text-[13px] font-normal focus:outline-none focus:border-[#FF6537]"
+              className="w-full h-10 pl-9 pr-9 bg-white border border-slate-200 rounded-xl text-[13px] font-normal focus:outline-none focus:border-[#0066FF]"
             />
             {logSearchTerm && (
               <Tooltip content="ล้างคำค้นหา">
@@ -474,7 +481,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
               <button
                 type="button"
                 onClick={() => { setLogDateFilter(''); setLogDepartmentFilter('__all__'); setLogActionFilter('__all__'); }}
-                className="text-[12px] text-slate-500 hover:text-[#FF6537] underline cursor-pointer"
+                className="text-[12px] text-slate-500 hover:text-[#0066FF] underline cursor-pointer"
               >
                 ล้างตัวกรอง
               </button>
@@ -515,7 +522,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
                 <button
                   type="button"
                   onClick={() => orgChartRef.current?.openAddDivisionPrompt()}
-                  className="flex items-center gap-1 h-9 px-3 rounded-lg text-xs font-semibold text-[#FF6537] border border-[#FF6537] hover:bg-[#FFF1EC] cursor-pointer"
+                  className="flex items-center gap-1 h-9 px-3 rounded-lg text-xs font-semibold text-[#0066FF] border border-[#0066FF] hover:bg-[#E8F1FF] cursor-pointer"
                 >
                   <Plus size={13} /> เพิ่มฝ่าย
                 </button>
@@ -525,7 +532,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
                 onClick={() => setOrgEditMode((v) => !v)}
                 className={`flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
                   orgEditMode
-                    ? 'bg-[#FF6537] text-white'
+                    ? 'bg-[#0066FF] text-white'
                     : 'bg-white text-[#272220] border border-[#E5E5E5] hover:bg-slate-50'
                 }`}
               >
@@ -537,12 +544,31 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
         </div>
       ) : null}
 
-      <div className="flex items-center gap-0.5 bg-white border border-slate-200 rounded-xl p-1 w-fit">
+      {section ? ((activeTab === 'org' || activeTab === 'heads') && canEditOrg && (
+      <div className="flex items-center gap-0.5 bg-soft-2 rounded-xl p-1 w-fit max-w-full overflow-x-auto">
+        {([['org', 'ผังองค์กร', Network], ['heads', 'หัวหน้าฝ่าย', Crown]] as const).map(([t, label, Icon]) => (
+          <button key={t} type="button" onClick={() => goSection(t)}
+            className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${activeTab === t ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'}`}>
+            <Icon size={13} /> {label}
+          </button>
+        ))}
+      </div>
+      )) : (
+      <div className="flex items-center gap-0.5 bg-soft-2 rounded-xl p-1 w-fit max-w-full overflow-x-auto">
+        <button
+          type="button"
+          onClick={() => setActiveTab('overview')}
+          className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+            activeTab === 'overview' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
+          }`}
+        >
+          <LayoutDashboard size={13} /> ภาพรวม
+        </button>
         <button
           type="button"
           onClick={() => setActiveTab('employees')}
-          className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-            activeTab === 'employees' ? 'bg-[#FF6537] text-white' : 'text-[#6F6F6F] hover:text-[#272220]'
+          className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+            activeTab === 'employees' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
           }`}
         >
           <Briefcase size={13} /> รายชื่อพนักงาน
@@ -550,22 +576,33 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
         <button
           type="button"
           onClick={() => setActiveTab('org')}
-          className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-            activeTab === 'org' ? 'bg-[#FF6537] text-white' : 'text-[#6F6F6F] hover:text-[#272220]'
+          className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+            activeTab === 'org' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
           }`}
         >
           <Network size={13} /> โครงสร้างองค์กร
         </button>
+        {/* หัวหน้าฝ่าย: same rule as editing the org structure — superadmin / ผู้บริหาร only. */}
+        {canEditOrg && <button
+          type="button"
+          onClick={() => setActiveTab('heads')}
+          className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+            activeTab === 'heads' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
+          }`}
+        >
+          <Crown size={13} /> หัวหน้าฝ่าย
+        </button>}
         <button
           type="button"
           onClick={() => setActiveTab('logs')}
-          className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-            activeTab === 'logs' ? 'bg-[#FF6537] text-white' : 'text-[#6F6F6F] hover:text-[#272220]'
+          className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+            activeTab === 'logs' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
           }`}
         >
           <ScrollText size={13} /> บันทึกกิจกรรม (Log)
         </button>
       </div>
+      )}
       </div>
 
       {activeTab === 'employees' && pendingEmployeeRequests.length > 0 && (
@@ -592,101 +629,36 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
         </div>
       )}
 
+      {/* Switching tabs: a short fade (Motion.tsx). */}
+      <TabFade swapKey={activeTab}>
       {activeTab === 'employees' ? (
       <>
-      <p className="font-normal text-[16px] text-[#6F6F6F] leading-none">ทั้งหมด {filteredEmployees.length} คน</p>
+      <h2 className="flex items-center gap-2 text-lg font-bold text-[#272220]">
+        <Users size={20} className="text-[#0066FF]" />
+        รายชื่อพนักงาน ({filteredEmployees.length})
+      </h2>
 
       {filteredEmployees.length === 0 ? (
         <div className="bg-white border border-slate-100 rounded-2xl p-10 text-center text-slate-500 text-sm">
           {employees.length === 0 ? 'ยังไม่มีพนักงานในระบบ' : 'ไม่พบรายการที่ตรงกับการค้นหา'}
         </div>
       ) : viewMode === 'grid' ? (
+        <>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {filteredEmployees.map((emp) => (
-            <div
+          {pagedCardEmployees.map((emp) => (
+            <EmployeeCard
               key={emp.id}
-              data-markable-id={emp.id}
-              onClick={() => setMarkedId(emp.id)}
-              className={`bg-white shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] p-4 rounded-2xl space-y-3 transition-all duration-200 hover:-translate-y-1 hover:shadow-lg cursor-pointer ${
-                markedId === emp.id ? 'shadow-lg' : ''
-              }`}
-              style={markedId === emp.id ? { transform: 'translateY(-4px)' } : undefined}
-            >
-              <div className="flex items-start gap-3">
-                {emp.avatar ? (
-                  <img src={emp.avatar} alt="" className="w-12 h-12 rounded-full object-cover shrink-0 bg-slate-50 border border-slate-100" />
-                ) : (
-                  <div
-                    className="w-12 h-12 rounded-full flex items-center justify-center text-white font-bold shrink-0"
-                    style={{ backgroundColor: getAvatarColor(emp.name) }}
-                  >
-                    {emp.name.trim().charAt(0).toUpperCase()}
-                  </div>
-                )}
-                <div className="min-w-0 flex-1">
-                  <h4 className="text-[15px] font-bold text-[#272220] truncate flex items-center gap-1.5">
-                    <span className="truncate">{emp.nickname || emp.name}</span>
-                    {emp.accountType !== 'employee' && (
-                      <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold uppercase px-2 py-0.5 rounded-full leading-none text-[#FF6537] bg-black border border-[#FF6537]">
-                        <Crown size={9} className="fill-current" />
-                        {ACCOUNT_TYPE_LABELS[emp.accountType]}
-                      </span>
-                    )}
-                  </h4>
-                  {emp.nickname && emp.nickname !== emp.name && (
-                    <p className="text-[11px] text-slate-500 truncate">{emp.name}</p>
-                  )}
-                </div>
-                <EmployeeCardMenu
-                  onView={() => openProfile(emp, 'view')}
-                  onEdit={() => openProfile(emp, 'edit')}
-                  onDelete={() => setDeleteTarget({ id: emp.id, name: emp.name })}
-                  deleteDisabled={emp.id === currentUserId || isEditLockedForAdmin(emp)}
-                  editDisabled={isEditLockedForAdmin(emp)}
-                />
-              </div>
-
-              {/* ฝ่าย / แผนก tags get the card's full width (not the narrow column beside the avatar and
-                  the action icons), so each name fits on one line; anything still too long is cut with
-                  "…" and shown in full on hover. */}
-              {(emp.division || emp.department) && (
-                <div className="flex flex-wrap items-center gap-1">
-                  {emp.division && (
-                    <Tooltip content={emp.division}>
-                      <span className={`inline-block max-w-full truncate text-[11px] font-semibold px-1.5 py-0.5 rounded-full leading-none ${getDepartmentTagClass(emp.division)}`}>
-                        {emp.division}
-                      </span>
-                    </Tooltip>
-                  )}
-                  {emp.department && (
-                    <Tooltip content={emp.department}>
-                      <span className={`inline-block max-w-full truncate text-[11px] font-semibold px-1.5 py-0.5 rounded-full leading-none ${getDepartmentTagClass(emp.department)}`}>
-                        {emp.department}
-                      </span>
-                    </Tooltip>
-                  )}
-                </div>
-              )}
-
-              <div className="pt-2 border-t border-[#EDEEEF] space-y-1.5">
-                <div className="flex items-center gap-1.5 text-[12px] text-[#6F6F6F] min-w-0">
-                  <Briefcase size={12} className="shrink-0" />
-                  <span className="truncate">{emp.role}</span>
-                </div>
-                {emp.username && (
-                  <div className="flex items-center gap-1.5 text-[12px] text-[#6F6F6F] min-w-0">
-                    <AtSign size={12} className="shrink-0" />
-                    <span className="truncate">{emp.username}</span>
-                  </div>
-                )}
-                <div className="flex items-center gap-1.5 text-[12px] text-[#6F6F6F] min-w-0">
-                  <Mail size={12} className="shrink-0" />
-                  <span className="truncate">{emp.email || '—'}</span>
-                </div>
-              </div>
-            </div>
+              employee={emp}
+              marked={markedId === emp.id}
+              onMark={() => setMarkedId(emp.id)}
+              onView={() => openProfile(emp, 'view')}
+              onEdit={isEditLockedForAdmin(emp) ? undefined : () => openProfile(emp, 'edit')}
+              onDelete={emp.id === currentUserId || isEditLockedForAdmin(emp) ? undefined : () => setDeleteTarget({ id: emp.id, name: emp.name })}
+            />
           ))}
         </div>
+        <PageFooter page={cardPage} totalPages={cardTotalPages} onPage={setCardPage} totalItems={filteredEmployees.length} pageSize={CARD_PAGE_SIZE} prefix="แสดง " label="แบ่งหน้ารายชื่อพนักงาน" />
+        </>
       ) : (
         <div ref={tableWrapRef} style={{ maxHeight: tableMaxHeight }} className="bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] overflow-x-auto overflow-y-auto">
           <table className="w-full text-left border-collapse">
@@ -734,7 +706,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
                         <p className="text-[13px] font-bold text-slate-900 leading-tight flex items-center gap-1.5">
                           <span className="truncate">{emp.nickname || emp.name}</span>
                           {emp.accountType !== 'employee' && (
-                            <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold uppercase px-2 py-0.5 rounded-full leading-none text-[#FF6537] bg-black border border-[#FF6537]">
+                            <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold uppercase px-2 py-0.5 rounded-full leading-none text-brand-ink bg-brand-soft">
                               <Crown size={9} className="fill-current" />
                               {ACCOUNT_TYPE_LABELS[emp.accountType]}
                             </span>
@@ -783,6 +755,10 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
         </div>
       )}
       </>
+      ) : activeTab === 'overview' ? (
+        <AdminOverview auditLogs={auditLogs} pendingCount={pendingEmployeeRequests.length} canHeads={canEditOrg} onGo={goSection} />
+      ) : activeTab === 'heads' ? (
+        <DivisionHeadsPanel />
       ) : activeTab === 'org' ? (
         <OrgChart
           ref={orgChartRef}
@@ -853,7 +829,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap text-[12px] font-normal text-[#6F6F6F]">{log.role}</td>
                     <td className="px-4 py-3 whitespace-nowrap">
-                      <span className="inline-block text-[11px] font-semibold text-[#FF6537] bg-[#FFF1EC] px-2 py-0.5 rounded-full">{log.action}</span>
+                      <span className="inline-block text-[11px] font-semibold text-[#0066FF] bg-[#E8F1FF] px-2 py-0.5 rounded-full">{log.action}</span>
                     </td>
                     <td className="px-4 py-3 text-[12px] font-normal text-[#6F6F6F]">{log.details}</td>
                   </tr>
@@ -871,6 +847,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
         )}
       </>
       )}
+      </TabFade>
 
       {/* Create employee modal */}
       {createPortal(
@@ -916,7 +893,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
                         placeholder="เช่น กิตตินันท์ ทิพย์รักษา"
                         value={newName}
                         onChange={(e) => setNewName(e.target.value)}
-                        className="w-full p-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#FF6537]"
+                        className="w-full p-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#0066FF]"
                       />
                     </div>
                     <div>
@@ -926,7 +903,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
                         placeholder={newName || 'เหมือนชื่อ-นามสกุล'}
                         value={newNickname}
                         onChange={(e) => setNewNickname(e.target.value)}
-                        className="w-full p-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#FF6537]"
+                        className="w-full p-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#0066FF]"
                       />
                     </div>
 
@@ -937,7 +914,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
                         placeholder="name@company.com"
                         value={newEmail}
                         onChange={(e) => setNewEmail(e.target.value)}
-                        className="w-full p-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#FF6537]"
+                        className="w-full p-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#0066FF]"
                       />
                     </div>
                     <div>
@@ -948,7 +925,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
                         placeholder="เช่น 0812345678"
                         value={newPhone}
                         onChange={(e) => setNewPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                        className="w-full p-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#FF6537]"
+                        className="w-full p-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#0066FF]"
                       />
                     </div>
 
@@ -960,7 +937,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
                         placeholder="เช่น ADW001"
                         value={newUsername}
                         onChange={(e) => setNewUsername(e.target.value)}
-                        className="w-full p-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#FF6537]"
+                        className="w-full p-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#0066FF]"
                       />
                     </div>
                     <div>
@@ -970,7 +947,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
                         required
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
-                        className="w-full p-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#FF6537]"
+                        className="w-full p-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#0066FF]"
                       />
                     </div>
 
@@ -1032,7 +1009,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
                     </div>
 
                     <div className="sm:col-span-2">
-                      <label className="block text-[#272220] font-bold text-[11px] mb-1">จำกัดสิทธิเมนู <span className="font-normal text-slate-500">(ไม่บังคับ)</span></label>
+                      <label className="block text-[#272220] font-bold text-[11px] mb-1">เมนูที่เข้าได้</label>
                       <MenuRestrictionChecklist items={restrictableNavItemsFor(newAccountType)} selectedIds={newRestrictedMenuIds} onChange={setNewRestrictedMenuIds} />
                     </div>
 
@@ -1055,7 +1032,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
                           type="file"
                           accept="image/*"
                           onChange={(e) => handleNewAvatarFilePicked(e.target.files?.[0] || null)}
-                          className="flex-1 min-w-0 text-xs file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-[#FFF1EC] file:text-[#FF6537] file:font-bold file:cursor-pointer cursor-pointer"
+                          className="flex-1 min-w-0 text-xs file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-[#E8F1FF] file:text-[#0066FF] file:font-bold file:cursor-pointer cursor-pointer"
                         />
                         {newAvatar.trim() && (
                           <Tooltip content="ลบรูปโปรไฟล์">
@@ -1080,7 +1057,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
                       type="submit"
                       disabled={!isFormValid || isSubmitting}
                       className={`px-5 py-2 rounded-lg text-xs font-bold transition-colors ${
-                        isFormValid && !isSubmitting ? 'bg-[#FF6537] text-white hover:bg-[#e6572c] cursor-pointer' : 'bg-[#F68C6C] text-white cursor-not-allowed'
+                        isFormValid && !isSubmitting ? 'bg-[#0066FF] text-white hover:bg-[#0052d6] cursor-pointer' : 'bg-[#5AA8FF] text-white cursor-not-allowed'
                       }`}
                     >
                       {isSubmitting ? 'กำลังสร้าง...' : 'สร้างบัญชี'}
@@ -1119,82 +1096,18 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
         );
       })()}
 
-      {/* Delete confirmation modal */}
-      {createPortal(
-        <AnimatePresence>
-          {deleteTarget && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-              <motion.div
-                className="absolute inset-0 bg-black/15 backdrop-blur-sm"
-                onClick={closeDeleteModal}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.2 }}
-              />
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.2 }}
-                role="dialog" aria-modal="true" aria-label="ลบบัญชีพนักงาน" className="relative bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 space-y-4"
-              >
-                <div className="flex justify-between items-center pb-2 border-b border-slate-100">
-                  <h3 className="text-sm font-bold text-slate-800">ลบบัญชีพนักงาน</h3>
-                  <button type="button" onClick={closeDeleteModal} className="text-slate-500 hover:text-slate-800 cursor-pointer"><X size={18} /></button>
-                </div>
-
-                <p className="text-xs text-slate-600">
-                  ยืนยันการลบบัญชี <span className="font-bold text-slate-800">"{deleteTarget.name}"</span> ออกจากระบบถาวร รวมถึงข้อมูล login ที่ใช้เข้าสู่ระบบ — ไม่สามารถกู้คืนได้
-                </p>
-
-                <div>
-                  <label className="block text-[#272220] font-bold text-[11px] mb-1">
-                    เหตุผลที่ลบ <span className="text-[#FF6537]">*</span>
-                  </label>
-                  <textarea
-                    autoFocus
-                    rows={2}
-                    placeholder="ระบุเหตุผล..."
-                    value={deleteReason}
-                    onChange={(e) => setDeleteReason(e.target.value)}
-                    className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]"
-                  />
-                </div>
-
-                {deleteError && (
-                  <div className="bg-rose-50 border border-rose-100 text-rose-700 text-xs px-3 py-2 rounded-lg">
-                    {deleteError}
-                  </div>
-                )}
-
-                <div className="flex justify-end gap-2 pt-1">
-                  <button type="button" onClick={closeDeleteModal} className="px-4 py-2 border border-slate-200 text-slate-600 rounded-lg text-xs font-semibold cursor-pointer hover:bg-slate-50">ยกเลิก</button>
-                  <button
-                    onClick={confirmDelete}
-                    disabled={isDeleting || !deleteReason.trim()}
-                    className="px-5 py-2 rounded-lg text-xs font-bold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-                  >
-                    {isDeleting ? 'กำลังลบ...' : 'ลบถาวร'}
-                  </button>
-                </div>
-              </motion.div>
-            </div>
-          )}
-        </AnimatePresence>,
-        document.body
-      )}
+      <RemoveEmployeeModal target={deleteTarget ? employees.find((e) => e.id === deleteTarget.id) ?? null : null} onClose={closeDeleteModal} onDelete={onDeleteEmployee} />
 
       {/* Success toasts */}
       {createPortal(
         <AnimatePresence>
           {(addSuccessNotice || profileSaveSuccess) && (
             <motion.div
-              initial={{ opacity: 0, y: 12 }}
+              initial={{ opacity: 0, y: -12 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 12 }}
+              exit={{ opacity: 0, y: -12 }}
               transition={{ duration: 0.2 }}
-              className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white rounded-xl shadow-xl px-5 py-3.5 text-sm"
+              className="fixed left-1/2 -translate-x-1/2 bottom-[84px] sm:bottom-auto sm:top-4 z-50 bg-slate-900 text-white rounded-xl shadow-xl px-5 py-3.5 text-sm"
             >
               {addSuccessNotice ? 'สร้างบัญชีพนักงานสำเร็จแล้ว' : 'บันทึกข้อมูลสำเร็จแล้ว'}
             </motion.div>

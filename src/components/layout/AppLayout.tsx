@@ -1,38 +1,56 @@
 import { Fragment, Suspense, useEffect, useRef, useState } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ChevronRight, Folder, Home } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
 import Header from './Header';
 import Sidebar, { NAV_ITEMS } from './Sidebar';
 import NotificationToast from './NotificationToast';
 import AppErrorToast from './AppErrorToast';
+import TaskPopup from '../projectBoard/TaskPopup';
+import StandaloneTaskHost from '../projectBoard/StandaloneTaskHost';
 import Tooltip from '../Tooltip';
 import ErrorBoundary from '../ErrorBoundary';
 import { STATUS_LABEL, STATUS_PILL, STATUS_ICON } from '../projectBoard/statusMeta';
 import { canManageEmployees } from '../../lib/permissions';
+import { useHeaderBackOverride } from '../../lib/headerBack';
+import { MotionConfig } from 'motion/react';
+import { PageEnter, useClickRipple } from '../Motion';
 
 // Title/subtitle shown in the Header for each route — kept separate from NAV_ITEMS' short
 // sidebar labels since some pages (e.g. docs) use different, longer wording for their page title.
 const PAGE_META: Record<string, { title: string; subtitle?: string }> = {
-  dashboard: { title: 'ภาพรวม', subtitle: 'ภาพรวมโครงการ งบประมาณ และภาระงานทั้งองค์กรในหน้าเดียว' },
+  dashboard: { title: 'หน้าของฉัน', subtitle: 'ภาพรวมงานของคุณ สิ่งที่ต้องทำ และสถานะการตรวจงาน' },
   tasks: { title: 'จัดการงานและโครงการ', subtitle: 'วางแผนและติดตามความคืบหน้าของโครงการทั้งหมด' },
-  calendar: { title: 'ปฏิทินและตารางเวลา', subtitle: 'ดูภาพรวมงานและการประชุมทั้งหมดในปฏิทินเดียว' },
-  gantt: { title: 'งานของฉัน', subtitle: 'งาน โครงการ และ Gantt Chart ของคุณเองในที่เดียว' },
+  reports: { title: 'ภาพรวม / รายงาน', subtitle: 'สรุปภาพรวมการดำเนินงานของทั้งองค์กร และรายงานสำคัญ' },
+  approvals: { title: 'รออนุมัติ', subtitle: 'ทุกอย่างที่รอคุณตัดสินใจ รอนานสุดอยู่บนสุด' },
+  assign: { title: 'มอบหมายงาน', subtitle: 'มอบงานให้คน ตามตำแหน่ง หรือให้ฝ่ายแล้วหัวหน้าฝ่ายกระจายต่อ' },
+  flows: { title: 'รูปแบบการส่งงาน', subtitle: 'ผู้บริหารกำหนดเส้นทางส่งงานของแต่ละฝ่าย พนักงานเลือกใช้ตอนสร้างโครงการ' },
+  calendar: { title: 'ปฏิทินและตารางเวลา', subtitle: 'ดูภาพรวมงานและการประชุมทั้งหมด' },
   docs: { title: 'เอกสาร Drive', subtitle: 'จัดการและจัดเก็บเอกสารสำหรับใช้งานในองค์กรอย่างปลอดภัย' },
-  vault: { title: 'คลังรหัสผ่าน', subtitle: 'จัดการและจัดเก็บรหัสผ่านสำหรับใช้งานในองค์กร' },
   employees: { title: 'จัดการพนักงาน', subtitle: 'สร้างและจัดการบัญชีพนักงานในองค์กร' },
+  admin: { title: 'ภาพรวมระบบ' },
+  org: { title: 'โครงสร้างองค์กร' },
+  logs: { title: 'บันทึกกิจกรรม' },
   settings: { title: 'การตั้งค่า', subtitle: 'จัดการบัญชีของคุณและการแจ้งเตือน' },
 };
+
 
 export default function AppLayout() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [breadcrumbMenuOpen, setBreadcrumbMenuOpen] = useState(false);
   const breadcrumbMenuRef = useRef<HTMLSpanElement>(null);
-  const { pathname } = useLocation();
+  const location = useLocation();
+  useClickRipple();
+  const { pathname } = location;
+  const navigate = useNavigate();
+  // A page that opens a project (e.g. the calendar) can pass where its back arrow should return to;
+  // without one, the arrow goes back to the project list as before.
+  const backTo = (location.state as { backTo?: { path: string; label: string } } | null)?.backTo;
+  const backOverride = useHeaderBackOverride();
 
   useEffect(() => {
     const activeItem = NAV_ITEMS.find((item) => pathname === `/${item.id}`);
-    document.title = activeItem ? `${activeItem.label} - WongWorkpath` : 'WongWorkpath';
+    document.title = activeItem ? `${activeItem.label} - SYNCZAG` : 'SYNCZAG';
   }, [pathname]);
 
   const activeId = NAV_ITEMS.find((item) => pathname === `/${item.id}`)?.id;
@@ -52,7 +70,9 @@ export default function AppLayout() {
   // otherwise describes.
   const pageMeta = activeId === 'employees' && currentUser && !canManageEmployees(currentUser)
     ? { title: 'พนักงาน', subtitle: 'ดูรายชื่อพนักงานและโครงสร้างองค์กร' }
-    : activeId ? PAGE_META[activeId] : undefined;
+    : activeId === 'reports' && currentUser?.accountType !== 'executive'
+    ? { title: 'รายงานของฉัน', subtitle: 'ผลงานของคุณ และภาพรวมฝ่ายแบบไม่ระบุชื่อ' }
+    : activeId ? PAGE_META[activeId] : pathname.startsWith('/notifications') ? { title: 'การแจ้งเตือน', subtitle: 'ทุกการแจ้งเตือนของคุณ อ่านและติดตามได้ที่นี่' } : undefined;
 
   // On the Tasks page, once a project's detail view is open, the Header swaps to the project's
   // own title (with status pill + code as its subtitle) plus a back arrow to return to the list —
@@ -107,7 +127,7 @@ export default function AppLayout() {
           <Tooltip content="แสดงเส้นทางที่ซ่อนอยู่">
             <button
               onClick={() => setBreadcrumbMenuOpen((prev) => !prev)}
-              className="text-[#515151] hover:text-[#FF6537] cursor-pointer font-bold tracking-wider"
+              className="text-[#515151] hover:text-[#0066FF] cursor-pointer font-bold tracking-wider"
             >
               •••
             </button>
@@ -116,7 +136,7 @@ export default function AppLayout() {
             <div className="absolute left-0 top-full mt-2 w-56 bg-white border border-slate-200 rounded-xl shadow-xl py-1.5 text-sm z-50">
               <button
                 onClick={() => { setDocCurrentFolderId(null); setBreadcrumbMenuOpen(false); }}
-                className="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-[#272220] hover:bg-orange-50 cursor-pointer"
+                className="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-[#272220] hover:bg-blue-50 cursor-pointer"
               >
                 <Home size={15} className="text-[#515151] shrink-0" />
                 <span className="truncate">เอกสาร Drive</span>
@@ -124,7 +144,7 @@ export default function AppLayout() {
               {lastHiddenFolder && (
                 <button
                   onClick={() => { setDocCurrentFolderId(lastHiddenFolder.id); setBreadcrumbMenuOpen(false); }}
-                  className="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-[#272220] hover:bg-orange-50 cursor-pointer"
+                  className="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-[#272220] hover:bg-blue-50 cursor-pointer"
                 >
                   <Folder size={15} className="text-[#515151] shrink-0" />
                   <span className="truncate">{lastHiddenFolder.name}</span>
@@ -136,7 +156,7 @@ export default function AppLayout() {
       ) : (
         <button
           onClick={() => setDocCurrentFolderId(null)}
-          className="text-[#515151] hover:text-[#FF6537] cursor-pointer shrink-0"
+          className="text-[#515151] hover:text-[#0066FF] cursor-pointer shrink-0"
         >
           เอกสาร Drive
         </button>
@@ -149,7 +169,7 @@ export default function AppLayout() {
           ) : (
             <button
               onClick={() => setDocCurrentFolderId(folder.id)}
-              className="text-[#515151] hover:text-[#FF6537] cursor-pointer truncate shrink-0"
+              className="text-[#515151] hover:text-[#0066FF] cursor-pointer truncate shrink-0"
             >
               {folder.name}
             </button>
@@ -158,36 +178,28 @@ export default function AppLayout() {
       ))}
     </span>
   ) : selectedProject ? (
-    // The title row has a back-arrow button (28px) + gap-3 (12px) = 40px before its text starts,
-    // but this subtitle row has no such icon — ml-10 lines this row's visible left edge up with
-    // the TITLE TEXT above it, not with the row's own container edge (under the arrow icon).
-    <span className="flex items-center gap-2.5 ml-10 min-w-0 overflow-hidden">
-      <span
-        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-sm font-medium whitespace-nowrap shrink-0"
-        style={{
-          backgroundColor: STATUS_PILL[selectedProject.status].bg,
-          color: STATUS_PILL[selectedProject.status].text,
-          borderColor: `${STATUS_PILL[selectedProject.status].text}33`,
-        }}
-      >
-        {SelectedProjectStatusIcon && <SelectedProjectStatusIcon size={13} strokeWidth={2} />}
-        {STATUS_LABEL[selectedProject.status]}
-      </span>
-      <span className="px-2 py-0.5 rounded-lg border border-slate-200 bg-white text-sm font-semibold text-[#6F6F6F] min-w-0 truncate">{selectedProject.code}</span>
-    </span>
-  ) : pageMeta?.subtitle;
+    // Redesign (แบบที่ 2): code + status sit on the title row itself (see headerTitle below), so a
+    // project's detail page has no subtitle line — the content starts that much higher.
+    undefined
+  ) : undefined; // page descriptions removed (mockup: titles only, no explanatory subtitle)
 
   // Project name + status + code moved up here from ProjectDetail's own page body — that way
   // they stay visible in the Header even after ProjectDetail's own toolbar/tabs become sticky
   // and scroll underneath it, instead of disappearing along with the rest of the page content.
+  const backLabel = backOverride ? backOverride.label : backTo ? `กลับไป${backTo.label}` : 'กลับไปหน้ารายการโครงการ';
   const headerTitle = selectedProject ? (
     <span className="inline-flex items-center gap-3 min-w-0">
-      <Tooltip content="กลับไปหน้ารายการโครงการ">
+      <Tooltip content={backLabel}>
         <button
           type="button"
-          onClick={() => setTaskSelectedProjectId(null)}
-          aria-label="กลับไปหน้ารายการโครงการ"
-          className="text-[#515151] hover:text-[#FF6537] cursor-pointer shrink-0"
+          onClick={() => {
+            // One level at a time: a page inside the project (task detail) goes back to the project first.
+            if (backOverride) { backOverride.onBack(); return; }
+            setTaskSelectedProjectId(null);
+            if (backTo) navigate(backTo.path);
+          }}
+          aria-label={backLabel}
+          className="text-[#515151] hover:text-[#0066FF] cursor-pointer shrink-0"
         >
           <ArrowLeft size={28} />
         </button>
@@ -197,7 +209,11 @@ export default function AppLayout() {
   ) : (pageMeta?.title ?? '');
 
   return (
-    <div className="h-dvh overflow-hidden bg-[#F6F6F6] flex gap-1 font-sans text-slate-800 antialiased" id="main-app-container">
+    // reducedMotion="user": anyone whose OS asks for less motion gets fades only, app-wide.
+    <MotionConfig reducedMotion="user">
+    <div className="relative h-dvh overflow-hidden bg-canvas flex font-sans text-ink antialiased" id="main-app-container">
+      {/* Soft colour field behind everything so the Liquid Glass sidebar has something to bend. */}
+      <div className="app-orbs print:hidden" aria-hidden="true"><i /><i /><i /></div>
       {/* contents, not a plain div — Sidebar's <aside> has no height of its own, it relies on
           being a direct flex child of this row (h-dvh + default align-items:stretch) to fill the
           viewport; a plain wrapper div here breaks out of that flex context and collapses it to
@@ -211,7 +227,7 @@ export default function AppLayout() {
       </div>
 
       {/* Header + Scrollable Main Area column */}
-      <div className="flex flex-col flex-1 overflow-hidden">
+      <div className="relative z-[1] flex flex-col flex-1 overflow-hidden">
         <div className="contents print:hidden">
           <Header
             title={headerTitle}
@@ -221,19 +237,25 @@ export default function AppLayout() {
           />
         </div>
 
-        <main className="flex-1 overflow-y-auto bg-[#F6F6F6] print:overflow-visible print:p-0 p-4 sm:p-6 lg:px-8 lg:pt-3.75 lg:pb-4">
+        <main className="flex-1 overflow-y-auto bg-transparent print:overflow-visible print:p-0 p-4 sm:p-6 lg:px-8 lg:pt-3.75 lg:pb-4">
           {/* Keyed by route so moving to another page clears a crash on the previous one; Suspense
               covers the lazily-loaded page chunks (see App.tsx). */}
-          <ErrorBoundary key={pathname}>
+          {/* The inbox and its reading page share one key, so moving between them doesn't re-run the
+              page fade (it flashed); they slide sideways instead (NotificationsInbox.tsx). */}
+          <ErrorBoundary key={pathname.startsWith('/notifications') ? '/notifications' : pathname}>
             <Suspense fallback={<div role="status" aria-label="กำลังโหลด" className="flex items-center justify-center min-h-[40vh] text-sm text-[#6F6F6F]">กำลังโหลด…</div>}>
-              <Outlet />
+              {/* Each page fades in as it opens (keyed by route via the ErrorBoundary above). */}
+              {(location.state as { dir?: string } | null)?.dir === 'back' ? <PageEnter direction="back"><Outlet /></PageEnter> : <div className="sz-page"><Outlet /></div>}
             </Suspense>
           </ErrorBoundary>
         </main>
       </div>
 
+      <TaskPopup />
+      <StandaloneTaskHost />
       <NotificationToast />
       <AppErrorToast />
     </div>
+    </MotionConfig>
   );
 }

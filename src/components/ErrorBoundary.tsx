@@ -34,8 +34,8 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
         className={`flex items-center justify-center p-6 ${fullScreen ? 'min-h-dvh bg-[#FCFAF8]' : 'min-h-[60vh]'}`}
       >
         <div className="max-w-sm text-center bg-white border border-slate-100 rounded-2xl shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] p-6">
-          <div className="mx-auto mb-3 w-11 h-11 rounded-full bg-orange-50 flex items-center justify-center">
-            <AlertTriangle size={22} className="text-[#FF6537]" aria-hidden />
+          <div className="mx-auto mb-3 w-11 h-11 rounded-full bg-blue-50 flex items-center justify-center">
+            <AlertTriangle size={22} className="text-[#0066FF]" aria-hidden />
           </div>
           <h2 className="text-base font-bold text-[#272220]">หน้านี้เกิดข้อผิดพลาด</h2>
           <p className="mt-1 text-sm text-[#6F6F6F]">
@@ -45,7 +45,7 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="h-10 px-4 rounded-lg bg-[#FF6537] text-white text-sm font-semibold hover:opacity-90 cursor-pointer"
+              className="h-10 px-4 rounded-lg bg-[#0066FF] text-white text-sm font-semibold hover:opacity-90 cursor-pointer"
             >
               โหลดหน้าใหม่
             </button>

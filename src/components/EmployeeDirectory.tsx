@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Search, X, Briefcase, Network, LayoutGrid, List, Crown, AtSign, Mail, Phone, LocateFixed, Eye, Building2 } from 'lucide-react';
+import { Search, X, Briefcase, Network, LayoutGrid, List, Crown, AtSign, Mail, Phone, LocateFixed, Eye, Building2, Users } from 'lucide-react';
 import { Employee } from '../types';
 import { ACCOUNT_TYPE_LABELS } from '../lib/permissions';
 import { getAvatarColor } from '../lib/avatarColor';
@@ -11,6 +11,8 @@ import { useEscapeToClose } from '../lib/useEscapeToClose';
 import Dropdown from './Dropdown';
 import Tooltip from './Tooltip';
 import OrgChart, { OrgChartHandle, EmployeeLocateSearch } from './OrgChart';
+import EmployeeCard from './EmployeeCard';
+import PageFooter from './PageFooter';
 
 // Deliberately scoped to just the 8 fields the spec allows a plain employee to see about a
 // colleague — unlike EmployeeManagement's full EmployeeProfileModal, this never shows that
@@ -61,7 +63,7 @@ function EmployeeQuickViewModal({ employee, onClose }: { employee: Employee | nu
                   )}
                   <span
                     className={`inline-flex items-center gap-1 mt-1 font-bold uppercase px-2 py-0.5 rounded-full leading-none text-[11px] ${
-                      employee.accountType !== 'employee' ? 'text-[#FF6537] bg-black border border-[#FF6537]' : 'text-[#6F6F6F] bg-slate-100 border border-slate-200'
+                      employee.accountType !== 'employee' ? 'text-brand-ink bg-brand-soft' : 'text-[#6F6F6F] bg-slate-100 border border-slate-200'
                     }`}
                   >
                     {employee.accountType !== 'employee' && <Crown size={9} className="fill-current" />}
@@ -117,6 +119,8 @@ export default function EmployeeDirectory({ employees, orgDivisions, currentUser
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [searchTerm, setSearchTerm] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('__all__');
+  // "สถานะ" in the design = account level (พนักงาน / Admin / Super Admin / ผู้บริหาร).
+  const [accountFilter, setAccountFilter] = useState<string>('__all__');
   const [orgFilterDivision, setOrgFilterDivision] = useState('__all__');
   const [viewingEmployee, setViewingEmployee] = useState<Employee | null>(null);
   const orgChartRef = useRef<OrgChartHandle>(null);
@@ -142,9 +146,17 @@ export default function EmployeeDirectory({ employees, orgDivisions, currentUser
     return employees.filter((emp) => {
       const matchesSearch = !query || emp.name.toLowerCase().includes(query) || (emp.nickname ?? '').toLowerCase().includes(query) || (emp.email ?? '').toLowerCase().includes(query);
       const matchesDepartment = departmentFilter === '__all__' || emp.department === departmentFilter;
-      return matchesSearch && matchesDepartment;
+    const matchesAccount = accountFilter === '__all__' || emp.accountType === accountFilter;
+      return matchesSearch && matchesDepartment && matchesAccount;
     });
-  }, [employees, searchTerm, departmentFilter]);
+  }, [employees, searchTerm, departmentFilter, accountFilter]);
+
+  const CARD_PAGE_SIZE = 12;
+  const [page, setPage] = useState(1);
+  const totalPages = Math.max(1, Math.ceil(filteredEmployees.length / CARD_PAGE_SIZE));
+  useEffect(() => setPage(1), [searchTerm, departmentFilter, accountFilter]);
+  useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
+  const pagedEmployees = filteredEmployees.slice((page - 1) * CARD_PAGE_SIZE, page * CARD_PAGE_SIZE);
 
   // Every role gets a visible "สิทธิใช้งาน" badge (management's own card only bothers to badge
   // non-employee accounts, since its own row already has other cues for "this is a normal
@@ -153,7 +165,7 @@ export default function EmployeeDirectory({ employees, orgDivisions, currentUser
     <span
       className={`shrink-0 inline-flex items-center gap-1 font-bold uppercase px-2 py-0.5 rounded-full leading-none ${
         size === 'sm' ? 'text-[11px]' : 'text-[11px]'
-      } ${emp.accountType !== 'employee' ? 'text-[#FF6537] bg-black border border-[#FF6537]' : 'text-[#6F6F6F] bg-slate-100 border border-slate-200'}`}
+      } ${emp.accountType !== 'employee' ? 'text-brand-ink bg-brand-soft' : 'text-[#6F6F6F] bg-slate-100 border border-slate-200'}`}
     >
       {emp.accountType !== 'employee' && <Crown size={9} className="fill-current" />}
       {ACCOUNT_TYPE_LABELS[emp.accountType]}
@@ -162,7 +174,7 @@ export default function EmployeeDirectory({ employees, orgDivisions, currentUser
 
   return (
     <div className="space-y-4">
-      <div className="sticky -top-4 sm:-top-6 lg:-top-3.75 z-30 bg-[#F6F6F6] pt-1 space-y-4">
+      <div className="relative z-30 space-y-4">
         {activeTab === 'employees' ? (
           <div className="flex flex-col lg:flex-row gap-3 lg:items-center">
             <div className="relative w-full lg:w-137.5 lg:flex-none">
@@ -172,7 +184,7 @@ export default function EmployeeDirectory({ employees, orgDivisions, currentUser
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="ค้นหาพนักงาน (ชื่อ / อีเมล)"
-                className="w-full h-10 pl-9 pr-9 bg-white border border-slate-200 rounded-xl text-[13px] font-normal focus:outline-none focus:border-[#FF6537]"
+                className="w-full h-10 pl-9 pr-9 bg-white border border-slate-200 rounded-xl text-[13px] font-normal focus:outline-none focus:border-[#0066FF]"
               />
               {searchTerm && (
                 <Tooltip content="ล้างคำค้นหา">
@@ -189,12 +201,30 @@ export default function EmployeeDirectory({ employees, orgDivisions, currentUser
             </div>
 
             <div className="flex items-center gap-3 flex-1 min-w-0">
-              <div className="flex items-center gap-0.5 bg-white border border-slate-200 rounded-xl p-1 shrink-0">
+              <div className="w-36 h-10">
+                <Dropdown<string>
+                  value={departmentFilter}
+                  onChange={setDepartmentFilter}
+                  options={[{ value: '__all__', label: 'ทุกแผนก' }, ...orgSections.map((d) => ({ value: d, label: d }))]}
+                />
+              </div>
+              <div className="w-44 h-10">
+                <Dropdown<string>
+                  value={accountFilter}
+                  onChange={setAccountFilter}
+                  options={[
+                    { value: '__all__', label: 'สถานะ: ทั้งหมด' },
+                    ...(['employee', 'admin', 'superadmin', 'executive'] as const).map((t) => ({ value: t, label: ACCOUNT_TYPE_LABELS[t] })),
+                  ]}
+                />
+              </div>
+
+              <div className="flex items-center gap-0.5 bg-soft-2 rounded-xl p-1 shrink-0 lg:ml-auto">
                 <Tooltip content="มุมมองการ์ด">
                   <button
                     type="button"
                     onClick={() => setViewMode('grid')}
-                    className={`w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6537] focus-visible:ring-offset-1 ${viewMode === 'grid' ? 'bg-[#FF6537] text-white' : 'text-[#6F6F6F] hover:text-[#272220]'}`}
+                    className={`w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF] focus-visible:ring-offset-1 ${viewMode === 'grid' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'}`}
                     aria-label="มุมมองการ์ด"
                   >
                     <LayoutGrid size={15} />
@@ -204,20 +234,12 @@ export default function EmployeeDirectory({ employees, orgDivisions, currentUser
                   <button
                     type="button"
                     onClick={() => setViewMode('list')}
-                    className={`w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6537] focus-visible:ring-offset-1 ${viewMode === 'list' ? 'bg-[#FF6537] text-white' : 'text-[#6F6F6F] hover:text-[#272220]'}`}
+                    className={`w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF] focus-visible:ring-offset-1 ${viewMode === 'list' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'}`}
                     aria-label="มุมมองรายการ"
                   >
                     <List size={15} />
                   </button>
                 </Tooltip>
-              </div>
-
-              <div className="w-36 h-10">
-                <Dropdown<string>
-                  value={departmentFilter}
-                  onChange={setDepartmentFilter}
-                  options={[{ value: '__all__', label: 'ทุกแผนก' }, ...orgSections.map((d) => ({ value: d, label: d }))]}
-                />
               </div>
             </div>
           </div>
@@ -251,12 +273,12 @@ export default function EmployeeDirectory({ employees, orgDivisions, currentUser
           </div>
         )}
 
-        <div className="flex items-center gap-0.5 bg-white border border-slate-200 rounded-xl p-1 w-fit">
+        <div className="flex items-center gap-0.5 bg-soft-2 rounded-xl p-1 w-fit">
           <button
             type="button"
             onClick={() => setActiveTab('employees')}
             className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-              activeTab === 'employees' ? 'bg-[#FF6537] text-white' : 'text-[#6F6F6F] hover:text-[#272220]'
+              activeTab === 'employees' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
             }`}
           >
             <Briefcase size={13} /> รายชื่อพนักงาน
@@ -265,7 +287,7 @@ export default function EmployeeDirectory({ employees, orgDivisions, currentUser
             type="button"
             onClick={() => setActiveTab('org')}
             className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-              activeTab === 'org' ? 'bg-[#FF6537] text-white' : 'text-[#6F6F6F] hover:text-[#272220]'
+              activeTab === 'org' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
             }`}
           >
             <Network size={13} /> โครงสร้างองค์กร
@@ -275,80 +297,24 @@ export default function EmployeeDirectory({ employees, orgDivisions, currentUser
 
       {activeTab === 'employees' ? (
         <>
-          <p className="font-normal text-[16px] text-[#6F6F6F] leading-none">ทั้งหมด {filteredEmployees.length} คน</p>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-[#272220]">
+            <Users size={20} className="text-[#0066FF]" />
+            รายชื่อพนักงาน ({filteredEmployees.length})
+          </h2>
 
           {filteredEmployees.length === 0 ? (
             <div className="bg-white border border-slate-100 rounded-2xl p-10 text-center text-slate-500 text-sm">
               {employees.length === 0 ? 'ยังไม่มีพนักงานในระบบ' : 'ไม่พบรายการที่ตรงกับการค้นหา'}
             </div>
           ) : viewMode === 'grid' ? (
+            <>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {filteredEmployees.map((emp) => (
-                <div
-                  key={emp.id}
-                  onClick={() => setViewingEmployee(emp)}
-                  className="bg-white shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] p-4 rounded-2xl space-y-3 transition-all duration-200 hover:-translate-y-1 hover:shadow-lg cursor-pointer"
-                >
-                  <div className="flex items-start gap-3">
-                    {emp.avatar ? (
-                      <img src={emp.avatar} alt="" className="w-12 h-12 rounded-full object-cover shrink-0 bg-slate-50 border border-slate-100" />
-                    ) : (
-                      <div
-                        className="w-12 h-12 rounded-full flex items-center justify-center text-white font-bold shrink-0"
-                        style={{ backgroundColor: getAvatarColor(emp.name) }}
-                      >
-                        {emp.name.trim().charAt(0).toUpperCase()}
-                      </div>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <h4 className="text-[15px] font-bold text-[#272220] truncate flex items-center gap-1.5">
-                        <span className="truncate">{emp.nickname || emp.name}</span>
-                        {accountBadge(emp)}
-                      </h4>
-                      {emp.nickname && emp.nickname !== emp.name && (
-                        <p className="text-[11px] text-slate-500 truncate">{emp.name}</p>
-                      )}
-                    </div>
-                    <Tooltip content="ดูรายละเอียด">
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); setViewingEmployee(emp); }}
-                        aria-label="ดูรายละเอียด"
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 cursor-pointer shrink-0"
-                      >
-                        <Eye size={15} />
-                      </button>
-                    </Tooltip>
-                  </div>
-
-                  {/* Full card width (not the narrow column beside the avatar) so the name stays on one line. */}
-                  {emp.department && (
-                    <Tooltip content={emp.department}>
-                      <span className={`inline-block max-w-full truncate text-[11px] font-semibold px-1.5 py-0.5 rounded-full leading-none ${getDepartmentTagClass(emp.department)}`}>
-                        {emp.department}
-                      </span>
-                    </Tooltip>
-                  )}
-
-                  <div className="pt-2 border-t border-[#EDEEEF] space-y-1.5">
-                    <div className="flex items-center gap-1.5 text-[12px] text-[#6F6F6F] min-w-0">
-                      <Briefcase size={12} className="shrink-0" />
-                      <span className="truncate">{emp.role}{emp.division ? ` · ${emp.division}` : ''}</span>
-                    </div>
-                    {emp.phone && (
-                      <div className="flex items-center gap-1.5 text-[12px] text-[#6F6F6F] min-w-0">
-                        <Phone size={12} className="shrink-0" />
-                        <span className="truncate">{emp.phone}</span>
-                      </div>
-                    )}
-                    <div className="flex items-center gap-1.5 text-[12px] text-[#6F6F6F] min-w-0">
-                      <Mail size={12} className="shrink-0" />
-                      <span className="truncate">{emp.email || '—'}</span>
-                    </div>
-                  </div>
-                </div>
+              {pagedEmployees.map((emp) => (
+                <EmployeeCard key={emp.id} employee={emp} onView={() => setViewingEmployee(emp)} />
               ))}
             </div>
+            <PageFooter page={page} totalPages={totalPages} onPage={setPage} totalItems={filteredEmployees.length} pageSize={CARD_PAGE_SIZE} prefix="แสดง " label="แบ่งหน้ารายชื่อพนักงาน" />
+            </>
           ) : (
             <div ref={tableWrapRef} style={{ maxHeight: tableMaxHeight }} className="bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] overflow-x-auto overflow-y-auto">
               <table className="w-full text-left border-collapse">

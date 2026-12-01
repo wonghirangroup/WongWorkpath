@@ -13,7 +13,7 @@ export default function EmployeeAvatar({ name, sizePx = 32 }: EmployeeAvatarProp
   return (
     <div
       className="rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
-      style={{ backgroundColor: getAvatarColor(name), width: sizePx, height: sizePx }}
+      style={{ backgroundColor: getAvatarColor(name), width: sizePx, height: sizePx, fontSize: sizePx >= 40 ? Math.round(sizePx * 0.4) : undefined }}
     >
       {name.trim().charAt(0).toUpperCase()}
     </div>

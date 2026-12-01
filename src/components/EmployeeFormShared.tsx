@@ -22,7 +22,7 @@ export function assignableAccountTypes(actingUser: Employee | undefined): Accoun
 
 // Menu ids an admin can restrict per-employee — dashboard is deliberately excluded since it's the
 // app's fallback redirect target and must always stay reachable (see App.tsx's NavGuardRoute).
-export const RESTRICTABLE_NAV_ITEMS = NAV_ITEMS.filter((item) => item.id !== 'dashboard' && item.id !== 'settings');
+export const RESTRICTABLE_NAV_ITEMS = NAV_ITEMS.filter((item) => item.id !== 'dashboard' && item.id !== 'admin' && item.id !== 'settings');
 
 // Narrowed further to whatever the currently-selected account type could reach in the first
 // place — e.g. "จัดการพนักงาน" never shows up for an "employee"-type account, since that role
@@ -82,7 +82,7 @@ export function RoleField({ value, onChange, roleOptions }: { value: string; onC
           placeholder="พิมพ์ตำแหน่งใหม่"
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className="flex-1 min-w-0 p-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#FF6537]"
+          className="flex-1 min-w-0 p-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#0066FF]"
         />
         {roleOptions.length > 0 && (
           <button
@@ -114,14 +114,15 @@ export function RoleField({ value, onChange, roleOptions }: { value: string; onC
   );
 }
 
-// Lets an admin block a specific employee from specific Sidebar menus (on top of whatever their
-// account type already allows) — see canAccessNavItem, which ANDs this list against the role check.
+// "เมนูที่เข้าได้" (2569-11-30): ticked = this person sees the menu. Stored the other way round as before —
+// selectedIds is the blocklist (restrictedMenuIds) that canAccessNavItem ANDs against the role check. The old
+// "จำกัดสิทธิเมนู" (tick = hide) was read as "tick = allow" and hid menus by mistake.
 export function MenuRestrictionChecklist({ items, selectedIds, onChange }: { items: typeof RESTRICTABLE_NAV_ITEMS; selectedIds: string[]; onChange: (ids: string[]) => void }) {
   const toggle = (id: string) => {
     onChange(selectedIds.includes(id) ? selectedIds.filter((x) => x !== id) : [...selectedIds, id]);
   };
   if (items.length === 0) {
-    return <p className="text-[11px] text-slate-500">ประเภทผู้ใช้งานนี้เข้าเมนูอื่นได้ทั้งหมดอยู่แล้ว ไม่มีเมนูให้จำกัดเพิ่ม</p>;
+    return <p className="text-[11px] text-slate-500">ประเภทผู้ใช้งานนี้เข้าได้เฉพาะเมนูตามสิทธิ์ ไม่มีเมนูให้เลือก</p>;
   }
   return (
     <div className="grid grid-cols-2 gap-1.5">
@@ -129,9 +130,9 @@ export function MenuRestrictionChecklist({ items, selectedIds, onChange }: { ite
         <label key={item.id} className="flex items-center gap-1.5 cursor-pointer text-[11px] text-slate-600">
           <input
             type="checkbox"
-            checked={selectedIds.includes(item.id)}
+            checked={!selectedIds.includes(item.id)}
             onChange={() => toggle(item.id)}
-            className="w-3.5 h-3.5 accent-[#FF6537] cursor-pointer shrink-0"
+            className="w-3.5 h-3.5 accent-[#0066FF] cursor-pointer shrink-0"
           />
           {item.label}
         </label>

@@ -1,0 +1,533 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'motion/react';
+import { CalendarClock, Check, CheckCircle2, ChevronRight, Clock, FolderInput, Flag, Globe, ListTree, MoreHorizontal, Pencil, Plus, RotateCcw, Share2, Trash2, Undo2, UserRoundCog, X } from 'lucide-react';
+import { useAppData } from '../../context/AppDataContext';
+import { LinkedDoc, Employee } from '../../types';
+import { ProjectTaskItem } from './types';
+import { closeTaskPopup, openTaskPopup, useTaskPopupActions, useTaskPopupId } from '../../lib/taskPopup';
+import { useTaskKeys } from '../../lib/useTaskKeys';
+import { useEscapeToClose } from '../../lib/useEscapeToClose';
+import { useConfirm } from '../../context/ConfirmContext';
+import { openStandaloneTask } from './StandaloneTaskHost';
+import { isOwner, resolveValidIds } from '../../lib/ownership';
+import { displayName } from './CreateProjectModal';
+import { TASK_STATUS_COLOR, resolveTaskDisplayStatus } from './statusMeta';
+import TaskWorkflowView, { TaskHistory, useTaskFlow } from './TaskWorkflowView';
+import TaskComments from './TaskComments';
+import { DocRow } from './DocRow';
+import EmployeeAvatar from '../EmployeeAvatar';
+import Tooltip from '../Tooltip';
+import DeadlineReminderField, { useSavedReminder } from '../DeadlineReminderField';
+import { isSameDayDeadline, minuteReminderLimit, reminderLimit } from '../../lib/deadlineReminders';
+import { isImportant } from '../home/HomeParts';
+import { BTN, BTN_PRI, NOT_READY, TONE } from '../ui/wp';
+import { ApiError, TaskRequest, fetchTaskRequests } from '../../lib/api';
+import PeoplePicker from '../ui/PeoplePicker';
+import { formatThaiDateShort } from '../../lib/datetime';
+
+// The one task popup (mockup 2569-11-30). Header: เลขงาน · โปรเจกต์ · small tags, the title, then the status
+// and who it waits for on one line; ✎ edit, ⋯ (everything else), ×. Body: left = route + what to fill in +
+// comments; right = details, checklist, files, subtasks, history. Footer: the next step's button, always
+// pinned (TaskWorkflowView portals into it). Open it with openTaskPopup(id) from anywhere.
+
+// Files/links attached to the task itself (tagged with its id, or inside its own Drive folder) —
+// not the ones sent with a submission, which TaskWorkflowView lists with the submission.
+function attachedFilesOf(task: ProjectTaskItem, documents: LinkedDoc[]): LinkedDoc[] {
+  const submitted = new Set(task.submissionFileIds ?? []);
+  const inFolder = new Set<string>();
+  const queue = documents.filter((d) => d.kind === 'folder' && d.taskId === task.id).map((d) => d.id);
+  while (queue.length) {
+    const folderId = queue.shift() as string;
+    documents.filter((d) => d.parentId === folderId).forEach((child) => {
+      if (child.taskId && child.taskId !== task.id) return;
+      if (child.kind === 'folder') queue.push(child.id);
+      else inFolder.add(child.id);
+    });
+  }
+  return documents.filter((d) => d.kind !== 'folder' && !submitted.has(d.id) && (d.taskId === task.id || inFolder.has(d.id)));
+}
+
+// My own reminder for this task — personal, saved on the spot, no approval (CLAUDE.md §8.4).
+function TaskReminder({ task, isAssignee }: { task: ProjectTaskItem; isAssignee: boolean }) {
+  const sameDay = isSameDayDeadline(task.startDateISO, task.dueDateISO);
+  const saved = useSavedReminder('task', task.id, sameDay);
+  if (!task.dueDateISO || task.status === 'done' || !isAssignee) return null;
+  return (
+    <div className="mt-3 pt-3 border-t border-line">
+      <p className="text-ink-3 text-[12px] mb-1">เตือนฉันก่อนกำหนดส่ง</p>
+      <DeadlineReminderField
+        {...saved}
+        limit={reminderLimit(task.startDateISO, task.dueDateISO)}
+        minuteMode={sameDay}
+        minuteLimit={sameDay && task.dueTime ? minuteReminderLimit(task.dueDateISO, task.dueTime) : null}
+        deadlineWord="กำหนดส่ง"
+        note="บันทึกทันที"
+      />
+    </div>
+  );
+}
+
+const box = 'rounded-[14px] border border-line bg-white p-4';
+const h4 = 'text-[13px] font-bold text-ink mb-2.5';
+const iconBtn = 'w-9 h-9 rounded-[10px] flex items-center justify-center text-ink-2 hover:bg-soft cursor-pointer';
+const urgencyWord = (p?: number | null) => (p == null ? '—' : p <= 2 ? 'สูง' : p >= 4 ? 'ต่ำ' : 'กลาง');
+
+type MenuItem = { key: string; label: string; Icon: typeof Flag; onClick?: () => void; notReady?: boolean; danger?: boolean };
+
+export default function TaskPopup() {
+  const taskId = useTaskPopupId();
+  const actions = useTaskPopupActions();
+  const { projectTasks, projects, employees, documents, currentUser, handleUpdateProjectTask, handleTaskAction, handleDeleteProjectTask, setTaskSelectedProjectId, orgDivisions } = useAppData();
+  // One small form at a time above the body: เปิดงานใหม่ · ขอเลื่อน · ขอคืนงาน · เปลี่ยนคนทำ · ลบ (เหตุผล) · ย้ายเข้าโครงการ · ไม่อนุมัติคำขอ.
+  type Form = 'reopen' | 'ext' | 'give' | 'reassign' | 'cancel' | 'move' | 'decline_ext' | 'decline_give' | 'relay' | 'relay_back' | 'split';
+  const [form, setForm] = useState<Form | null>(null);
+  // แตกงาน rows: title + doer + 🚩 each.
+  type SplitRow = { title: string; ids: string[]; important: boolean };
+  const [splitRows, setSplitRows] = useState<SplitRow[]>([]);
+  const [date, setDate] = useState('');
+  const [pickId, setPickId] = useState<string[]>([]);
+  const [moveTo, setMoveTo] = useState('');
+  const [requests, setRequests] = useState<TaskRequest[]>([]);
+  const confirm = useConfirm();
+  const keys = useTaskKeys();
+  const navigate = useNavigate();
+  useEscapeToClose(Boolean(taskId), closeTaskPopup);
+  const [footerEl, setFooterEl] = useState<HTMLDivElement | null>(null);
+  const [notice, setNotice] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [reopening, setReopening] = useState(false);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState('');
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { setMenuOpen(false); setReopening(false); setReason(''); setNotice(''); setFormError(''); setForm(null); setDate(''); setPickId([]); setMoveTo(''); }, [taskId]);
+  const taskVersion = taskId ? projectTasks.find((t) => t.id === taskId)?.dueDateISO + '|' + projectTasks.find((t) => t.id === taskId)?.assigneeEmployeeIds.join() : '';
+  useEffect(() => {
+    if (!taskId) return;
+    let live = true;
+    fetchTaskRequests(taskId).then((r) => { if (live) setRequests(r); }).catch(() => {});
+    return () => { live = false; };
+  }, [taskId, taskVersion]);
+  useEffect(() => { if (!notice) return; const t = setTimeout(() => setNotice(''), 3500); return () => clearTimeout(t); }, [notice]);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => { if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false); };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [menuOpen]);
+
+  const task = taskId ? projectTasks.find((t) => t.id === taskId) : undefined;
+  const project = task ? projects.find((p) => p.id === task.projectId) : undefined;
+  const flow = useTaskFlow(task);
+  const byId = useMemo(() => new Map(employees.map((e) => [e.id, e])), [employees]);
+  const pick = (ids?: string[]) => (ids ?? []).map((id) => byId.get(id)).filter((e): e is Employee => !!e);
+  const me = currentUser?.id ?? '';
+  const isExec = currentUser?.accountType === 'executive';
+
+  const content = (() => {
+    if (!task || !flow) return null;
+    const status = resolveTaskDisplayStatus(task.status, task.startDateISO);
+    // Status in the shared soft colours (mockup): ต้องแก้ไข when it came back.
+    const pill = flow.revising ? { l: 'ต้องแก้ไข', ...TONE.revise } : status === 'done' ? { l: 'เสร็จแล้ว', ...TONE.done } : status === 'review' ? { l: 'รอตรวจ', ...TONE.review } : status === 'blocked' ? { l: 'ติดปัญหา', ...TONE.late } : status === 'todo' ? { l: task.acceptedAt ? 'รับงานแล้ว' : 'ยังไม่เริ่ม', ...TONE.draft } : { l: 'กำลังทำ', ...TONE.work };
+    const subtasks = projectTasks.filter((t) => t.parentTaskId === task.id);
+    const parent = task.parentTaskId ? projectTasks.find((t) => t.id === task.parentTaskId) : undefined;
+    const files = attachedFilesOf(task, documents);
+    const chk = task.checklist ?? [];
+    const owners = project ? resolveValidIds(project.ownerEmployeeIds, employees) : [];
+    const isAssignee = task.assigneeEmployeeIds.includes(me);
+    const isReviewer = (task.reviewerEmployeeIds ?? []).includes(me);
+    const isProjectOwner = project ? isOwner(owners, me) : false;
+    // งานเดี่ยว: its creator edits / deletes it (there's no project page to register those actions).
+    const standalone = !task.projectId;
+    const isCreator = task.creatorEmployeeId === me;
+    const canTick = isExec || isAssignee || isProjectOwner;
+    // Who answers requests / reassigns / deletes with history — mirrors managesTask() on the server.
+    const manages = isExec || isCreator || isReviewer || isProjectOwner || task.fromExecutiveId === me;
+    // Started, sent or reviewed already → deleting keeps its history (a reason is required).
+    const worked = task.status !== 'todo' || Boolean(task.submissionFileIds?.length);
+    const openForm = (f: Form) => {
+      setForm(f); setReason(''); setFormError(''); setDate(task.dueDateISO ?? ''); setPickId([]); setMoveTo('');
+      if (f === 'split') setSplitRows([{ title: '', ids: [], important: false }, { title: '', ids: [], important: false }]);
+    };
+    // หัวข้อจากผู้บริหาร: its doer (the head) may split it into subtasks for anyone in the company.
+    const topicFromExec = Boolean(task.fromExecutiveId) && !task.parentTaskId;
+    const canSplit = topicFromExec && isAssignee && ['todo', 'in_progress', 'blocked'].includes(task.status);
+    const splitPeople = employees.filter((e) => e.accountType !== 'executive' && e.isActive !== false);
+    const splitOk = splitRows.length > 0 && splitRows.every((r) => r.title.trim() && r.ids.length === 1);
+    const run = async (action: Parameters<typeof handleTaskAction>[1], body: Parameters<typeof handleTaskAction>[2], ok: string) => {
+      if (busy) return;
+      setBusy(true); setFormError('');
+      try {
+        await handleTaskAction(task.id, action, body);
+        if (action === 'cancel') { closeTaskPopup(); return; }
+        setForm(null); setReason(''); setNotice(ok);
+        setRequests(await fetchTaskRequests(task.id));
+      } catch (err) {
+        setFormError(err instanceof ApiError ? err.message : 'ทำรายการไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
+      } finally { setBusy(false); }
+    };
+    const pendingExt = requests.find((r) => r.kind === 'extension' && r.status === 'pending');
+    const pendingGive = requests.find((r) => r.kind === 'give_back' && r.status === 'pending');
+    const team = project ? Array.from(new Set([...project.ownerEmployeeIds, ...project.memberEmployeeIds])) : employees.map((e) => e.id);
+    // ส่งต่อแผนก: the leg's head hands it to someone in their own ฝ่าย — who joins the project by themselves.
+    const relayLegs = task.relayLeg !== undefined ? task.relayLegs ?? [] : [];
+    const legDivision = relayLegs[task.relayLeg ?? 0]?.division;
+    const teamPeople = legDivision
+      ? pick(Array.from(new Set([...team, ...employees.filter((e) => e.division === legDivision).map((e) => e.id)]))).filter((e) => e.accountType !== 'executive')
+      : pick(team).filter((e) => e.accountType !== 'executive' || !project);
+    const lastDivision = relayLegs.length ? relayLegs[relayLegs.length - 1].division : byId.get(task.assigneeEmployeeIds[0] ?? '')?.division ?? '';
+    const relayChoices = orgDivisions.filter((d) => (d.headEmployeeId || d.deputyEmployeeId) && d.name !== lastDivision);
+    const myProjects = projects.filter((p) => !['completed', 'cancelled'].includes(p.status) && (isExec || p.ownerEmployeeIds.includes(me) || p.memberEmployeeIds.includes(me)));
+    const done = task.status === 'done';
+    const projectActions = actions && actions.projectId === task.projectId ? actions : null;
+    const fromExec = byId.get(task.creatorEmployeeId ?? '')?.accountType === 'executive';
+    const toggle = (i: number) => {
+      const next = chk.map((c, j) => (j === i ? { ...c, done: !c.done } : c));
+      void handleUpdateProjectTask(task.id, { checklist: next });
+    };
+    const goProject = () => { closeTaskPopup(); setTaskSelectedProjectId(task.projectId); navigate('/tasks'); };
+
+    // ⋯ — only what this person may do. Items the server can't do yet stay visible but disabled (NOT_READY).
+    const menu: MenuItem[] = [
+      ...(canSplit ? [{ key: 'split', label: 'แตกงานให้ทีม', Icon: ListTree, onClick: () => openForm('split') }] : []),
+      ...(projectActions && !done ? [{ key: 'sub', label: 'เพิ่มงานย่อย', Icon: Plus, onClick: () => projectActions.onAddSubtask(task) }] : []),
+      // 🚩 executives and project owners, never on their own task. Taking it off at the executive step = executives only.
+      ...(task.visibility !== 'private' && (isExec || isProjectOwner) && !isAssignee && !(task.isImportant && task.reviewStage === 2 && !isExec) && (!done || !task.isImportant)
+        ? [{ key: 'flag', label: task.isImportant ? 'ไม่ต้องให้ผู้บริหารตรวจ' : 'ให้ผู้บริหารตรวจด้วย', Icon: Flag, onClick: () => { void flagToggle(); } }] : []),
+      ...(!done && isAssignee ? [
+        { key: 'ext', label: 'ขอเลื่อนกำหนดส่ง', Icon: CalendarClock, onClick: () => openForm('ext') },
+        { key: 'give', label: 'ขอคืนงาน', Icon: Undo2, onClick: () => openForm('give') },
+      ] : []),
+      ...(!done && manages ? [{ key: 'reassign', label: 'เปลี่ยนคนทำ', Icon: UserRoundCog, onClick: () => openForm('reassign') }] : []),
+      ...(standalone && isCreator && task.visibility === 'private' ? [{ key: 'public', label: 'เปลี่ยนเป็นสาธารณะ', Icon: Globe, onClick: () => { void run('make_public', {}, 'เปลี่ยนเป็นสาธารณะแล้ว'); } }] : []),
+      ...(standalone && isCreator && !task.parentTaskId ? [{ key: 'move', label: 'ย้ายเข้าโครงการ', Icon: FolderInput, onClick: () => openForm('move') }] : []),
+      ...(!done && !standalone && !task.parentTaskId && (isAssignee || isReviewer || manages) ? [{ key: 'relay', label: 'ส่งต่อให้แผนกอื่น', Icon: Share2, onClick: () => openForm('relay') }] : []),
+      ...(!done && (task.relayLeg ?? 0) > 0 && (isAssignee || isReviewer || isExec) ? [{ key: 'relay_back', label: 'ส่งกลับแผนกก่อนหน้า', Icon: Undo2, onClick: () => openForm('relay_back') }] : []),
+      ...(done && (isReviewer || isExec) ? [{ key: 'reopen', label: 'เปิดงานใหม่', Icon: RotateCcw, onClick: () => setReopening(true) }] : []),
+      ...(worked && manages ? [{ key: 'del', label: 'ลบงาน', Icon: Trash2, danger: true, onClick: () => openForm('cancel') }] : []),
+      ...(!worked && projectActions ? [{ key: 'del', label: 'ลบงาน', Icon: Trash2, onClick: () => projectActions.onDelete(task), danger: true }] : []),
+      ...(!worked && standalone && isCreator ? [{ key: 'del', label: 'ลบงาน', Icon: Trash2, danger: true, onClick: () => { void (async () => {
+        if (!(await confirm({ title: 'ลบงานนี้?', message: `"${task.title}" จะถูกลบถาวร`, confirmLabel: 'ลบงาน', tone: 'danger' }))) return;
+        try { await handleDeleteProjectTask(task.id); closeTaskPopup(); } catch (err) { if (err instanceof ApiError && err.status === 409) openForm('cancel'); else setFormError(err instanceof ApiError ? err.message : 'ลบไม่สำเร็จ'); }
+      })(); } }] : []),
+    ];
+    const flagToggle = async () => {
+      try {
+        await handleTaskAction(task.id, task.isImportant ? 'unflag' : 'flag');
+        setNotice(task.isImportant ? 'เอาออกจากงานสำคัญแล้ว' : 'ตั้งเป็นงานสำคัญแล้ว · ผู้บริหารตรวจหลังผู้ตรวจ');
+      } catch (err) {
+        setNotice('');
+        setFormError(err instanceof ApiError ? err.message : 'บันทึกไม่สำเร็จ');
+      }
+    };
+    const reopen = async () => {
+      if (!reason.trim() || busy) return;
+      setBusy(true); setFormError('');
+      try {
+        await handleTaskAction(task.id, 'reopen', { note: reason.trim() });
+        setReopening(false); setReason(''); setNotice('เปิดงานใหม่แล้ว · ส่งกลับให้คนทำแก้ไข');
+      } catch (err) {
+        setFormError(err instanceof ApiError ? err.message : 'เปิดงานใหม่ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
+      } finally { setBusy(false); }
+    };
+
+    return (
+      <>
+        <header className="flex items-start justify-between gap-3 px-5 sm:px-6 pt-4 pb-3.5 border-b border-line shrink-0">
+          <div className="min-w-0">
+            <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px] text-ink-3">
+              <span className="tabular-nums">{keys.get(task.id)}</span>
+              <span aria-hidden>·</span>
+              {standalone ? <span>งานเดี่ยว</span> : projectActions ? <span className="truncate">{project?.title}</span> : (
+                <button type="button" onClick={goProject} className="inline-flex items-center gap-0.5 hover:text-ink cursor-pointer truncate">{project?.title ?? 'โครงการ'} <ChevronRight size={13} /></button>
+              )}
+              {parent && <><span aria-hidden>·</span><button type="button" onClick={() => openTaskPopup(parent.id)} className="hover:text-ink cursor-pointer truncate">งานหลัก: {parent.title}</button></>}
+              {task.visibility === 'private' && <span className="ml-1 px-1.5 rounded-md bg-soft-2 text-ink-2 text-[11.5px] font-semibold">ส่วนตัว</span>}
+              {fromExec && <span className="ml-1 px-1.5 rounded-md bg-brand-soft text-brand-ink text-[11.5px] font-semibold">จากผู้บริหาร</span>}
+              {isImportant(task) && <span className="px-1.5 rounded-md border border-[#F3C1C8] bg-[#FDF2F3] text-[#B42318] text-[11.5px] font-semibold">สำคัญ</span>}
+            </p>
+            <h2 className="mt-0.5 text-[19px] font-bold text-ink leading-snug break-words">{task.title}</h2>
+            <p className="mt-1.5 flex flex-wrap items-center gap-2 text-[13px]">
+              <span className="inline-flex items-center gap-1.5 h-6 px-2 rounded-full text-[12px] font-semibold" style={{ backgroundColor: pill.bg, color: pill.fg }}>
+                <i className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: pill.dot }} />{pill.l}
+              </span>
+              <span className={flow.canAct ? 'font-semibold text-brand-ink' : 'text-ink-3'}>{flow.waiting}</span>
+            </p>
+          </div>
+          <div className="flex items-center gap-0.5 shrink-0">
+            {((projectActions) || (standalone && (isCreator || isAssignee))) && !done && (
+              <Tooltip content="แก้ไขงาน"><button type="button" onClick={() => (projectActions ? projectActions.onEdit(task) : openStandaloneTask({ editTaskId: task.id }))} className={iconBtn} aria-label="แก้ไขงาน"><Pencil size={16} /></button></Tooltip>
+            )}
+            {menu.length > 0 && (
+              <div ref={menuRef} className="relative">
+                <button type="button" onClick={() => setMenuOpen((v) => !v)} className={`${iconBtn} ${menuOpen ? 'bg-soft' : ''}`} aria-label="คำสั่งเพิ่มเติม" aria-haspopup="menu" aria-expanded={menuOpen}><MoreHorizontal size={18} /></button>
+                {menuOpen && (
+                  <div role="menu" className="absolute right-0 top-full mt-1.5 z-40 w-60 rounded-xl border border-line bg-white p-1.5 shadow-[0_12px_32px_rgba(11,27,54,.16)]">
+                    {menu.map((m, i) => (
+                      <div key={m.key}>
+                        {m.danger && i > 0 && <div className="my-1 border-t border-line" />}
+                        <button type="button" role="menuitem" disabled={m.notReady} title={m.notReady ? NOT_READY : undefined}
+                          onClick={() => { setMenuOpen(false); m.onClick?.(); }}
+                          className={`w-full flex items-center gap-2.5 h-9 px-2.5 rounded-lg text-left text-[13px] ${m.notReady ? 'text-ink-3 cursor-not-allowed' : m.danger ? 'text-[#B42318] hover:bg-[#FDF2F3] cursor-pointer' : 'text-ink hover:bg-soft cursor-pointer'}`}>
+                          <m.Icon size={15} className="shrink-0" />
+                          <span className="flex-1">{m.label}</span>
+                          {m.notReady && <small className="text-[11px] text-ink-3">ยังไม่เปิด</small>}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            <button type="button" onClick={closeTaskPopup} className={iconBtn} aria-label="ปิด"><X size={19} /></button>
+          </div>
+        </header>
+
+        <div className="flex-1 min-h-0 overflow-y-auto px-5 sm:px-6 py-5 bg-soft">
+          <AnimatePresence>
+            {notice && (
+              <motion.p role="status" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+                className="mb-4 flex items-center gap-2 rounded-[10px] bg-[#E7F6EC] text-[#15803D] px-3.5 py-2.5 text-[13px] font-semibold">
+                <CheckCircle2 size={16} /> {notice}
+              </motion.p>
+            )}
+          </AnimatePresence>
+          {relayLegs.length > 1 && (
+            <section className={`${box} mb-4 flex flex-wrap items-center gap-1.5`} aria-label="เส้นทางส่งต่อแผนก">
+              <Share2 size={15} className="text-ink-3 mr-0.5" />
+              {relayLegs.map((l, i) => (
+                <span key={i} className="inline-flex items-center gap-1.5">
+                  {i > 0 && <ChevronRight size={14} className="text-ink-3" />}
+                  <span className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-[12.5px] ${i === task.relayLeg && !done ? 'bg-brand-soft text-brand-ink font-semibold' : l.passedAt || done ? 'bg-[#E7F6EC] text-[#15803D]' : 'bg-soft text-ink-3'}`}>
+                    {(l.passedAt || done) && i !== task.relayLeg && <Check size={12} />}{l.division}
+                  </span>
+                </span>
+              ))}
+            </section>
+          )}
+          {(pendingExt || pendingGive) && (
+            <section className={`${box} mb-4 space-y-2`}>
+              {[pendingExt, pendingGive].filter((r): r is TaskRequest => !!r).map((r) => {
+                const who = byId.get(r.requesterId);
+                const mine = r.requesterId === me;
+                return (
+                  <div key={r.id} className="flex flex-col sm:flex-row sm:items-center gap-2.5 rounded-[10px] bg-[#FEF6EC] px-3.5 py-2.5">
+                    <Clock size={16} className="shrink-0 text-[#B45309]" />
+                    <p className="min-w-0 flex-1 text-[13px] text-ink">
+                      <b className="font-semibold">{r.kind === 'extension' ? `ขอเลื่อนกำหนดส่งเป็น ${formatThaiDateShort(r.newDueDate ?? '')}` : 'ขอคืนงาน'}</b>
+                      <span className="text-ink-3"> · {mine ? 'รอคำตอบ' : who ? displayName(who) : ''} · {r.reason}</span>
+                    </p>
+                    {manages && !mine && (
+                      <span className="flex gap-2 shrink-0">
+                        <button type="button" className={BTN} disabled={busy} onClick={() => openForm(r.kind === 'extension' ? 'decline_ext' : 'decline_give')}>ไม่อนุมัติ</button>
+                        {r.kind === 'extension'
+                          ? <button type="button" className={BTN_PRI} disabled={busy} onClick={() => { void run('decide_extension', { approve: true }, 'อนุมัติเลื่อนกำหนดส่งแล้ว'); }}>อนุมัติ</button>
+                          : <button type="button" className={BTN_PRI} disabled={busy} onClick={() => openForm('reassign')}>เปลี่ยนคนทำ</button>}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </section>
+          )}
+          {form && form !== 'reopen' && (() => {
+            const cfg = {
+              ext: { title: 'ขอเลื่อนกำหนดส่ง', need: 'เหตุผล', ok: !!date && !!reason.trim(), btn: 'ส่งคำขอ', go: () => run('request_extension', { date, note: reason.trim() }, 'ส่งคำขอเลื่อนแล้ว') },
+              give: { title: 'ขอคืนงาน', need: 'เหตุผล', ok: !!reason.trim(), btn: 'ส่งคำขอ', go: () => run('request_give_back', { note: reason.trim() }, 'ส่งคำขอคืนงานแล้ว') },
+              reassign: { title: 'เปลี่ยนคนทำ', need: '', ok: pickId.length === 1, btn: 'เปลี่ยนคนทำ', go: () => run('reassign', { to: pickId[0] }, 'เปลี่ยนคนทำแล้ว') },
+              cancel: { title: 'ลบงาน · เก็บประวัติไว้', need: 'เหตุผล', ok: !!reason.trim(), btn: 'ลบงาน', go: () => run('cancel', { note: reason.trim() }, 'ลบงานแล้ว') },
+              move: { title: 'ย้ายเข้าโครงการ', need: '', ok: !!moveTo, btn: 'ย้าย', go: () => run('move_to_project', { projectId: moveTo }, 'ย้ายเข้าโครงการแล้ว') },
+              decline_ext: { title: 'ไม่อนุมัติเลื่อนกำหนดส่ง', need: 'เหตุผล', ok: !!reason.trim(), btn: 'ยืนยัน', go: () => run('decide_extension', { approve: false, note: reason.trim() }, 'แจ้งผลแล้ว') },
+              split: { title: 'แตกงานให้ทีม', need: '', ok: splitOk, btn: `สร้าง ${splitRows.length} งานย่อย`,
+                go: () => run('split', { items: splitRows.map((r) => ({ title: r.title.trim(), assigneeId: r.ids[0], important: r.important })) }, `สร้าง ${splitRows.length} งานย่อยแล้ว · คุณเป็นผู้ตรวจ`) },
+              relay: { title: 'ส่งต่อให้แผนกอื่น', need: '', ok: !!moveTo, btn: 'เพิ่มแผนก', go: () => run('add_relay', { divisions: [moveTo] }, 'เพิ่มแผนกถัดไปแล้ว · ตรวจผ่านแล้วงานจะไปที่ฝ่ายนั้น') },
+              relay_back: { title: `ส่งกลับ ${relayLegs[(task.relayLeg ?? 1) - 1]?.division ?? 'แผนกก่อนหน้า'}`, need: 'สิ่งที่ต้องแก้ไข', ok: !!reason.trim(), btn: 'ส่งกลับ', go: () => run('relay_back', { note: reason.trim() }, 'ส่งกลับแผนกก่อนหน้าแล้ว') },
+              decline_give: { title: 'ไม่อนุมัติคืนงาน', need: 'เหตุผล', ok: !!reason.trim(), btn: 'ยืนยัน', go: () => run('decide_give_back', { approve: false, note: reason.trim() }, 'แจ้งผลแล้ว') },
+            }[form];
+            return (
+              <section className={`${box} mb-4 space-y-2.5`}>
+                <h4 className="text-[13px] font-bold text-ink">{cfg.title}</h4>
+                {form === 'ext' && (
+                  <label className="block"><span className="block mb-1 text-[12.5px] text-ink-3">กำหนดส่งใหม่</span>
+                    <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="h-10 w-full sm:w-56 rounded-[10px] border border-line-2 bg-white px-3 text-[13.5px] text-ink focus:outline-none focus:border-brand" /></label>
+                )}
+                {form === 'reassign' && <PeoplePicker id="reassign-to" label="คนทำคนใหม่" people={teamPeople} value={pickId} onChange={setPickId} placeholder="เลือกคน" meId={me}
+                  disabled={Object.fromEntries([...task.assigneeEmployeeIds.map((id) => [id, 'คนทำอยู่']), ...((task.reviewerEmployeeIds ?? []).length === 1 ? [[task.reviewerEmployeeIds![0], 'ผู้ตรวจ']] : [])])} />}
+                {form === 'move' && (
+                  <select value={moveTo} onChange={(e) => setMoveTo(e.target.value)} aria-label="โครงการ" className="h-10 w-full rounded-[10px] border border-line-2 bg-white px-3 text-[13.5px] text-ink focus:outline-none focus:border-brand">
+                    <option value="">เลือกโครงการ…</option>
+                    {myProjects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+                  </select>
+                )}
+                {form === 'split' && (
+                  <div className="space-y-2">
+                    {splitRows.map((r, i) => {
+                      const setRow = (patch: Partial<SplitRow>) => setSplitRows((rows) => rows.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+                      return (
+                        <div key={i} className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_220px_auto_auto] gap-2 items-start">
+                          <input value={r.title} onChange={(e) => setRow({ title: e.target.value })} placeholder={`งานย่อย ${i + 1}`} aria-label={`ชื่องานย่อย ${i + 1}`}
+                            className="h-10 w-full rounded-[10px] border border-line-2 bg-white px-3 text-[13.5px] text-ink placeholder:text-[#767676] focus:outline-none focus:border-brand" />
+                          <PeoplePicker id={`split-${i}`} label="" people={splitPeople} value={r.ids} onChange={(ids) => setRow({ ids: ids.slice(-1) })} placeholder="คนทำ" meId={me} />
+                          <button type="button" aria-pressed={r.important} onClick={() => setRow({ important: !r.important })} title="ด่วน · หัวหน้าตรวจแล้วผู้บริหารตรวจต่อ"
+                            className={`inline-flex items-center gap-1 h-10 px-3 rounded-[10px] border text-[12.5px] font-semibold cursor-pointer transition-colors ${r.important ? 'border-[#E0566F] bg-[#FBEFF1] text-[#9E3A4B]' : 'border-line-2 text-ink-2 hover:bg-soft'}`}>
+                            <Flag size={13} className={r.important ? 'fill-current' : ''} /> สำคัญ
+                          </button>
+                          <button type="button" aria-label={`ลบงานย่อย ${i + 1}`} disabled={splitRows.length === 1} onClick={() => setSplitRows((rows) => rows.filter((_, j) => j !== i))}
+                            className="grid place-items-center h-10 w-10 rounded-[10px] text-ink-3 hover:bg-soft hover:text-ink cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"><X size={16} /></button>
+                        </div>
+                      );
+                    })}
+                    <button type="button" onClick={() => setSplitRows((rows) => [...rows, { title: '', ids: [], important: false }])} disabled={splitRows.length >= 30}
+                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full border border-dashed border-line-2 text-[12.5px] text-ink-2 hover:bg-soft cursor-pointer"><Plus size={14} /> เพิ่มงานย่อย</button>
+                    <p className="text-[12px] text-ink-3">คุณเป็นผู้ตรวจทุกงานย่อย · สำคัญ = คุณตรวจแล้วผู้บริหารตรวจต่อ · งานย่อยครบแล้วจึงส่งหัวข้อได้</p>
+                  </div>
+                )}
+                {form === 'relay' && (relayChoices.length === 0
+                  ? <p className="text-[12.5px] text-ink-3">ยังไม่มีฝ่ายอื่นที่ตั้งหัวหน้าหรือผู้แทนไว้</p>
+                  : <>
+                      <select value={moveTo} onChange={(e) => setMoveTo(e.target.value)} aria-label="แผนกถัดไป" className="h-10 w-full sm:w-64 rounded-[10px] border border-line-2 bg-white px-3 text-[13.5px] text-ink focus:outline-none focus:border-brand">
+                        <option value="">เลือกแผนกถัดไป…</option>
+                        {relayChoices.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
+                      </select>
+                      <p className="text-[12px] text-ink-3">ตรวจผ่านแล้วงานไปที่หัวหน้าฝ่ายนั้น (ไม่มีหัวหน้า = ผู้แทน)</p>
+                    </>)}
+                {cfg.need && (
+                  <textarea rows={2} autoFocus value={reason} onChange={(e) => setReason(e.target.value)} placeholder={cfg.need} aria-label={cfg.need}
+                    className="w-full p-3 text-[13.5px] border border-line-2 rounded-[10px] placeholder:text-[#767676] focus:outline-none focus:border-brand" />
+                )}
+                {formError && <p role="alert" className="text-[12.5px] text-[#B42318]">{formError}</p>}
+                <div className="flex justify-end gap-2">
+                  <button type="button" className={BTN} onClick={() => setForm(null)}>ยกเลิก</button>
+                  <button type="button" disabled={!cfg.ok || busy} onClick={() => { void cfg.go(); }}
+                    className={form === 'cancel' ? 'inline-flex items-center gap-1.5 h-9 px-3.5 rounded-[10px] bg-[#D92D20] hover:bg-[#B42318] text-white text-[13px] font-semibold cursor-pointer disabled:opacity-50' : BTN_PRI}>{busy ? 'กำลังบันทึก…' : cfg.btn}</button>
+                </div>
+              </section>
+            );
+          })()}
+          {reopening && (
+            <section className={`${box} mb-4 space-y-2.5`}>
+              <label htmlFor="reopen-reason" className="block text-[13px] font-bold text-ink">เปิดงานใหม่ · เหตุผล <span className="text-[#B42318]">*</span></label>
+              <textarea id="reopen-reason" rows={2} autoFocus value={reason} onChange={(e) => setReason(e.target.value)} placeholder="ต้องแก้อะไรเพิ่ม"
+                className="w-full p-3 text-[13.5px] border border-line-2 rounded-[10px] placeholder:text-[#767676] focus:outline-none focus:border-brand" />
+              {formError && <p role="alert" className="text-[12.5px] text-[#B42318]">{formError}</p>}
+              <div className="flex justify-end gap-2">
+                <button type="button" className={BTN} onClick={() => { setReopening(false); setReason(''); }}>ยกเลิก</button>
+                <button type="button" className={BTN_PRI} disabled={!reason.trim() || busy} onClick={reopen}><RotateCcw size={15} /> เปิดงานใหม่</button>
+              </div>
+            </section>
+          )}
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-4 items-start">
+            <div className="min-w-0 space-y-4">
+              <TaskWorkflowView taskId={task.id} footerEl={footerEl} onNotice={setNotice} onSplit={canSplit ? () => openForm('split') : undefined} />
+              <section className={box}>
+                <h4 className={h4}>ความคิดเห็น</h4>
+                <TaskComments taskId={task.id} employees={employees} maxHeightClass="max-h-80" />
+              </section>
+            </div>
+
+            <aside className="min-w-0 space-y-3">
+              <section className={box}>
+                <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-[13px]">
+                  <dt className="text-ink-3">ผู้รับผิดชอบ</dt>
+                  <dd className="flex flex-wrap gap-1.5">{pick(task.assigneeEmployeeIds).map((e) => (
+                    <span key={e.id} className="inline-flex items-center gap-1.5">{e.avatar ? <img src={e.avatar} alt="" className="w-5 h-5 rounded-full object-cover" /> : <EmployeeAvatar name={e.name} sizePx={20} />}<span className="text-ink">{displayName(e)}</span></span>
+                  ))}{task.assigneeEmployeeIds.length === 0 && <span className="text-ink-3">ยังไม่มี</span>}</dd>
+                  <dt className="text-ink-3">ผู้ตรวจ</dt>
+                  <dd className="text-ink">{pick(task.reviewerEmployeeIds).map(displayName).join(', ') || <span className="text-ink-3">ยังไม่มี</span>}</dd>
+                  <dt className="text-ink-3">กำหนดส่ง</dt>
+                  <dd className="text-ink">{task.dueDate || '—'}{task.dueTime ? ` ${task.dueTime}` : ''}</dd>
+                  <dt className="text-ink-3">ความเร่งด่วน</dt>
+                  <dd className="text-ink">{urgencyWord(task.priority)}</dd>
+                </dl>
+                {task.description && <p className="mt-3 pt-3 border-t border-line text-[13px] text-ink-2 whitespace-pre-line">{task.description}</p>}
+                <TaskReminder key={task.id} task={task} isAssignee={isAssignee} />
+              </section>
+
+              {(chk.length > 0 || canTick) && (
+                <section className={box}>
+                  <h4 className={`${h4} flex items-center justify-between`}>เช็คลิสต์ <span className="tabular-nums font-normal text-ink-3">{chk.filter((c) => c.done).length}/{chk.length}</span></h4>
+                  {chk.length === 0 ? <p className="text-[12.5px] text-ink-3">ยังไม่มีเช็คลิสต์</p> : (
+                    <>
+                      <div className="h-1.5 rounded-full bg-soft-2 overflow-hidden mb-2.5"><i className="block h-full rounded-full bg-[#00A99D]" style={{ width: `${Math.round((chk.filter((c) => c.done).length / chk.length) * 100)}%` }} /></div>
+                      <ul className="space-y-1">
+                        {chk.map((c, i) => (
+                          <li key={i}>
+                            <button type="button" disabled={!canTick} onClick={() => toggle(i)} className="w-full flex items-center gap-2.5 rounded-lg px-1.5 py-1 text-left text-[13px] hover:bg-soft cursor-pointer disabled:cursor-default disabled:hover:bg-transparent">
+                              <span className={`w-4.5 h-4.5 rounded-md flex items-center justify-center shrink-0 ${c.done ? 'bg-[#00A99D] text-white' : 'border-2 border-line-2'}`}>{c.done && <Check size={12} strokeWidth={3} />}</span>
+                              <span className={c.done ? 'text-ink-3 line-through' : 'text-ink'}>{c.label}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </section>
+              )}
+
+              {files.length > 0 && (
+                <section className={box}>
+                  <h4 className={h4}>ไฟล์แนบ</h4>
+                  <div className="space-y-1.5">{files.map((d) => <DocRow key={d.id} doc={d} />)}</div>
+                </section>
+              )}
+
+              {subtasks.length > 0 && (
+                <section className={box}>
+                  <h4 className={`${h4} inline-flex items-center gap-1.5`}><ListTree size={15} className="text-ink-3" />งานย่อย <span className="tabular-nums font-normal text-ink-3">{subtasks.filter((s) => s.status === 'done').length}/{subtasks.length}</span></h4>
+                  <ul className="space-y-0.5">
+                    {subtasks.map((s) => (
+                      <li key={s.id}>
+                        <button type="button" onClick={() => openTaskPopup(s.id)} className="w-full flex items-center gap-2 rounded-lg px-1.5 py-1.5 text-left text-[13px] hover:bg-soft cursor-pointer">
+                          <i className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: TASK_STATUS_COLOR[resolveTaskDisplayStatus(s.status, s.startDateISO)] }} />
+                          <span className="truncate text-ink">{s.title}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              <section className={box}>
+                <h4 className={h4}>ประวัติงาน</h4>
+                <TaskHistory task={task} />
+              </section>
+            </aside>
+          </div>
+        </div>
+
+        {/* Always-visible bottom bar — the next step's button(s) land here (TaskWorkflowView). */}
+        <div ref={setFooterEl} className="shrink-0 flex items-center justify-between gap-3 min-h-[60px] px-5 sm:px-6 py-3 border-t border-line bg-white" />
+      </>
+    );
+  })();
+
+  return createPortal(
+    <AnimatePresence>
+      {taskId && (
+        <motion.div key="task-popup" className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-0 sm:p-6" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
+          <div className="absolute inset-0 bg-[rgba(15,19,26,.42)]" onClick={closeTaskPopup} />
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label={task?.title ?? 'งาน'}
+            initial={{ opacity: 0, y: 14, scale: 0.985 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8 }}
+            transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
+            className="relative w-full max-w-6xl h-dvh sm:h-auto sm:max-h-[92vh] flex flex-col bg-white sm:rounded-[18px] shadow-2xl overflow-hidden"
+          >
+            {content ?? (
+              <div className="p-10 text-center">
+                <p className="text-sm text-ink-3">ไม่พบงานนี้ อาจถูกลบไปแล้ว หรือคุณไม่มีสิทธิ์เห็น</p>
+                <button type="button" onClick={closeTaskPopup} className="mt-4 h-9 px-4 rounded-[10px] border border-line-2 text-[13px] font-semibold cursor-pointer hover:bg-soft">ปิด</button>
+              </div>
+            )}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>,
+    document.body
+  );
+}

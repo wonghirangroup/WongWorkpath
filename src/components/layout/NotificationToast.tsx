@@ -32,13 +32,13 @@ export default function NotificationToast() {
           key={notif.id}
           role="status"
           aria-live="polite"
-          initial={{ opacity: 0, y: 16 }}
+          initial={{ opacity: 0, y: -16 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 16 }}
+          exit={{ opacity: 0, y: -16 }}
           transition={{ type: 'spring', stiffness: 300, damping: 24, mass: 0.9 }}
           onMouseEnter={() => setIsHovered(true)}
           onMouseLeave={() => setIsHovered(false)}
-          className="fixed bottom-6 right-6 z-60 w-[min(24rem,calc(100vw-3rem))] bg-slate-900 text-white rounded-xl shadow-xl px-4 py-3.5 flex items-start gap-3"
+          className="fixed left-1/2 -translate-x-1/2 bottom-[84px] sm:bottom-auto sm:top-4 z-60 w-[min(24rem,calc(100vw-2rem))] bg-slate-900 text-white rounded-xl shadow-xl px-4 py-3.5 flex items-start gap-3"
         >
           <span
             className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
@@ -53,7 +53,7 @@ export default function NotificationToast() {
               <button
                 type="button"
                 onClick={() => { openNotification(notif); dismissNotificationToast(); }}
-                className="text-[#FF9776] font-semibold text-xs hover:underline cursor-pointer"
+                className="text-[#7FB0FF] font-semibold text-xs hover:underline cursor-pointer"
               >
                 {notif.linkId ? 'ดูโครงการ' : 'รับทราบ'}
               </button>

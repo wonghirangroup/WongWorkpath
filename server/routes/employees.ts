@@ -54,6 +54,17 @@ const ACCOUNT_TYPES = ['employee', 'admin', 'superadmin', 'executive'];
 // or take it back (a plain admin can't) — the cap is what stops it growing past 2.
 const MAX_EXECUTIVES = 2;
 
+// Deactivated accounts (login.is_active = 0) don't take an executive seat. An employee with no login row
+// counts as active, same as the handover check.
+async function countActiveExecutives(excludeId?: string | null): Promise<number> {
+  const [[row]] = await pool.query<RowDataPacket[]>(
+    `SELECT COUNT(*) AS cnt FROM employee e LEFT JOIN login l ON l.employee_id = e.id
+     WHERE e.account_type = 'executive' AND e.id != ? AND (l.is_active IS NULL OR l.is_active = 1)`,
+    [excludeId ?? '']
+  );
+  return Number(row?.cnt ?? 0);
+}
+
 // Fields a plain employee may change on their own record (Settings page). Everything else —
 // role, department, division, accountType, restricted menus, username — is an admin decision, and
 // letting anyone PUT those to themselves was a self-promotion hole.
@@ -78,11 +89,7 @@ export async function accountTypeChangeError(
 
   if (nextType === 'executive' || currentType === 'executive') {
     if (nextType === 'executive') {
-      const [[row]] = await pool.query<RowDataPacket[]>(
-        `SELECT COUNT(*) AS cnt FROM employee WHERE account_type = 'executive' AND id != ?`,
-        [targetId ?? '']
-      );
-      if (Number(row?.cnt ?? 0) >= MAX_EXECUTIVES) {
+      if ((await countActiveExecutives(targetId)) >= MAX_EXECUTIVES) {
         return `มีผู้บริหารครบ ${MAX_EXECUTIVES} คนแล้ว กรุณาลดตำแหน่งผู้บริหารคนใดคนหนึ่งก่อน`;
       }
     }
@@ -111,6 +118,121 @@ employeesRouter.get('/', async (_req, res) => {
     res.json(rows.map(toEmployeeDto));
   } catch (err) {
     console.error('GET /api/employees failed:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
+  }
+});
+
+// ภาพรวมระบบ (admin, 2569-12-01): when each account last signed in — admin/superadmin/executive only, so
+// ordinary staff never see each other's sign-in times.
+employeesRouter.get('/login-activity', async (req, res) => {
+  try {
+    const [[actor]] = await pool.query<RowDataPacket[]>('SELECT account_type FROM employee WHERE id = ?', [req.actorId]);
+    if (!actor || !isAdminLike(actor.account_type)) return res.status(403).json({ message: 'ไม่มีสิทธิ์ดูข้อมูลนี้' });
+    const [rows] = await pool.query<RowDataPacket[]>('SELECT employee_id, last_login_at, is_active FROM login WHERE employee_id IS NOT NULL');
+    res.json(rows.map((r) => ({ employeeId: r.employee_id, lastLoginAt: r.last_login_at ?? null, isActive: Boolean(r.is_active) })));
+  } catch (err) {
+    console.error('GET /api/employees/login-activity failed:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
+  }
+});
+
+// ---- ปิดใช้งานบัญชี + โอนงาน (admin, 2569-12-01) ----------------------------------------------------
+// Someone leaving: hand their unfinished work to another person, then switch the account off (it can't
+// sign in and every open session stops at once — requireAuth checks login.is_active) while their history
+// stays. Who may do it = the same rule as deleting that person; never yourself.
+async function mayManage(actorId: string | undefined, targetId: string): Promise<{ status: number; message: string } | null> {
+  if (!actorId || actorId === targetId) return { status: 403, message: 'ทำกับบัญชีของตัวเองไม่ได้' };
+  const [rows] = await pool.query<RowDataPacket[]>('SELECT id, account_type FROM employee WHERE id IN (?, ?)', [actorId, targetId]);
+  const actor = rows.find((r) => r.id === actorId);
+  const target = rows.find((r) => r.id === targetId);
+  if (!target) return { status: 404, message: 'ไม่พบพนักงานนี้' };
+  if (!actor || !isAdminLike(actor.account_type) || !canEditOrDeleteTarget(actorId, actor.account_type, targetId, target.account_type)) {
+    return { status: 403, message: 'ไม่มีสิทธิ์จัดการบัญชีนี้' };
+  }
+  return null;
+}
+const has = (col: string) => `JSON_CONTAINS(COALESCE(${col}, '[]'), JSON_QUOTE(?))`;
+// Private standalone tasks stay with their owner — moving them would show them to someone else.
+const OPEN_TASKS = `SELECT id, assignee_employee_ids, reviewer_employee_ids FROM project_task
+  WHERE status <> 'done' AND visibility = 'public' AND (${has('assignee_employee_ids')} OR ${has('reviewer_employee_ids')})`;
+const OPEN_PROJECTS = `SELECT id, owner_employee_ids, member_employee_ids FROM project
+  WHERE status NOT IN ('completed', 'cancelled') AND (${has('owner_employee_ids')} OR ${has('member_employee_ids')})`;
+const ROLES = 'SELECT name, head_employee_id, deputy_employee_id FROM org_division WHERE head_employee_id = ? OR deputy_employee_id = ?';
+
+employeesRouter.get('/:id/handover', async (req, res) => {
+  try {
+    const denied = await mayManage(req.actorId, req.params.id);
+    if (denied) return res.status(denied.status).json({ message: denied.message });
+    const id = req.params.id;
+    const [[tasks], [projects], [divs]] = await Promise.all([
+      pool.query<RowDataPacket[]>(OPEN_TASKS, [id, id]), pool.query<RowDataPacket[]>(OPEN_PROJECTS, [id, id]), pool.query<RowDataPacket[]>(ROLES, [id, id]),
+    ]);
+    res.json({ tasks: tasks.length, projects: projects.length, divisions: divs.map((d) => d.name) });
+  } catch (err) {
+    console.error('GET /api/employees/:id/handover failed:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
+  }
+});
+
+employeesRouter.post('/:id/handover', async (req, res) => {
+  const from = req.params.id;
+  const to = typeof req.body?.toEmployeeId === 'string' ? req.body.toEmployeeId : '';
+  try {
+    const denied = await mayManage(req.actorId, from);
+    if (denied) return res.status(denied.status).json({ message: denied.message });
+    if (!to || to === from) return res.status(400).json({ message: 'กรุณาเลือกคนรับงานต่อ' });
+    const [[receiver]] = await pool.query<RowDataPacket[]>('SELECT e.id, l.is_active FROM employee e LEFT JOIN login l ON l.employee_id = e.id WHERE e.id = ?', [to]);
+    if (!receiver) return res.status(400).json({ message: 'ไม่พบคนรับงานต่อ' });
+    if (receiver.is_active === 0) return res.status(400).json({ message: 'คนรับงานต่อถูกปิดใช้งานอยู่' });
+    const swap = (json: string | null) => [...new Set((json ? (JSON.parse(json) as string[]) : []).map((x) => (x === from ? to : x)))];
+    const now = nowBangkokDateTime();
+    const moved = await withTransaction(async (conn) => {
+      const [tasks] = await conn.query<RowDataPacket[]>(OPEN_TASKS + ' FOR UPDATE', [from, from]);
+      for (const t of tasks) {
+        await conn.query('UPDATE project_task SET assignee_employee_ids = ?, reviewer_employee_ids = ?, updated_at = ? WHERE id = ?',
+          [JSON.stringify(swap(t.assignee_employee_ids)), JSON.stringify(swap(t.reviewer_employee_ids)), now, t.id]);
+      }
+      const [projects] = await conn.query<RowDataPacket[]>(OPEN_PROJECTS + ' FOR UPDATE', [from, from]);
+      for (const p of projects) {
+        const owners = swap(p.owner_employee_ids);
+        const members = swap(p.member_employee_ids).filter((m) => !owners.includes(m));
+        await conn.query('UPDATE project SET owner_employee_ids = ?, member_employee_ids = ?, updated_at = ? WHERE id = ?', [JSON.stringify(owners), JSON.stringify(members), now, p.id]);
+      }
+      const [divs] = await conn.query<RowDataPacket[]>(ROLES + ' FOR UPDATE', [from, from]);
+      for (const d of divs) {
+        const head = d.head_employee_id === from ? to : d.head_employee_id;
+        let deputy = d.deputy_employee_id === from ? to : d.deputy_employee_id;
+        if (deputy === head) deputy = null;
+        await conn.query('UPDATE org_division SET head_employee_id = ?, deputy_employee_id = ? WHERE name = ?', [head, deputy, d.name]);
+      }
+      return { tasks: tasks.length, projects: projects.length, divisions: divs.map((d) => d.name as string) };
+    });
+    res.json(moved);
+  } catch (err) {
+    console.error('POST /api/employees/:id/handover failed:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
+  }
+});
+
+employeesRouter.put('/:id/active', async (req, res) => {
+  const active = req.body?.active;
+  if (typeof active !== 'boolean') return res.status(400).json({ message: 'ข้อมูลไม่ถูกต้อง' });
+  try {
+    const denied = await mayManage(req.actorId, req.params.id);
+    if (denied) return res.status(denied.status).json({ message: denied.message });
+    if (active) {
+      const [[target]] = await pool.query<RowDataPacket[]>('SELECT account_type FROM employee WHERE id = ?', [req.params.id]);
+      if (target?.account_type === 'executive' && (await countActiveExecutives(req.params.id)) >= MAX_EXECUTIVES) {
+        return res.status(400).json({ message: `มีผู้บริหารที่ใช้งานอยู่ครบ ${MAX_EXECUTIVES} คนแล้ว กรุณาลดตำแหน่งหรือปิดใช้งานผู้บริหารคนใดคนหนึ่งก่อน` });
+      }
+    }
+    const [result] = await pool.query<import('mysql2').ResultSetHeader>('UPDATE login SET is_active = ?, updated_at = ? WHERE employee_id = ?', [active ? 1 : 0, nowBangkokDateTime(), req.params.id]);
+    if (!result.affectedRows) return res.status(404).json({ message: 'บัญชีนี้ไม่มีข้อมูลเข้าสู่ระบบ' });
+    if (!active) forgetActor(req.params.id);
+    const [[row]] = await pool.query<EmployeeRow[]>(`${EMPLOYEE_SELECT} WHERE e.id = ?`, [req.params.id]);
+    res.json(toEmployeeDto(row));
+  } catch (err) {
+    console.error('PUT /api/employees/:id/active failed:', err);
     res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
   }
 });

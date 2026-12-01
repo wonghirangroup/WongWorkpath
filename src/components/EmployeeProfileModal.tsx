@@ -58,7 +58,7 @@ function InfoRow({ label, value, editing, children }: { label: string; value: st
   );
 }
 
-const fieldInputClass = 'w-full h-10 px-3 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#FF6537]';
+const fieldInputClass = 'w-full h-10 px-3 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#0066FF]';
 
 // Full-screen profile view/edit — opened by both the "ดูรายละเอียด" and "แก้ไข" card icons in
 // EmployeeManagement, just starting in a different `initialMode`. Owns all of its own form state
@@ -241,7 +241,7 @@ export default function EmployeeProfileModal({
                   </div>
                   <div className="min-w-0">
                     <h2 className="text-xl font-bold text-[#272220] truncate">{employee.nickname || employee.name}</h2>
-                    <p className="text-sm font-semibold text-[#FF6537] truncate">{employee.role}</p>
+                    <p className="text-sm font-semibold text-[#0066FF] truncate">{employee.role}</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -249,7 +249,7 @@ export default function EmployeeProfileModal({
                     <button
                       type="button"
                       onClick={startEdit}
-                      className="flex items-center gap-1.5 px-3.5 h-9 rounded-xl border border-[#FF6537] text-[#FF6537] text-xs font-bold cursor-pointer hover:bg-[#FFF1EC]"
+                      className="flex items-center gap-1.5 px-3.5 h-9 rounded-xl border border-[#0066FF] text-[#0066FF] text-xs font-bold cursor-pointer hover:bg-[#E8F1FF]"
                     >
                       <Pencil size={13} /> แก้ไขข้อมูล
                     </button>
@@ -359,12 +359,12 @@ export default function EmployeeProfileModal({
 
                   <div className="grid grid-cols-2 gap-3">
                     <div className="p-3 rounded-xl border border-slate-100 bg-slate-50">
-                      <div className="w-9 h-9 rounded-lg bg-[#FFF1EC] text-[#FF6537] flex items-center justify-center mb-2"><FolderKanban size={16} /></div>
+                      <div className="w-9 h-9 rounded-lg bg-[#E8F1FF] text-[#0066FF] flex items-center justify-center mb-2"><FolderKanban size={16} /></div>
                       <p className="text-lg font-bold text-[#272220] leading-none">{ownedProjectsCount}</p>
                       <p className="text-[11px] text-[#6F6F6F] mt-0.5">โครงการทั้งหมด</p>
                     </div>
                     <div className="p-3 rounded-xl border border-slate-100 bg-slate-50">
-                      <div className="w-9 h-9 rounded-lg bg-[#FFF1EC] text-[#FF6537] flex items-center justify-center mb-2"><ListChecks size={16} /></div>
+                      <div className="w-9 h-9 rounded-lg bg-[#E8F1FF] text-[#0066FF] flex items-center justify-center mb-2"><ListChecks size={16} /></div>
                       <p className="text-lg font-bold text-[#272220] leading-none">{assignedTasksCount}</p>
                       <p className="text-[11px] text-[#6F6F6F] mt-0.5">งานทั้งหมด</p>
                     </div>
@@ -375,7 +375,7 @@ export default function EmployeeProfileModal({
                     onClick={() => setDocsExpanded((v) => !v)}
                     className="w-full flex items-center gap-3 p-3 rounded-xl border border-slate-100 bg-slate-50 hover:bg-slate-100 cursor-pointer text-left"
                   >
-                    <div className="w-9 h-9 rounded-lg bg-[#FFF1EC] text-[#FF6537] flex items-center justify-center shrink-0"><FileText size={16} /></div>
+                    <div className="w-9 h-9 rounded-lg bg-[#E8F1FF] text-[#0066FF] flex items-center justify-center shrink-0"><FileText size={16} /></div>
                     <div className="flex-1 min-w-0">
                       <p className="text-lg font-bold text-[#272220] leading-none">{ownedDocs.length}</p>
                       <p className="text-[11px] text-[#6F6F6F] mt-0.5">เอกสารทั้งหมด</p>
@@ -406,7 +406,7 @@ export default function EmployeeProfileModal({
                     <button
                       type="button"
                       onClick={() => setActivityExpanded((v) => !v)}
-                      className="text-xs text-[#FF6537] font-semibold cursor-pointer hover:underline"
+                      className="text-xs font-medium text-[#6F6F6F] hover:text-[#272220] hover:underline underline-offset-2 cursor-pointer"
                     >
                       {activityExpanded ? 'ย่อ' : 'ดูทั้งหมด'}
                     </button>
@@ -418,7 +418,7 @@ export default function EmployeeProfileModal({
                   <div className="space-y-2 max-h-56 overflow-y-auto">
                     {visibleLogs.map((log) => (
                       <div key={log.id} className="flex items-start gap-2 text-xs">
-                        <span className="inline-block text-[11px] font-semibold text-[#FF6537] bg-[#FFF1EC] px-1.5 py-0.5 rounded-full shrink-0 mt-0.5 whitespace-nowrap">{log.action}</span>
+                        <span className="inline-block text-[11px] font-semibold text-[#0066FF] bg-[#E8F1FF] px-1.5 py-0.5 rounded-full shrink-0 mt-0.5 whitespace-nowrap">{log.action}</span>
                         <span className="flex-1 min-w-0 text-[#6F6F6F]">{log.details}</span>
                         <span className="shrink-0 text-slate-500 whitespace-nowrap">{formatThaiDateTimeShort(log.timestamp)}</span>
                       </div>
@@ -455,7 +455,7 @@ export default function EmployeeProfileModal({
                     </div>
                   </div>
                   <div>
-                    <label className="block text-[#272220] font-bold text-[11px] mb-1">จำกัดสิทธิเมนู <span className="font-normal text-slate-500">(ไม่บังคับ)</span></label>
+                    <label className="block text-[#272220] font-bold text-[11px] mb-1">เมนูที่เข้าได้</label>
                     <MenuRestrictionChecklist items={restrictableNavItemsFor(accountType)} selectedIds={restrictedMenuIds} onChange={setRestrictedMenuIds} />
                   </div>
                 </div>
@@ -469,7 +469,7 @@ export default function EmployeeProfileModal({
                   type="submit"
                   disabled={!isFormValid || isSaving}
                   className={`px-5 py-2 rounded-lg text-xs font-bold transition-colors ${
-                    isFormValid && !isSaving ? 'bg-[#FF6537] text-white hover:bg-[#e6572c] cursor-pointer' : 'bg-[#F68C6C] text-white cursor-not-allowed'
+                    isFormValid && !isSaving ? 'bg-[#0066FF] text-white hover:bg-[#0052d6] cursor-pointer' : 'bg-[#5AA8FF] text-white cursor-not-allowed'
                   }`}
                 >
                   {isSaving ? 'กำลังบันทึก...' : 'บันทึก'}

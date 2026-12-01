@@ -145,7 +145,7 @@ export default function ThaiDatePicker({ value, onChange, min, max, placeholder 
         ref={triggerRef}
         type="button"
         onClick={() => (isOpen ? setIsOpen(false) : openPicker())}
-        className={`w-full text-sm border rounded-lg focus:outline-none focus:border-[#FF6537] bg-white text-left flex items-center justify-between gap-2 cursor-pointer ${
+        className={`w-full text-sm border rounded-lg focus:outline-none focus:border-[#0066FF] bg-white text-left flex items-center justify-between gap-2 cursor-pointer ${
           compact ? 'h-10 px-3' : 'p-2.5'
         } ${hasError ? 'border-red-400' : 'border-[#E5E5E5]'}`}
       >
@@ -221,10 +221,10 @@ export default function ThaiDatePicker({ value, onChange, min, max, placeholder 
                           : disabled
                           ? 'text-slate-300 cursor-not-allowed'
                           : isSelected
-                          ? 'bg-[#FF6537] text-white font-bold cursor-pointer'
+                          ? 'bg-[#0066FF] text-white font-bold cursor-pointer'
                           : isToday
-                          ? 'text-[#FF6537] font-bold border border-[#FF6537] cursor-pointer'
-                          : 'text-[#272220] hover:bg-[#FEFAF9] cursor-pointer'
+                          ? 'text-[#0066FF] font-bold border border-[#0066FF] cursor-pointer'
+                          : 'text-[#272220] hover:bg-[#F7FAFF] cursor-pointer'
                       }`}
                     >
                       {day}
@@ -245,7 +245,7 @@ export default function ThaiDatePicker({ value, onChange, min, max, placeholder 
                   type="button"
                   disabled={isDisabled(todayISO)}
                   onClick={() => { onChange(todayISO); setIsOpen(false); }}
-                  className="text-xs font-semibold text-[#FF6537] hover:underline cursor-pointer disabled:text-slate-300 disabled:no-underline disabled:cursor-not-allowed"
+                  className="text-xs font-semibold text-[#0066FF] hover:underline cursor-pointer disabled:text-slate-300 disabled:no-underline disabled:cursor-not-allowed"
                 >
                   วันนี้
                 </button>

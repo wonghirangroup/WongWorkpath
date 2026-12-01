@@ -25,6 +25,10 @@ export interface Employee {
   email?: string; // Contact info only, optional — login uses `username`, not this. Absent means that account has no "ลืมรหัสผ่าน" via OTP.
   username?: string; // Login credential, joined in from the `login` table
   phone?: string;
+  // On leave through this date (YYYY-MM-DD, inclusive) — a head on leave hands ฝ่าย work to the deputy.
+  onLeaveUntil?: string;
+  /** false = ปิดใช้งานแล้ว (left the company): can't sign in, history kept. Missing = active. */
+  isActive?: boolean;
   address?: string;
   role: string;
   department: string; // Real org-chart section (แผนก) — cascades from `division` below
@@ -144,6 +148,15 @@ export interface Meeting {
   status: 'scheduled' | 'cancelled';
   cancellationReason?: string; // required whenever status is 'cancelled' — see ScheduleMeetingModal's cancel flow
   cancelledBy?: string; // Employee id — set together with cancellationReason; server-assigned from the real actor, never client-sent
+  // ประชุมส่วนตัว (server sql/061): only for a meeting not tied to a project — its creator and attendees alone see it.
+  visibility?: 'public' | 'private';
+  // บันทึกการประชุม (sql/061): written by the creator or any attendee, then "ส่งให้ผู้เข้าร่วม".
+  notes?: string;
+  notesLinks?: { label: string; url: string }[];
+  notesFileIds?: string[]; // Drive documents
+  notesUpdatedBy?: string;
+  notesUpdatedAt?: string;
+  notesSentAt?: string;
 }
 
 export interface Notification {

@@ -1,14 +1,15 @@
-import { useState, useEffect, FormEvent } from 'react';
+import { useState, useEffect, useRef, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { X, Users2 } from 'lucide-react';
+import { CheckCircle2, Info, X } from 'lucide-react';
 import { Employee } from '../../types';
-import { EmployeeMultiSelect, displayName } from './CreateProjectModal';
+import { displayName } from './CreateProjectModal';
+import PeoplePicker from '../ui/PeoplePicker';
+import { BTN, BTN_PRI } from '../ui/wp';
 import { ApiError, ChangeRequest } from '../../lib/api';
 import { isOwner, resolveValidIds } from '../../lib/ownership';
 import { useEscapeToClose } from '../../lib/useEscapeToClose';
 import { useConfirm } from '../../context/ConfirmContext';
-import Tooltip from '../Tooltip';
 
 export interface ResponsibleUpdates {
   ownerEmployeeIds: string[];
@@ -38,217 +39,170 @@ interface AddResponsibleModalProps {
   ) => Promise<void>;
 }
 
-const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
+const REASON_MAX = 500;
 
-// Quick shortcut for adding people to a project — both ผู้รับผิดชอบหลัก (owners, who approve
-// changes) and ผู้รับผิดชอบร่วม (members) — without opening the full "แก้ไขโครงการ" form. Same
-// direct-save-vs-request-approval branching EditProjectModal uses: an existing owner (or ผู้บริหาร)
-// saves straight away, anyone else needs a reason and goes through the same change-request flow. An
-// unowned project stays open to everyone (resolveValidIds also drops any dangling owner id pointing
-// at a deleted employee, same as elsewhere). Someone can't be both at once: picking a person as
-// หลัก moves them out of ร่วม.
+// "เพิ่มผู้รับผิดชอบ" — ADD-only: pick new ผู้รับผิดชอบหลัก (owners, equal rights) and/or ผู้รับผิดชอบร่วม
+// (members). Nobody already on the project can be removed from here. Uses the existing rules and
+// change-request flow, nothing new on the server:
+//  • a current owner or ผู้บริหาร saves straight away;
+//  • anyone else gives a reason and sends a request (pending until approved — nothing changes yet).
+// The request carries the full new lists (current + added), exactly what EditProjectModal sends.
 export default function AddResponsibleModal({
   isOpen, onClose, projectId, projectTitle, currentOwnerIds, currentMemberIds, currentMemberDuties,
   employees, currentUserId, isExecutive, changeRequests, onSave, onRequestChange,
 }: AddResponsibleModalProps) {
-  useEscapeToClose(isOpen, onClose);
   const confirm = useConfirm();
   const canEditDirectly = isExecutive || isOwner(resolveValidIds(currentOwnerIds, employees), currentUserId);
   const pendingRequest = changeRequests.find(
     (r) => r.entityType === 'project' && r.entityId === projectId && r.status === 'pending'
   );
-  const [ownerIds, setOwnerIds] = useState<string[]>(currentOwnerIds);
-  const [memberIds, setMemberIds] = useState<string[]>(currentMemberIds);
-  const [memberDuties, setMemberDuties] = useState<Record<string, string>>(currentMemberDuties);
+  const [newOwnerIds, setNewOwnerIds] = useState<string[]>([]);
+  const [newMemberIds, setNewMemberIds] = useState<string[]>([]);
   const [reason, setReason] = useState('');
+  const [reasonTouched, setReasonTouched] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
+  const [sent, setSent] = useState(false);
 
-  // Re-sync from the project's current people each time the modal opens, so a stale selection from
-  // a previous open (or people changed elsewhere since) never gets shown.
   useEffect(() => {
     if (isOpen) {
-      setOwnerIds(currentOwnerIds);
-      setMemberIds(currentMemberIds);
-      setMemberDuties(currentMemberDuties);
+      setNewOwnerIds([]);
+      setNewMemberIds([]);
       setReason('');
+      setReasonTouched(false);
       setFormError('');
+      setSent(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
-  const handleOwnersChange = (ids: string[]) => {
-    setOwnerIds(ids);
-    setMemberIds((prev) => prev.filter((id) => !ids.includes(id)));
+  const isDirty = newOwnerIds.length > 0 || newMemberIds.length > 0 || reason.trim() !== '';
+  // Cancel / X / Escape / backdrop: ask first when something was picked or typed.
+  const confirmingRef = useRef(false);
+  const requestClose = async () => {
+    if (isSubmitting || confirmingRef.current) return; // one confirm at a time (Escape can fire again while it's open)
+    if (!sent && isDirty) {
+      confirmingRef.current = true;
+      const ok = await confirm({ title: 'ยกเลิกการเพิ่มผู้รับผิดชอบ?', message: 'รายชื่อและเหตุผลที่กรอกไว้จะไม่ถูกบันทึก', confirmLabel: 'ยกเลิกรายการ', tone: 'danger' });
+      confirmingRef.current = false;
+      if (!ok) return;
+    }
+    onClose();
+  };
+  useEscapeToClose(isOpen, requestClose);
+
+  // Who can't be picked in each list, and why.
+  const lockedFor = (role: 'owner' | 'member') => {
+    const notes: Record<string, string> = {};
+    currentOwnerIds.forEach((id) => { notes[id] = 'หลักอยู่แล้ว'; });
+    currentMemberIds.forEach((id) => { notes[id] = 'ร่วมอยู่แล้ว'; });
+    (role === 'owner' ? newMemberIds : newOwnerIds).forEach((id) => { notes[id] = role === 'owner' ? 'เลือกเป็นร่วมแล้ว' : 'เลือกเป็นหลักแล้ว'; });
+    return notes;
   };
 
-  const memberEmps = employees.filter((e) => memberIds.includes(e.id));
-
-  const isChanged = !sameIds(ownerIds, currentOwnerIds) || !sameIds(memberIds, currentMemberIds)
-    || memberIds.some((id) => (memberDuties[id] ?? '') !== (currentMemberDuties[id] ?? ''));
-  const reasonValid = canEditDirectly || reason.trim() !== '';
-  const isValid = isChanged && reasonValid;
+  const hasNewPeople = newOwnerIds.length + newMemberIds.length > 0;
+  const reasonTrim = reason.trim();
+  const reasonError = canEditDirectly ? '' : !reasonTrim ? 'กรุณาระบุเหตุผลที่ขอเพิ่ม' : reason.length > REASON_MAX ? `ยาวเกิน ${REASON_MAX} ตัวอักษร` : '';
+  const isValid = hasNewPeople && !reasonError && !pendingRequest;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!isValid || isSubmitting || pendingRequest) return;
-    const summary = `ผู้รับผิดชอบหลัก ${ownerIds.length} คน, ผู้รับผิดชอบร่วม ${memberIds.length} คน`;
-    const confirmed = await confirm({
-      title: canEditDirectly ? 'ยืนยันการเพิ่มผู้รับผิดชอบ?' : 'ยืนยันการส่งคำขอเพิ่มผู้รับผิดชอบ?',
-      message: canEditDirectly
-        ? `บันทึกผู้รับผิดชอบของโครงการ "${projectTitle}" — ${summary}`
-        : `ส่งคำขอให้ผู้รับผิดชอบหลักของโครงการ "${projectTitle}" พิจารณา — ${summary}`,
-      confirmLabel: canEditDirectly ? 'บันทึก' : 'ส่งคำขอ',
-    });
-    if (!confirmed) return;
+    setReasonTouched(true);
+    if (!isValid || isSubmitting) return;
     setFormError('');
     setIsSubmitting(true);
-    // A removed member's duty text would otherwise linger in the row, so only keep duties for
-    // people who are still members.
     const updates: ResponsibleUpdates = {
-      ownerEmployeeIds: ownerIds,
-      memberEmployeeIds: memberIds,
-      memberDuties: Object.fromEntries(
-        Object.entries(memberDuties).filter(([id, duty]) => memberIds.includes(id) && duty.trim() !== '')
-      ),
+      ownerEmployeeIds: [...currentOwnerIds, ...newOwnerIds.filter((id) => !currentOwnerIds.includes(id))],
+      memberEmployeeIds: [...currentMemberIds, ...newMemberIds.filter((id) => !currentMemberIds.includes(id))],
+      memberDuties: currentMemberDuties,
     };
     try {
       if (canEditDirectly) {
         await onSave(updates);
+        onClose();
       } else {
-        await onRequestChange('project', projectId, 'edit', { ...updates }, reason.trim());
+        await onRequestChange('project', projectId, 'edit', { ...updates }, reasonTrim);
+        setSent(true);
       }
-      onClose();
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : 'เพิ่มผู้รับผิดชอบไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
+      setFormError(err instanceof ApiError ? err.message : 'ส่งไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  const requester = pendingRequest ? employees.find((e) => e.id === pendingRequest.requestedBy) : undefined;
+
+  // On the project first, then everyone else (mockup: เพิ่มสมาชิก = two short pickers side by side).
+  const ordered = [...employees].sort((a, b) => Number(currentOwnerIds.includes(b.id) || currentMemberIds.includes(b.id)) - Number(currentOwnerIds.includes(a.id) || currentMemberIds.includes(a.id)));
+
   return createPortal(
     <AnimatePresence>
       {isOpen && (
-        <motion.div key="add-responsible-modal" className="fixed inset-0 z-50 flex items-center justify-center">
+        <motion.div key="add-responsible-modal" className="fixed inset-0 z-50 flex items-center justify-center p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+          <div className="absolute inset-0 bg-[rgba(15,19,26,.42)]" onClick={requestClose} />
           <motion.div
-            className="absolute inset-0 bg-black/15 backdrop-blur-sm"
-            onClick={onClose}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-          />
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            transition={{ type: 'spring', stiffness: 300, damping: 24, mass: 0.9 }}
-            role="dialog" aria-modal="true" aria-label="เพิ่มผู้รับผิดชอบ" className="relative bg-white rounded-2xl shadow-[0px_12px_36px_-8px_rgba(0,0,0,0.12)] w-full max-w-md mx-4 overflow-hidden flex flex-col"
+            initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            role="dialog" aria-modal="true" aria-labelledby="add-responsible-title"
+            className="relative bg-white rounded-[18px] shadow-2xl w-full max-w-[720px] max-h-[90vh] flex flex-col"
           >
-            <div className="flex justify-between items-center px-5 pt-5 pb-2 shrink-0">
+            <div className="flex items-start justify-between gap-4 px-6 pt-5 pb-3.5 border-b border-line shrink-0">
               <div className="min-w-0">
-                <h3 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
-                  <Users2 size={15} className="text-[#FF6537]" /> เพิ่มผู้รับผิดชอบ
-                </h3>
-                <p className="text-[11px] text-[#6F6F6F] mt-0.5 truncate">{projectTitle}</p>
+                <h3 id="add-responsible-title" className="text-[19px] font-bold text-ink leading-tight">เพิ่มสมาชิก</h3>
+                <p className="text-[13px] text-ink-3 truncate">{projectTitle}</p>
               </div>
-              <button onClick={onClose} className="text-slate-500 hover:text-slate-800 cursor-pointer shrink-0" type="button" aria-label="ปิด">
-                <X size={18} />
-              </button>
+              <button onClick={requestClose} className="w-9 h-9 rounded-[10px] flex items-center justify-center text-ink-2 hover:bg-soft cursor-pointer shrink-0" type="button" aria-label="ปิด"><X size={19} /></button>
             </div>
 
-            <form onSubmit={handleSubmit} className="px-5 pt-3 pb-5 space-y-3">
-              <div>
-                <div className="flex items-baseline justify-between mb-1">
-                  <label className="block text-[#272220] font-bold text-[11px]">ผู้รับผิดชอบหลัก</label>
-                  <span className="text-[11px] text-[#6F6F6F]">เลือกได้หลายคน สิทธิ์เท่ากันทุกคน</span>
-                </div>
-                <EmployeeMultiSelect
-                  employees={employees.filter((emp) => !memberIds.includes(emp.id))}
-                  valueIds={ownerIds}
-                  onChange={handleOwnersChange}
-                  placeholder="ค้นหาแล้วเลือกเพิ่มได้หลายคน..."
-                />
+            {sent ? (
+              <div className="px-6 py-8 text-center">
+                <CheckCircle2 size={44} className="mx-auto text-[#00A99D]" />
+                <p className="mt-3 text-[17px] font-bold text-ink">ส่งคำขอแล้ว · รออนุมัติ</p>
+                <button type="button" onClick={onClose} className={`${BTN} mt-5`}>ปิด</button>
               </div>
-
-              <div>
-                <label className="block text-[#272220] font-bold text-[11px] mb-1">ผู้รับผิดชอบร่วม</label>
-                <EmployeeMultiSelect
-                  employees={employees.filter((emp) => !ownerIds.includes(emp.id))}
-                  valueIds={memberIds}
-                  onChange={setMemberIds}
-                  placeholder="ค้นหาแล้วเลือกเพิ่มได้หลายคน..."
-                />
-                {memberEmps.length > 0 && (
-                  <div className="mt-2 space-y-1.5">
-                    {memberEmps.map((emp) => (
-                      <div key={emp.id} className="flex items-center gap-2">
-                        <Tooltip content={displayName(emp)}>
-                          <span className="text-[11px] text-[#6F6F6F] w-20 truncate shrink-0">
-                            {displayName(emp)}
-                          </span>
-                        </Tooltip>
-                        <input
-                          type="text"
-                          placeholder="หน้าที่ในโครงการนี้..."
-                          value={memberDuties[emp.id] ?? ''}
-                          onChange={(e) => setMemberDuties((prev) => ({ ...prev, [emp.id]: e.target.value }))}
-                          className="flex-1 p-1.5 text-xs border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]"
-                        />
-                      </div>
-                    ))}
+            ) : (
+              <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+                <div className="flex-1 px-6 py-5 space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <PeoplePicker id="add-owner-input" label="ผู้รับผิดชอบหลัก" people={ordered} value={newOwnerIds} onChange={setNewOwnerIds}
+                      multiple meId={currentUserId} placeholder="เพิ่มคน" disabled={lockedFor('owner')} />
+                    <PeoplePicker id="add-member-input" label="ผู้รับผิดชอบร่วม" people={ordered} value={newMemberIds} onChange={setNewMemberIds}
+                      multiple meId={currentUserId} placeholder="เพิ่มคน" disabled={lockedFor('member')} />
                   </div>
-                )}
-              </div>
 
-              {pendingRequest ? (
-                <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                  มีคำขอแก้ไขรออนุมัติอยู่แล้ว โดย {(() => {
-                    const requester = employees.find((e) => e.id === pendingRequest.requestedBy);
-                    return requester ? displayName(requester) : 'ไม่ทราบผู้ใช้งาน';
-                  })()}
-                  {' — เหตุผล: '}{pendingRequest.reason}
-                </p>
-              ) : !canEditDirectly && (
-                <div>
-                  <label className="block text-[#272220] font-bold text-[11px] mb-1">
-                    เหตุผลที่ขอเพิ่ม <span className="text-[#FF6537]">*</span>
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                    placeholder="โครงการนี้มีผู้รับผิดชอบหลักแล้ว ระบุเหตุผลเพื่อขออนุมัติเพิ่ม..."
-                    className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]"
-                  />
+                  {!canEditDirectly && !pendingRequest && (
+                    <div>
+                      <label htmlFor="add-reason" className="block text-[12.5px] font-semibold text-ink mb-1.5">เหตุผลที่ขอเพิ่ม <span className="text-[#B42318]">*</span></label>
+                      <textarea
+                        id="add-reason" rows={2} maxLength={REASON_MAX + 50} value={reason}
+                        onChange={(e) => setReason(e.target.value)} onBlur={() => setReasonTouched(true)}
+                        aria-invalid={reasonTouched && Boolean(reasonError)} aria-describedby="add-reason-help" placeholder="เช่น งานเพิ่มขึ้น ต้องการคนช่วย"
+                        className={`w-full px-3 py-2.5 text-[13.5px] border rounded-[10px] placeholder:text-[#767676] focus:outline-none ${reasonTouched && reasonError ? 'border-[#E0566F]' : 'border-line-2 focus:border-brand'}`}
+                      />
+                      <p id="add-reason-help" className="mt-1 flex justify-between gap-3 text-[12px]">
+                        <span className="text-[#B42318]">{reasonTouched ? reasonError : ''}</span>
+                        <span className={reason.length > REASON_MAX ? 'text-[#B42318] font-semibold' : 'text-ink-3'}>{reason.length}/{REASON_MAX}</span>
+                      </p>
+                    </div>
+                  )}
+
+                  {pendingRequest && (
+                    <p className="flex items-start gap-2.5 rounded-[10px] bg-[#FEF6EC] px-3.5 py-3 text-[13px] text-ink">
+                      <Info size={17} className="shrink-0 text-[#B45309] mt-0.5" />
+                      <span>มีคำขอรออนุมัติอยู่แล้ว · {requester ? displayName(requester) : 'ไม่ทราบผู้ใช้งาน'}: {pendingRequest.reason}</span>
+                    </p>
+                  )}
+
+                  {formError && <p role="alert" className="text-[13px] text-[#B42318] bg-[#FDF2F3] rounded-[10px] px-3.5 py-2.5">{formError}</p>}
                 </div>
-              )}
 
-              {formError && (
-                <p className="text-xs text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{formError}</p>
-              )}
-
-              <div className="flex items-center gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="px-4 h-10 text-sm font-semibold text-[#6F6F6F] hover:bg-slate-50 rounded-lg border border-[#E5E5E5] cursor-pointer"
-                >
-                  ยกเลิก
-                </button>
-                {!pendingRequest && (
-                  <button
-                    type="submit"
-                    disabled={!isValid || isSubmitting}
-                    className={`flex-1 h-10 text-white font-bold text-sm rounded-lg transition-colors ${
-                      isValid && !isSubmitting ? 'bg-[#FF6537] hover:bg-[#e6572c] cursor-pointer' : 'bg-[#F68C6C] cursor-not-allowed'
-                    }`}
-                  >
-                    {isSubmitting ? (canEditDirectly ? 'กำลังบันทึก...' : 'กำลังส่งคำขอ...') : canEditDirectly ? 'บันทึก' : 'ส่งคำขออนุมัติ'}
+                <div className="flex items-center justify-end gap-2 px-6 py-3.5 border-t border-line shrink-0">
+                  <button type="button" onClick={requestClose} className={BTN}>ยกเลิก</button>
+                  <button type="submit" disabled={!isValid || isSubmitting} className={BTN_PRI}>
+                    {isSubmitting ? (canEditDirectly ? 'กำลังบันทึก…' : 'กำลังส่ง…') : canEditDirectly ? 'เพิ่มสมาชิก' : 'ส่งคำขออนุมัติ'}
                   </button>
-                )}
-              </div>
-            </form>
+                </div>
+              </form>
+            )}
           </motion.div>
         </motion.div>
       )}

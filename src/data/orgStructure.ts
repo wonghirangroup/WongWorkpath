@@ -3,6 +3,9 @@ export const COMPANY_NAME = 'บริษัทวงษ์หิรัญ จ�
 export interface OrgDivisionData {
   name: string;
   sections: string[];
+  // หัวหน้าฝ่าย + ผู้แทน (set in จัดการพนักงาน → หัวหน้าฝ่าย, 2569-11-30)
+  headEmployeeId?: string;
+  deputyEmployeeId?: string;
 }
 
 // Seed data only — the live, admin-editable structure lives in AppDataContext's `orgDivisions`

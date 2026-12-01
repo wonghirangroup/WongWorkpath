@@ -29,7 +29,7 @@ export default function AppErrorToast() {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -16 }}
           transition={{ type: 'spring', stiffness: 300, damping: 24, mass: 0.9 }}
-          className="fixed top-4 left-1/2 -translate-x-1/2 z-60 w-[min(28rem,calc(100vw-2rem))] bg-slate-900 text-white rounded-xl shadow-xl px-4 py-3 flex items-start gap-3"
+          className="fixed left-1/2 -translate-x-1/2 bottom-[84px] sm:bottom-auto sm:top-4 z-60 w-[min(28rem,calc(100vw-2rem))] bg-slate-900 text-white rounded-xl shadow-xl px-4 py-3 flex items-start gap-3"
         >
           <span className="w-8 h-8 rounded-full bg-rose-500/20 text-rose-300 flex items-center justify-center shrink-0">
             <AlertTriangle size={16} aria-hidden />

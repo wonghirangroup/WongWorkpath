@@ -1,9 +1,11 @@
 import { useState, useEffect, useRef, SyntheticEvent, KeyboardEvent } from 'react';
+import { useClickRipple } from './Motion';
 import { motion, AnimatePresence, useReducedMotion, useAnimate } from 'motion/react';
 import { Eye, EyeOff, AlertCircle, CheckCircle, ChevronLeft } from 'lucide-react';
 import { Employee } from '../types';
 import { loginRequest, requestPasswordResetOtp, verifyPasswordResetOtp, resetPasswordWithOtp, ApiError } from '../lib/api';
-import logo from '../assets/logo.png';
+import { LoginBackdrop, LoginIntro, HalftoneMark } from './login/LoginScene';
+import { BrandMark, Wordmark } from './brand/Brand';
 
 const REMEMBER_USERNAME_KEY = 'wongworkpath_remembered_username';
 
@@ -31,14 +33,6 @@ const FIELD_STAGGER = {
 const FIELD_ITEM = {
   hidden: { opacity: 0, y: 14 },
   visible: { opacity: 1, y: 0, transition: { duration: 0.45, ease: EASE } },
-} as const;
-const BRAND_STAGGER = {
-  hidden: {},
-  visible: { transition: { staggerChildren: 0.08, delayChildren: 0.05 } },
-} as const;
-const BRAND_LINE = {
-  hidden: { opacity: 0, y: 20 },
-  visible: { opacity: 1, y: 0, transition: { duration: 0.5, ease: EASE } },
 } as const;
 // The focus micro-interaction shared by every text input on this page.
 const INPUT_FOCUS = { scale: 1.01 };
@@ -117,30 +111,20 @@ function consumeSessionExpiredNotice(): string {
 }
 
 export default function Login({ onLogin }: LoginProps) {
+  useClickRipple();
   const prefersReducedMotion = useReducedMotion();
-  const [introPhase, setIntroPhase] = useState<'logo' | 'brand' | 'form'>(() => {
-    try {
-      return sessionStorage.getItem(INTRO_SEEN_KEY) ? 'form' : 'logo';
-    } catch {
-      return 'logo';
-    }
-  });
+  // Like the mockup: the intro plays every time the login page opens ("ข้าม" or a click skips it), and
+  // "เล่นอินโทรอีกครั้ง" replays it. Only "reduce motion" on the device turns it off.
+  const [introPhase, setIntroPhase] = useState<'intro' | 'form'>('intro');
+  const [introRun, setIntroRun] = useState(0);
   const skipIntro = introPhase === 'form' || !!prefersReducedMotion;
+  const [introGone, setIntroGone] = useState(skipIntro);
+  const [tilt, setTilt] = useState({ x: 0, y: 0 });
+  const markIntroSeen = () => { try { sessionStorage.setItem(INTRO_SEEN_KEY, '1'); } catch { /* private-browsing storage block */ } };
 
   useEffect(() => {
-    if (skipIntro) {
-      try { sessionStorage.setItem(INTRO_SEEN_KEY, '1'); } catch { /* private-browsing storage block */ }
-      setIntroPhase('form');
-      return;
-    }
-    const toBrand = setTimeout(() => setIntroPhase('brand'), 1300);
-    const toForm = setTimeout(() => {
-      setIntroPhase('form');
-      try { sessionStorage.setItem(INTRO_SEEN_KEY, '1'); } catch { /* private-browsing storage block */ }
-    }, 2600);
-    return () => { clearTimeout(toBrand); clearTimeout(toForm); };
-    // Intentionally runs once — re-checking skipIntro on every render (e.g. after a
-    // reduced-motion preference toggles mid-sequence) would restart the timers.
+    if (skipIntro) { markIntroSeen(); setIntroPhase('form'); setIntroGone(true); }
+    // Intentionally runs once — the intro owns its own timers (LoginIntro).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -370,104 +354,67 @@ export default function Login({ onLogin }: LoginProps) {
   }, [view, pendingEmployee, onLogin]);
 
   return (
-    <div className="h-screen overflow-hidden bg-black flex flex-col items-center justify-center gap-3 p-3" id="login-page">
-      {/* Earlier tries at repositioning this group when the card appears (marginTop, `layout`
-          reflow, an absolute layer with a hand-picked fixed "top") each collided with the card —
-          a reflow race, a dropped CSS transform, or a fixed position that didn't know the card's
-          real height on a given screen. This one still shares one ordinary flex column with the
-          card and footer below, but they're height-collapsed (not just invisible) during steps
-          1-2, so this block is the only sized child and `justify-center` puts it at true
-          viewport-center on its own. When the card/footer grow to their real height for step 3,
-          plain browser reflow — not a transform we drive — is what pushes this block up into its
-          final slot, so it can't fall out of sync with the card's actual size on any viewport. */}
-      <motion.div
-        className="flex flex-col items-center"
-        initial={false}
-        animate={{ scale: introPhase === 'form' ? 0.9 : 1 }}
-        transition={SPRING}
-      >
-        <div className="relative mb-3">
-          {/* Ambient breathing glow — settles to a faint, steady halo once the form is up so it
-              doesn't keep pulling focus while someone is filling in the card below. */}
-          <motion.div
-            aria-hidden
-            className="absolute -inset-6 rounded-full bg-[#FF6537] blur-2xl"
-            initial={{ opacity: 0 }}
-            animate={
-              introPhase === 'form'
-                ? { opacity: 0.12, scale: 1 }
-                : { opacity: [0.15, 0.35, 0.15], scale: [0.92, 1.05, 0.92] }
-            }
-            transition={
-              introPhase === 'form'
-                ? { duration: 0.8, ease: EASE }
-                : { duration: 2.4, repeat: Infinity, ease: 'easeInOut' }
-            }
-          />
-          <motion.img
-            src={logo}
-            alt="Wong Workpath"
-            className="relative w-20 h-20"
-            initial={skipIntro ? false : { opacity: 0, scale: 0.8 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={SPRING}
-          />
-        </div>
-        {/* Always mounted (opacity/stagger-driven, never unmounted) so its height is reserved from
-            frame one — logo + brand recenter together as a single stable unit through steps 1-2,
-            matching the reference (the logo doesn't visibly shift when the brand line fades in). */}
-        <motion.div
-          variants={BRAND_STAGGER}
-          initial={skipIntro ? false : 'hidden'}
-          animate={introPhase !== 'logo' ? 'visible' : 'hidden'}
-          className="flex flex-col items-center"
+    <div
+      className="sz-day relative h-screen overflow-hidden flex flex-col items-center justify-center gap-4 p-3 sm:p-6"
+      id="login-page"
+      onPointerMove={(e) => {
+        const el = e.currentTarget; const r = el.getBoundingClientRect();
+        el.style.setProperty('--mx', `${e.clientX - r.left}px`); el.style.setProperty('--my', `${e.clientY - r.top}px`);
+        if (!prefersReducedMotion) setTilt({ x: (e.clientX - r.left) / r.width - 0.5, y: (e.clientY - r.top) / r.height - 0.5 });
+      }}
+    >
+      <LoginBackdrop live={introPhase === 'form'} px={tilt.x} py={tilt.y} />
+      {/* Stays mounted through the fly-through (introPhase flips to 'form' mid-flight) until it reports gone. */}
+      {!introGone && !prefersReducedMotion && (
+        <LoginIntro key={introRun} onReady={() => { markIntroSeen(); setIntroPhase('form'); }} onGone={() => setIntroGone(true)} />
+      )}
+      {introGone && !prefersReducedMotion && view !== 'loading' && (
+        <button
+          type="button"
+          onClick={() => { setIntroRun((n) => n + 1); setIntroPhase('intro'); setIntroGone(false); }}
+          className="absolute z-30 right-4 bottom-4 rounded-full border border-line-2 bg-white/75 backdrop-blur px-3.5 py-1.5 text-[12px] text-ink-2 hover:text-ink hover:border-brand cursor-pointer transition-colors"
         >
-          <motion.h1 variants={BRAND_LINE} className="text-4xl font-semibold tracking-wider">
-            <span className="text-[#FF6537]">Wong</span>{' '}
-            <span className="text-white">Workpath</span>
-          </motion.h1>
-          <motion.p variants={BRAND_LINE} className="text-sm font-normal text-white/90 mt-1">
-            ระบบบริหารจัดการและติดตามสถานะการทำงาน
-          </motion.p>
-        </motion.div>
-      </motion.div>
+          เล่นอินโทรอีกครั้ง
+        </button>
+      )}
 
-      {/* Collapsed to height:0 (not just invisible) during steps 1-2, so the still-blank card
-          never reserves layout space — the flex column above then has only the logo+brand to
-          center, putting it at true viewport-center instead of "true center minus half the
-          card's height". When this grows to its real height as introPhase reaches 'form', the
-          browser's own reflow is what pushes the logo/brand block up into its final slot — no
-          position math of ours to get out of sync with the card's actual size. */}
+      {/* The card settles out of the fly-through: large + blurred → in place. */}
       <motion.div
-        className="w-full max-w-md overflow-hidden"
-        initial={false}
-        animate={{ height: introPhase === 'form' ? 'auto' : 0 }}
-        transition={SPRING}
-      >
-      <motion.div
-        initial={skipIntro ? false : { opacity: 0, y: 40, filter: 'blur(8px)' }}
-        animate={
-          introPhase === 'form'
-            ? { opacity: 1, y: 0, filter: 'blur(0px)' }
-            : { opacity: 0, y: 40, filter: 'blur(8px)' }
-        }
-        transition={SPRING}
+        className="sz-panel"
+        initial={skipIntro ? false : { opacity: 0, scale: 1.18, filter: 'blur(16px)' }}
+        animate={introPhase === 'form' ? { opacity: 1, scale: 1, filter: 'blur(0px)' } : { opacity: 0, scale: 1.18, filter: 'blur(16px)' }}
+        transition={{ opacity: { duration: 0.7, ease: EASE }, scale: { duration: 0.9, ease: [0.15, 0.8, 0.2, 1] }, filter: { duration: 0.8, ease: EASE } }}
         inert={introPhase !== 'form'}
-        className="w-full"
       >
+      <div className="sz-auth relative flex flex-col justify-center px-6 py-8 sm:px-12 sm:py-11">
+        <div className="flex items-center gap-3 mb-5">
+          <BrandMark className="sz-bob w-[46px] h-[46px] drop-shadow-[0_0_14px_rgba(0,140,255,.55)]" alt="SYNCZAG" />
+          <Wordmark className="text-[22px]" />
+        </div>
+      <div className="w-full">
         {view === 'login' && (
         <motion.form
           onSubmit={handleSubmit}
           variants={FIELD_STAGGER}
           initial={skipIntro ? false : 'hidden'}
           animate="visible"
-          className={`bg-white p-5 rounded-2xl shadow-xl min-h-90 flex flex-col ${shakeError ? 'shake-login' : ''}`}
+          className={`relative flex flex-col ${shakeError ? 'shake-login' : ''}`}
           id="login-form"
         >
+          {/* A line of brand light runs along the card's top edge as it arrives. */}
+          {!prefersReducedMotion && (
+            <motion.span
+              aria-hidden
+              className="pointer-events-none absolute top-0 left-0 h-[3px] w-1/2 bg-gradient-to-r from-transparent via-[#0066FF] to-transparent"
+              initial={{ x: '-100%', opacity: 0 }}
+              animate={{ x: ['-100%', '200%'], opacity: [0, 1, 0] }}
+              transition={{ duration: 1.6, ease: 'easeInOut', delay: skipIntro ? 0.3 : 2.9 }}
+            />
+          )}
           <motion.div variants={FIELD_STAGGER} className="space-y-5">
-          <motion.div variants={FIELD_ITEM} className="text-center">
-            <h2 className="text-3xl font-extrabold text-[#FF6537]">ยินดีต้อนรับ</h2>
-            <p className="text-sm text-slate-500 mt-1">พร้อมเริ่มทำงานหรือยัง? เข้าสู่ระบบได้เลย</p>
+          <motion.div variants={FIELD_ITEM}>
+            <h2 className="text-3xl font-bold">ยินดีต้อนรับ</h2>
+            <p className="text-sm text-slate-500 mt-1">เข้าสู่ระบบด้วยบัญชีพนักงานของคุณ</p>
           </motion.div>
 
           {error && <motion.div variants={FIELD_ITEM}><ErrorBanner message={error} /></motion.div>}
@@ -481,7 +428,7 @@ export default function Login({ onLogin }: LoginProps) {
               value={username}
               onChange={(e) => { setUsername(e.target.value); setLoginSuccess(''); }}
               placeholder="กรุณากรอกชื่อผู้ใช้"
-              className="w-full text-sm px-4 py-3 border border-slate-300 rounded-xl focus:outline-none focus:border-[#FF6537]"
+              className="w-full text-sm px-4 py-3 border border-slate-300 rounded-xl focus:outline-none focus:border-[#0066FF]"
               autoComplete="username"
               whileFocus={INPUT_FOCUS}
               transition={{ duration: 0.2, ease: EASE }}
@@ -497,7 +444,7 @@ export default function Login({ onLogin }: LoginProps) {
                 value={password}
                 onChange={(e) => { setPassword(e.target.value); setLoginSuccess(''); }}
                 placeholder="กรุณากรอกรหัสผ่าน"
-                className="w-full text-sm px-4 py-3 pr-11 border border-slate-300 rounded-xl focus:outline-none focus:border-[#FF6537]"
+                className="w-full text-sm px-4 py-3 pr-11 border border-slate-300 rounded-xl focus:outline-none focus:border-[#0066FF]"
                 autoComplete="current-password"
                 whileFocus={INPUT_FOCUS}
                 transition={{ duration: 0.2, ease: EASE }}
@@ -522,7 +469,7 @@ export default function Login({ onLogin }: LoginProps) {
                   tabIndex={-1}
                   checked={rememberMe}
                   onChange={(e) => setRememberMe(e.target.checked)}
-                  className="w-3.5 h-3.5 rounded border-slate-300 text-[#FF6537] focus:outline-none cursor-pointer"
+                  className="w-3.5 h-3.5 rounded border-slate-300 text-[#0066FF] focus:outline-none cursor-pointer"
                   whileTap={{ scale: 0.85 }}
                 />
                 จดจำรหัสผ่าน
@@ -531,7 +478,7 @@ export default function Login({ onLogin }: LoginProps) {
                 type="button"
                 tabIndex={-1}
                 onClick={() => setView('forgot')}
-                className="text-[12px] text-slate-500 hover:text-[#FF6537] underline cursor-pointer"
+                className="text-[12px] text-slate-500 hover:text-[#0066FF] underline cursor-pointer"
                 id="btn-forgot-password"
               >
                 ลืมรหัสผ่าน?
@@ -548,10 +495,10 @@ export default function Login({ onLogin }: LoginProps) {
             whileHover={isLoginFilled ? { scale: 1.02 } : undefined}
             whileTap={isLoginFilled ? { scale: 0.97 } : undefined}
             transition={{ duration: 0.15, ease: EASE }}
-            className={`w-full text-white text-base font-semibold py-3.5 rounded-xl mt-[42px] transition-colors ${
+            className={`w-full text-white text-base font-semibold py-3.5 rounded-xl mt-8 transition-colors ${
               isLoginFilled
-                ? 'bg-[#FF6537] cursor-pointer hover:bg-[#E04D1D] hover:shadow-[0_4px_12px_rgba(255,91,38,0.3)]'
-                : 'bg-[#F68C6C] cursor-not-allowed'
+                ? 'bg-[#0066FF] cursor-pointer hover:bg-[#0041B8] hover:shadow-[0_4px_12px_rgba(0,90,230,0.3)]'
+                : 'bg-[#5AA8FF] cursor-not-allowed'
             }`}
             id="btn-login-submit"
           >
@@ -563,14 +510,14 @@ export default function Login({ onLogin }: LoginProps) {
         {view === 'forgot' && (
         <form
           onSubmit={handleRequestOtp}
-          className="relative bg-white p-5 rounded-2xl shadow-xl min-h-90 flex flex-col"
+          className="relative flex flex-col min-h-80"
           id="forgot-password-form"
         >
           <motion.button
             type="button"
             onClick={handleBackToLogin}
             whileTap={{ scale: 0.85 }}
-            className="absolute left-8 top-9 text-slate-500 hover:text-slate-800 cursor-pointer"
+            className="absolute -left-1 top-1 text-slate-500 hover:text-slate-800 cursor-pointer"
             id="btn-back-to-login"
             aria-label="กลับไปหน้าเข้าสู่ระบบ"
           >
@@ -579,7 +526,7 @@ export default function Login({ onLogin }: LoginProps) {
 
           <div className="space-y-5">
           <div className="text-center mb-2">
-            <h2 className="text-3xl font-extrabold text-[#FF6537]">ลืมรหัสใช่ไหม?</h2>
+            <h2 className="text-3xl font-extrabold text-[#0066FF]">ลืมรหัสใช่ไหม?</h2>
             <p className="text-sm text-slate-500 mt-1">กรุณากรอกอีเมลที่ลงทะเบียนไว้ เพื่อรับรหัส OTP</p>
           </div>
 
@@ -593,7 +540,7 @@ export default function Login({ onLogin }: LoginProps) {
               value={forgotEmail}
               onChange={(e) => setForgotEmail(e.target.value)}
               placeholder="name@company.com"
-              className="w-full text-sm px-4 py-3 border border-slate-300 rounded-xl focus:outline-none focus:border-[#FF6537]"
+              className="w-full text-sm px-4 py-3 border border-slate-300 rounded-xl focus:outline-none focus:border-[#0066FF]"
               autoComplete="email"
             />
           </div>
@@ -607,7 +554,7 @@ export default function Login({ onLogin }: LoginProps) {
             whileTap={isForgotEmailValid && !isRequestingOtp ? { scale: 0.97 } : undefined}
             transition={{ duration: 0.15, ease: EASE }}
             className={`w-full text-white text-base font-semibold py-3.5 rounded-xl transition-colors mt-auto ${
-              isForgotEmailValid && !isRequestingOtp ? 'bg-[#FF6537] hover:opacity-90 cursor-pointer' : 'bg-[#F68C6C] cursor-not-allowed'
+              isForgotEmailValid && !isRequestingOtp ? 'bg-[#0066FF] hover:opacity-90 cursor-pointer' : 'bg-[#5AA8FF] cursor-not-allowed'
             }`}
             id="btn-request-otp"
           >
@@ -619,14 +566,14 @@ export default function Login({ onLogin }: LoginProps) {
         {view === 'otp' && (
         <form
           onSubmit={handleVerifyOtp}
-          className="relative bg-white p-5 rounded-2xl shadow-xl min-h-90 flex flex-col"
+          className="relative flex flex-col min-h-80"
           id="otp-form"
         >
           <motion.button
             type="button"
             onClick={handleBackToForgot}
             whileTap={{ scale: 0.85 }}
-            className="absolute left-8 top-9 text-slate-500 hover:text-slate-800 cursor-pointer"
+            className="absolute -left-1 top-1 text-slate-500 hover:text-slate-800 cursor-pointer"
             id="btn-back-to-forgot"
             aria-label="กลับไปหน้ากรอกอีเมล"
           >
@@ -635,7 +582,7 @@ export default function Login({ onLogin }: LoginProps) {
 
           <div className="space-y-5">
           <div className="text-center mb-2">
-            <h2 className="text-3xl font-extrabold text-[#FF6537]">รหัส OTP</h2>
+            <h2 className="text-3xl font-extrabold text-[#0066FF]">รหัส OTP</h2>
             <p className="text-sm text-slate-500 mt-1">
               กรุณากรอกรหัส OTP 6 หลักที่ส่งไปที่อีเมล {forgotEmail}
             </p>
@@ -654,7 +601,7 @@ export default function Login({ onLogin }: LoginProps) {
                 value={digit}
                 onChange={(e) => handleOtpChange(i, e.target.value)}
                 onKeyDown={(e) => handleOtpKeyDown(i, e)}
-                className="w-11 h-14 text-center text-lg font-semibold border border-slate-300 rounded-xl focus:outline-none focus:border-[#FF6537]"
+                className="w-11 h-14 text-center text-lg font-semibold border border-slate-300 rounded-xl focus:outline-none focus:border-[#0066FF]"
                 aria-label={`หลักที่ ${i + 1}`}
               />
             ))}
@@ -668,7 +615,7 @@ export default function Login({ onLogin }: LoginProps) {
               <button
                 type="button"
                 onClick={handleResendOtp}
-                className="text-[#FF6537] font-semibold cursor-pointer"
+                className="text-[#0066FF] font-semibold cursor-pointer"
                 id="btn-resend-otp"
               >
                 ส่งอีกครั้ง
@@ -685,7 +632,7 @@ export default function Login({ onLogin }: LoginProps) {
             whileTap={isOtpValid && !isVerifyingOtp ? { scale: 0.97 } : undefined}
             transition={{ duration: 0.15, ease: EASE }}
             className={`w-full text-white text-base font-semibold py-3.5 rounded-xl transition-colors mt-auto ${
-              isOtpValid && !isVerifyingOtp ? 'bg-[#FF6537] hover:opacity-90 cursor-pointer' : 'bg-[#F68C6C] cursor-not-allowed'
+              isOtpValid && !isVerifyingOtp ? 'bg-[#0066FF] hover:opacity-90 cursor-pointer' : 'bg-[#5AA8FF] cursor-not-allowed'
             }`}
             id="btn-verify-otp"
           >
@@ -697,12 +644,12 @@ export default function Login({ onLogin }: LoginProps) {
         {view === 'reset' && (
         <form
           onSubmit={handleChangePassword}
-          className="bg-white p-5 rounded-2xl shadow-xl min-h-90 flex flex-col"
+          className="relative flex flex-col min-h-80"
           id="reset-password-form"
         >
           <div className="space-y-5">
           <div className="text-center">
-            <h2 className="text-3xl font-extrabold text-[#FF6537]">ตั้งรหัสผ่านใหม่</h2>
+            <h2 className="text-3xl font-extrabold text-[#0066FF]">ตั้งรหัสผ่านใหม่</h2>
             <p className="text-sm text-slate-500 mt-1">กรุณากำหนดรหัสผ่านใหม่สำหรับเข้าสู่ระบบ</p>
           </div>
 
@@ -717,7 +664,7 @@ export default function Login({ onLogin }: LoginProps) {
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="กรุณากรอกรหัสผ่านใหม่"
-                className="w-full text-sm px-4 py-3 pr-11 border border-slate-300 rounded-xl focus:outline-none focus:border-[#FF6537]"
+                className="w-full text-sm px-4 py-3 pr-11 border border-slate-300 rounded-xl focus:outline-none focus:border-[#0066FF]"
                 autoComplete="new-password"
               />
               <motion.button
@@ -743,7 +690,7 @@ export default function Login({ onLogin }: LoginProps) {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="กรุณากรอกรหัสผ่านอีกครั้ง"
-                className="w-full text-sm px-4 py-3 pr-11 border border-slate-300 rounded-xl focus:outline-none focus:border-[#FF6537]"
+                className="w-full text-sm px-4 py-3 pr-11 border border-slate-300 rounded-xl focus:outline-none focus:border-[#0066FF]"
                 autoComplete="new-password"
               />
               <motion.button
@@ -769,7 +716,7 @@ export default function Login({ onLogin }: LoginProps) {
             whileTap={isResetFilled && !isResettingPassword ? { scale: 0.97 } : undefined}
             transition={{ duration: 0.15, ease: EASE }}
             className={`w-full text-white text-base font-semibold py-3.5 rounded-xl transition-colors mt-[70px] ${
-              isResetFilled && !isResettingPassword ? 'bg-[#FF6537] hover:opacity-90 cursor-pointer' : 'bg-[#F68C6C] cursor-not-allowed'
+              isResetFilled && !isResettingPassword ? 'bg-[#0066FF] hover:opacity-90 cursor-pointer' : 'bg-[#5AA8FF] cursor-not-allowed'
             }`}
             id="btn-change-password"
           >
@@ -780,30 +727,23 @@ export default function Login({ onLogin }: LoginProps) {
 
         {view === 'loading' && (
         <div className="flex flex-col items-center gap-3" id="login-loading">
-          <p className="text-sm text-white/70">รอสักครู่...</p>
+          <p className="text-sm text-ink-3">รอสักครู่...</p>
           <LoadingDots />
         </div>
         )}
-      </motion.div>
+      </div>
+      </div>
+      <HalftoneMark still={!!prefersReducedMotion} />
       </motion.div>
 
-      {/* Same height-collapse treatment as the card above, so the footer line doesn't add its
-          own sliver of reserved space to the steps-1-2 centering either. */}
-      <motion.div
-        className="overflow-hidden"
-        initial={false}
-        animate={{ height: introPhase === 'form' ? 'auto' : 0 }}
-        transition={SPRING}
-      >
       <motion.p
         initial={skipIntro ? false : { opacity: 0 }}
         animate={{ opacity: introPhase === 'form' && view !== 'loading' ? 1 : 0 }}
-        transition={{ duration: 0.5, ease: EASE, delay: skipIntro ? 0 : 0.2 }}
-        className="text-center text-xs text-white/40"
+        transition={{ duration: 0.5, ease: EASE, delay: skipIntro ? 0 : 0.4 }}
+        className="relative text-center text-xs text-ink-3"
       >
-        © 2026 Wong Workpath · Version 1.0.0
+        © 2026 SYNCZAG · Version 1.0.0
       </motion.p>
-      </motion.div>
     </div>
   );
 }

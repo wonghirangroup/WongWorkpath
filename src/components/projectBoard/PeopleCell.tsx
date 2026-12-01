@@ -27,7 +27,7 @@ export default function PeopleCell({ people, size = 20, showRole = false }: { pe
         {first.avatar ? (
           <img src={first.avatar} alt="" className="rounded-full object-cover shrink-0" style={{ width: size, height: size }} />
         ) : (
-          <EmployeeAvatar name={displayName(first)} sizePx={size} />
+          <EmployeeAvatar name={first.name} sizePx={size} />
         )}
         <span className="min-w-0">
           <span className="block truncate text-xs text-[#272220]">

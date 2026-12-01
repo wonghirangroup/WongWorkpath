@@ -1,4 +1,4 @@
-import { Ban, CheckCircle2, Clock, ClipboardCheck, FileText, Lightbulb, PauseCircle, Tag } from 'lucide-react';
+import { AlertTriangle, Ban, CheckCircle2, CircleDashed, Clock, ClipboardCheck, FileText, Lightbulb, PauseCircle, RefreshCw, Search, Tag, type LucideIcon } from 'lucide-react';
 import { CustomProjectStatus, CustomProjectType, ProjectPriority, ProjectStatus, ProjectTaskStatus, ProjectType } from './types';
 
 export const PROJECT_STATUS_OPTIONS: ProjectStatus[] = ['draft', 'pending_review', 'in_progress', 'on_hold', 'completed', 'cancelled', 'idea'];
@@ -11,7 +11,7 @@ export const PROJECT_STATUS_OPTIONS: ProjectStatus[] = ['draft', 'pending_review
 // red, neutral slate" at a glance.
 const BASE_STATUS_LABEL: Record<ProjectStatus, string> = {
   draft: 'ร่าง',
-  pending_review: 'รอตรวจสอบ',
+  pending_review: 'รออนุมัติ',
   in_progress: 'กำลังดำเนินการ',
   on_hold: 'พัก',
   completed: 'เสร็จสิ้น',
@@ -19,11 +19,11 @@ const BASE_STATUS_LABEL: Record<ProjectStatus, string> = {
   idea: 'ไอเดีย',
 };
 
-// Shown as a hover tooltip on each status summary card (see StatusSummaryCards.tsx) — a plain
+// Shown as a hover tooltip on each status summary card (see ProjectOverview.tsx) — a plain
 // label alone ("พัก", "ร่าง") doesn't say what actually qualifies a project for it.
 const BASE_STATUS_DESCRIPTION: Record<ProjectStatus, string> = {
-  draft: 'ยังไม่เริ่มดำเนินการ อยู่ระหว่างร่างแผน',
-  pending_review: 'ส่งแผนแล้ว รอตรวจสอบ/อนุมัติก่อนเริ่มงาน',
+  draft: 'ร่างแผนอยู่ ยังไม่ได้ส่งให้ผู้บริหารอนุมัติ',
+  pending_review: 'ส่งให้ผู้บริหารแล้ว รออนุมัติก่อนเริ่มงาน',
   in_progress: 'กำลังดำเนินงานอยู่ในขณะนี้',
   on_hold: 'หยุดพักไว้ชั่วคราว ยังไม่ได้ยกเลิก',
   completed: 'ดำเนินการเสร็จสมบูรณ์แล้ว',
@@ -37,26 +37,27 @@ const BASE_STATUS_DESCRIPTION: Record<ProjectStatus, string> = {
 // on the pill text (e.g. the light cyan on in_progress) in favor of exact brand-color match —
 // a deliberate call for small badge text, not body copy.
 const BASE_STATUS_DOT: Record<ProjectStatus, string> = {
-  draft: '#7B818A',
-  pending_review: '#7C3AED',
-  in_progress: '#0017C1',
-  on_hold: '#FFB03D',
-  completed: '#197A4B',
-  cancelled: '#FF2A04',
-  idea: '#0D9488',
+  // SYNCZAG soft set (2569-11-26): the dot carries the colour, pills stay pale (mockup).
+  draft: '#A3B0C4',
+  pending_review: '#7C8BA5',
+  in_progress: '#3D74E0',
+  on_hold: '#E59A1A',
+  completed: '#00A99D',
+  cancelled: '#E0566F',
+  idea: '#00B3B3',
 };
 
 // No separate `label` here on purpose — the table pill always shows STATUS_LABEL verbatim so
 // it can never drift from the wording shown on the summary cards. `text` intentionally reuses
 // STATUS_DOT verbatim (see note above).
 const BASE_STATUS_PILL: Record<ProjectStatus, { bg: string; text: string }> = {
-  draft: { bg: '#F1F5F9', text: BASE_STATUS_DOT.draft },
-  pending_review: { bg: '#EDE9FE', text: BASE_STATUS_DOT.pending_review },
-  in_progress: { bg: '#DBEAFE', text: BASE_STATUS_DOT.in_progress },
-  on_hold: { bg: '#FEF3C7', text: BASE_STATUS_DOT.on_hold },
-  completed: { bg: '#DCFCE7', text: BASE_STATUS_DOT.completed },
-  cancelled: { bg: '#FEE2E2', text: BASE_STATUS_DOT.cancelled },
-  idea: { bg: '#CCFBF1', text: BASE_STATUS_DOT.idea },
+  draft: { bg: '#F1F4F8', text: '#5B6B86' },
+  pending_review: { bg: '#EFF2F7', text: '#4A5A75' },
+  in_progress: { bg: '#EDF2FC', text: '#2B4E8F' },
+  on_hold: { bg: '#FFF6E8', text: '#86561A' },
+  completed: { bg: '#E8F5F3', text: '#1F6F66' },
+  cancelled: { bg: '#FBEFF1', text: '#9E3A4B' },
+  idea: { bg: '#E6F7F7', text: '#0E6F6F' },
 };
 
 // One shared icon per status — used both as the summary card's oversized watermark and as the
@@ -144,7 +145,7 @@ export const TASK_STATUS_LABEL: Record<ProjectTaskStatus, string> = {
 
 export const TASK_STATUS_COLOR: Record<ProjectTaskStatus, string> = {
   todo: '#5B6B82',
-  in_progress: '#FF6537',
+  in_progress: '#0066FF',
   review: '#0EA5E9',
   blocked: '#F50C0C',
   done: '#197A4B',
@@ -169,12 +170,13 @@ export function resolveTaskDisplayStatus(status: ProjectTaskStatus, startDateISO
 // (CreateProjectModal.tsx's PRIORITY_OPTIONS), shown wherever a project's own priority appears
 // (detail meta grid, project table). Same color ramp, simplified to bg+text since this renders
 // as a plain pill rather than a bordered button.
+// Three levels on the 1–5 scale (see PriorityPicker.tsx): 1–2 สูง, 3 กลาง, 4–5 ต่ำ.
 export const PROJECT_PRIORITY_META: Record<ProjectPriority, { label: string; className: string }> = {
-  1: { label: '1 (สูงที่สุด)', className: 'bg-red-50 text-red-600' },
-  2: { label: '2 (สูง)', className: 'bg-orange-50 text-orange-600' },
-  3: { label: '3 (ปานกลาง)', className: 'bg-[#FFF1EC] text-[#FF6537]' },
-  4: { label: '4 (ต่ำ)', className: 'bg-blue-50 text-blue-600' },
-  5: { label: '5 (ต่ำที่สุด)', className: 'bg-slate-100 text-slate-600' },
+  1: { label: 'สูง', className: 'bg-[#FFEDD5] text-[#0041B8]' },
+  2: { label: 'สูง', className: 'bg-[#FFEDD5] text-[#0041B8]' },
+  3: { label: 'กลาง', className: 'bg-[#E8F1FF] text-[#0041B8]' },
+  4: { label: 'ต่ำ', className: 'bg-slate-100 text-slate-600' },
+  5: { label: 'ต่ำ', className: 'bg-slate-100 text-slate-600' },
 };
 
 // "ประเภทโครงการ" — label shown wherever a project's type appears, and the abbreviation used to
@@ -206,3 +208,14 @@ function isBuiltInType(type: string): type is ProjectType {
 export const PROJECT_TYPE_META: Record<string, { label: string }> = new Proxy(BASE_PROJECT_TYPE_META, {
   get: (target, prop: string) => (isBuiltInType(prop) ? target[prop] : { label: customTypeLabels.get(prop) ?? prop }),
 });
+
+// Task status order + icon used by the redesigned project pages (progress card chips, สรุปสถานะงาน,
+// the งาน tab's stat tiles and status pills) — all five real statuses, so counts add up to the total.
+export const TASK_SUMMARY_ORDER: ProjectTaskStatus[] = ['todo', 'in_progress', 'review', 'done', 'blocked'];
+export const TASK_STATUS_ICON: Record<ProjectTaskStatus, LucideIcon> = {
+  todo: CircleDashed,
+  in_progress: RefreshCw,
+  review: Search,
+  done: CheckCircle2,
+  blocked: AlertTriangle,
+};

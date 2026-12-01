@@ -10,5 +10,5 @@ export function getNotificationVisual(n: Notification): { Icon: LucideIcon; bg: 
   const isMeeting = n.title.includes('ประชุม');
   if (n.type === 'warning') return { Icon: isMeeting ? CalendarClock : AlertTriangle, bg: '#FEF3C7', fg: '#B45309' };
   if (n.type === 'success') return { Icon: CheckCircle2, bg: '#DCFCE7', fg: '#197A4B' };
-  return { Icon: isMeeting ? CalendarClock : ClipboardList, bg: '#FFF1EC', fg: '#E04D1D' };
+  return { Icon: isMeeting ? CalendarClock : ClipboardList, bg: '#E8F1FF', fg: '#0041B8' };
 }

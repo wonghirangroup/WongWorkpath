@@ -6,6 +6,7 @@ import { customStatusIds } from './project-custom-statuses.ts';
 import { customTypeIds } from './project-custom-types.ts';
 import { isOwner, isExecutiveActor, isProjectDeleterActor, resolveValidOwnerIds } from '../lib/ownership.ts';
 import { newId } from '../lib/ids.ts';
+import { projectStatusChangeError } from '../lib/projectApproval.ts';
 import { toLinkedDoc, SELECT_FIELDS as DOCUMENT_SELECT_FIELDS, type DocumentRowDb } from './documents.ts';
 
 export const projectsRouter = Router();
@@ -89,6 +90,7 @@ interface ProjectRowDb extends RowDataPacket {
   status: string;
   created_by: string | null;
   parent_project_id: string | null;
+  template_id: string | null;
   created_at: string;
 }
 
@@ -140,6 +142,8 @@ function toProjectRow(r: ProjectRowDb) {
     status: r.status,
     createdByEmployeeId: r.created_by ?? undefined,
     parentProjectId: r.parent_project_id ?? undefined,
+    // แม่แบบการส่งงานที่ใช้ตอนสร้าง (sql/055) — null = ไม่ได้เลือก
+    templateId: r.template_id ?? undefined,
   };
 }
 
@@ -158,7 +162,7 @@ projectsRouter.get('/', async (_req, res) => {
   try {
     const [rows] = await pool.query<ProjectRowDb[]>(
       `SELECT id, code, title, description, department, type, abbreviation, priority, budget, owner_employee_ids,
-              member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, created_at
+              member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, created_at
        FROM project ORDER BY created_at DESC`
     );
     res.json(rows.map(toProjectRow));
@@ -186,13 +190,21 @@ projectsRouter.post('/', async (req, res) => {
   const createFolderName = typeof p.createFolderName === 'string' ? p.createFolderName.trim() : '';
 
   try {
-    const status = (await isValidProjectStatus(p.status)) ? p.status : 'draft';
+    const requested = (await isValidProjectStatus(p.status)) ? p.status : 'draft';
+    // อนุมัติโครงการ (sql/056): only an executive's project starts approved; anyone else's starts as ร่าง/ไอเดีย.
+    const status = (await isExecutiveActor(req.actorId)) ? requested : requested === 'idea' ? 'idea' : 'draft';
     const type = (await isValidProjectType(p.type)) ? p.type : null;
     const code = await generateProjectCode(abbreviation, type);
     // Server-generated. (An older browser tab may still send its own id along with a folder it made
     // itself before this request — that path is honoured unchanged.)
     const id = typeof p.id === 'string' && p.id ? p.id : `PROJ_${Date.now()}`;
     const parentProjectId = await resolveParentProjectId(type, p.parentProjectId, id);
+    // Only a template that exists is remembered; anything else = no template.
+    let templateId: string | null = null;
+    if (typeof p.templateId === 'string' && p.templateId) {
+      const [[tpl]] = await pool.query<RowDataPacket[]>('SELECT id FROM review_template WHERE id = ?', [p.templateId]);
+      templateId = tpl ? p.templateId : null;
+    }
     const now = nowBangkokDateTime();
 
     // The folder and the project are written in ONE transaction, so one can never exist without the
@@ -223,20 +235,20 @@ projectsRouter.post('/', async (req, res) => {
       await conn.query(
         `INSERT INTO project
            (id, code, title, description, department, type, abbreviation, priority, budget, owner_employee_ids,
-            member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id, code, p.title.trim(), p.description?.trim() || null, p.department || null, type, abbreviation || null, priority,
           p.budget ?? null, ownerEmployeeIds.length ? JSON.stringify(ownerEmployeeIds) : null, memberEmployeeIds.length ? JSON.stringify(memberEmployeeIds) : null,
           Object.keys(memberDuties).length ? JSON.stringify(memberDuties) : null,
-          docFolderId, p.progress ?? 0, p.startDate || null, p.endDate || null, status, req.actorId, parentProjectId, now, now,
+          docFolderId, p.progress ?? 0, p.startDate || null, p.endDate || null, status, req.actorId, parentProjectId, templateId, now, now,
         ]
       );
     });
 
     const [[row]] = await pool.query<ProjectRowDb[]>(
       `SELECT id, code, title, description, department, type, abbreviation, priority, budget, owner_employee_ids,
-              member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, created_at
+              member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, created_at
        FROM project WHERE id = ?`,
       [id]
     );
@@ -314,7 +326,7 @@ export async function applyProjectFields(id: string, p: any) {
 
   const [[row]] = await pool.query<ProjectRowDb[]>(
     `SELECT id, code, title, description, department, type, abbreviation, priority, budget, owner_employee_ids,
-            member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, created_at
+            member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, created_at
      FROM project WHERE id = ?`,
     [id]
   );
@@ -337,6 +349,11 @@ projectsRouter.put('/:id', async (req, res) => {
       return res.status(409).json({ message: 'ต้องขออนุมัติจากผู้รับผิดชอบหลักก่อนจึงจะแก้ไขได้', requiresApproval: true });
     }
 
+    if (typeof p.status === 'string') {
+      const [[cur]] = await pool.query<RowDataPacket[]>('SELECT status FROM project WHERE id = ?', [req.params.id]);
+      const why = projectStatusChangeError(cur?.status ?? null, p.status, await isExecutiveActor(req.actorId));
+      if (why) return res.status(403).json({ message: why });
+    }
     const row = await applyProjectFields(req.params.id, p);
     if (!row) return res.status(400).json({ message: 'ไม่มีข้อมูลที่จะอัปเดต' });
     // Returns the freshly-formatted row (not just {id}) so the client can replace its local copy
@@ -372,9 +389,23 @@ export async function deleteProjectCascade(projectId: string): Promise<void> {
       `UPDATE credential SET scope = 'ส่วนตัว', project_id = NULL, team = NULL, updated_at = ? WHERE scope = 'โครงการ' AND project_id = ?`,
       [nowBangkokDateTime(), projectId]
     );
+    // Approval history (sql/056) — tolerated while that table doesn't exist yet.
+    await conn.query('DELETE FROM project_approval_log WHERE project_id = ?', [projectId]).catch((err) => { if ((err as { code?: string }).code !== 'ER_NO_SUCH_TABLE') throw err; });
     await conn.query('DELETE FROM project WHERE id = ?', [projectId]);
   });
 }
+
+// One project in the shape GET /api/projects returns (used by project-approvals.ts).
+export async function fetchProjectRow(id: string) {
+  const [[row]] = await pool.query<ProjectRowDb[]>(
+    `SELECT id, code, title, description, department, type, abbreviation, priority, budget, owner_employee_ids,
+            member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, created_at
+     FROM project WHERE id = ?`,
+    [id]
+  );
+  return row ? toProjectRow(row) : null;
+}
+
 
 projectsRouter.delete('/:id', async (req, res) => {
   try {

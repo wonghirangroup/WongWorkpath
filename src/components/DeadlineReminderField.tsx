@@ -57,8 +57,8 @@ interface DeadlineReminderFieldProps {
 const UNITS: ReminderUnit[] = ['day', 'week', 'month'];
 const PANEL_WIDTH = 344;
 
-const chipBase = 'h-8 px-3 rounded-full text-[13px] font-semibold border transition-colors cursor-pointer inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6537] focus-visible:ring-offset-1';
-const chipOn = 'bg-[#FF6537] border-[#FF6537] text-white';
+const chipBase = 'h-8 px-3 rounded-full text-[13px] font-semibold border transition-colors cursor-pointer inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF] focus-visible:ring-offset-1';
+const chipOn = 'bg-[#0066FF] border-[#0066FF] text-white';
 const chipOff = 'bg-white border-slate-200 text-[#6F6F6F] hover:bg-slate-50';
 const chipBlocked = 'bg-slate-50 border-slate-100 text-[#B0B0B0] cursor-not-allowed';
 // Chosen earlier but longer than the time frame allows now (its dates were shortened): it's ignored, so
@@ -195,11 +195,11 @@ export default function DeadlineReminderField({
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         onClick={() => setIsOpen((v) => !v)}
-        className={`w-full h-10.5 flex items-center gap-2 px-3 bg-white border border-[#E5E5E5] rounded-lg text-sm text-left focus:outline-none focus:border-[#FF6537] ${
+        className={`w-full h-10.5 flex items-center gap-2 px-3 bg-white border border-[#E5E5E5] rounded-lg text-sm text-left focus:outline-none focus:border-[#0066FF] ${
           disabled || noDeadline ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-slate-50'
-        } ${isOpen ? 'border-[#FF6537]' : ''}`}
+        } ${isOpen ? 'border-[#0066FF]' : ''}`}
       >
-        <Bell size={15} className="text-[#FF6537] shrink-0" aria-hidden />
+        <Bell size={15} className="text-[#0066FF] shrink-0" aria-hidden />
         {noDeadline ? (
           <span className="flex-1 min-w-0 truncate text-[#6F6F6F]">
             {minuteMode ? `ใส่เวลา${deadlineWord}ก่อน จึงตั้งเตือนได้` : `ใส่${deadlineWord}ก่อน จึงตั้งเตือนได้`}
@@ -208,7 +208,7 @@ export default function DeadlineReminderField({
           <span className="flex-1 min-w-0 truncate text-slate-800">{shownSummary}</span>
         )}
         {isDefault && !noDeadline && <span className="shrink-0 text-[11px] font-semibold text-[#6F6F6F] bg-slate-100 rounded-full px-2 py-0.5">ค่าเริ่มต้น</span>}
-        {!noDeadline && <ChevronDown size={14} className={`text-[#FF6537] shrink-0 transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`} aria-hidden />}
+        {!noDeadline && <ChevronDown size={14} className={`text-slate-500 shrink-0 transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`} aria-hidden />}
       </button>
       {warning && <p className="text-[11px] text-amber-700 mt-1">{warning}</p>}
 
@@ -302,7 +302,7 @@ export default function DeadlineReminderField({
                     onChange={(e) => setAmount(e.target.value)}
                     placeholder="เช่น 14"
                     aria-label="จำนวนที่ต้องการให้เตือนล่วงหน้า"
-                    className="w-20 h-8 px-2.5 border border-[#E5E5E5] rounded-lg text-sm placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]"
+                    className="w-20 h-8 px-2.5 border border-[#E5E5E5] rounded-lg text-sm placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
                   />
                   <div role="group" aria-label="หน่วย" className="inline-flex rounded-lg border border-[#E5E5E5] overflow-hidden">
                     {UNITS.map((u) => (
@@ -321,7 +321,7 @@ export default function DeadlineReminderField({
                     type="submit"
                     disabled={!amount.trim()}
                     className={`h-8 px-3 rounded-lg text-[13px] font-bold inline-flex items-center gap-1 text-white transition-colors ${
-                      amount.trim() ? 'bg-[#FF6537] hover:bg-[#e6572c] cursor-pointer' : 'bg-[#F68C6C] cursor-not-allowed'
+                      amount.trim() ? 'bg-[#0066FF] hover:bg-[#0052d6] cursor-pointer' : 'bg-[#5AA8FF] cursor-not-allowed'
                     }`}
                   >
                     <Plus size={14} aria-hidden /> เพิ่ม
@@ -343,7 +343,7 @@ export default function DeadlineReminderField({
                     — เลือกช่วงด้านบนเพื่อเปลี่ยน
                   </p>
                 ) : (
-                  <button type="button" onClick={() => { setError(''); onChange(null); }} className="font-semibold text-[#FF6537] hover:underline cursor-pointer">
+                  <button type="button" onClick={() => { setError(''); onChange(null); }} className="font-semibold text-[#0066FF] hover:underline cursor-pointer">
                     กลับเป็นค่าเริ่มต้น
                   </button>
                 )}

@@ -10,6 +10,8 @@ export const orgStructureRouter = Router();
 interface DivisionRowDb extends RowDataPacket {
   id: string;
   name: string;
+  head_employee_id?: string | null;
+  deputy_employee_id?: string | null;
 }
 
 interface SectionRowDb extends RowDataPacket {
@@ -26,12 +28,14 @@ const FORBIDDEN = { message: 'ไม่มีสิทธิ์แก้ไข�
 // foreign keys). Every existing consumer of orgDivisions (OrgChart.tsx, orgStructure.ts's
 // resolveOrgPlacement) reads exactly this `{ name, sections: string[] }[]` shape already, so this
 // migration off localStorage needs zero shape change on the client.
-async function loadOrgDivisions(): Promise<{ name: string; sections: string[] }[]> {
-  const [divisions] = await pool.query<DivisionRowDb[]>('SELECT id, name FROM org_division ORDER BY sort_order ASC');
+async function loadOrgDivisions(): Promise<{ name: string; sections: string[]; headEmployeeId?: string; deputyEmployeeId?: string }[]> {
+  const [divisions] = await pool.query<DivisionRowDb[]>('SELECT id, name, head_employee_id, deputy_employee_id FROM org_division ORDER BY sort_order ASC');
   const [sections] = await pool.query<SectionRowDb[]>('SELECT id, division_id, name FROM org_section ORDER BY sort_order ASC');
   return divisions.map((d) => ({
     name: d.name,
     sections: sections.filter((s) => s.division_id === d.id).map((s) => s.name),
+    headEmployeeId: d.head_employee_id ?? undefined,
+    deputyEmployeeId: d.deputy_employee_id ?? undefined,
   }));
 }
 
@@ -71,6 +75,43 @@ orgStructureRouter.post('/divisions', async (req, res) => {
 // Renaming a ฝ่าย/แผนก updates every employee filed under it in the same transaction — the name is
 // the link (there is no foreign key), so renaming only the org table used to strand people on a name
 // that no longer exists in the chart.
+// หัวหน้าฝ่าย + ผู้แทน (2569-11-30) — admin/superadmin. Body { headEmployeeId, deputyEmployeeId } (null clears).
+orgStructureRouter.put('/divisions/:name/heads', async (req, res) => {
+  const b = req.body ?? {};
+  const pick = (v: unknown) => (typeof v === 'string' && v ? v : null);
+  const head = pick(b.headEmployeeId);
+  const deputy = pick(b.deputyEmployeeId);
+  if (head && deputy && head === deputy) return res.status(400).json({ message: 'หัวหน้ากับผู้แทนต้องเป็นคนละคน' });
+  try {
+    if (!(await isOrgStructureEditorActor(req.actorId))) return res.status(403).json(FORBIDDEN);
+    for (const id of [head, deputy].filter(Boolean)) {
+      const [[e]] = await pool.query<RowDataPacket[]>('SELECT id FROM employee WHERE id = ?', [id]);
+      if (!e) return res.status(400).json({ message: 'ไม่พบพนักงานที่เลือก' });
+    }
+    const [r] = await pool.query<any>('UPDATE org_division SET head_employee_id = ?, deputy_employee_id = ?, updated_at = ? WHERE name = ?', [head, deputy, nowBangkokDateTime(), req.params.name]);
+    if (!r.affectedRows) return res.status(404).json({ message: 'ไม่พบฝ่ายนี้' });
+    res.json(await loadOrgDivisions());
+  } catch (err) {
+    console.error('PUT /api/org-structure/divisions/:name/heads failed:', err);
+    res.status(500).json(SERVER_ERROR);
+  }
+});
+
+// วันลา (2569-11-30) — admin/superadmin. Body { until: 'YYYY-MM-DD' | null }. While a head is on leave,
+// work for their ฝ่าย goes to the deputy.
+orgStructureRouter.put('/leave/:employeeId', async (req, res) => {
+  const until = typeof req.body?.until === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.body.until) ? req.body.until : null;
+  try {
+    if (!(await isOrgStructureEditorActor(req.actorId))) return res.status(403).json(FORBIDDEN);
+    const [r] = await pool.query<any>('UPDATE employee SET on_leave_until = ?, updated_at = ? WHERE id = ?', [until, nowBangkokDateTime(), req.params.employeeId]);
+    if (!r.affectedRows) return res.status(404).json({ message: 'ไม่พบพนักงาน' });
+    res.json({ id: req.params.employeeId, onLeaveUntil: until });
+  } catch (err) {
+    console.error('PUT /api/org-structure/leave/:employeeId failed:', err);
+    res.status(500).json(SERVER_ERROR);
+  }
+});
+
 orgStructureRouter.put('/divisions/:name', async (req, res) => {
   const b = req.body ?? {};
   const newName = typeof b.name === 'string' ? b.name.trim() : '';

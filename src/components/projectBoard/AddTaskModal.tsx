@@ -1,21 +1,24 @@
 import { useState, useEffect, useMemo, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { X, Folder, ListChecks, Users2, Paperclip, Link2, Trash2 } from 'lucide-react';
+import { X, Folder, ListChecks, Users2, Paperclip, Link2, Trash2, Flag, ChevronRight } from 'lucide-react';
 import { Employee, LinkedDoc, Meeting } from '../../types';
 import { ProjectRow, ProjectTaskItem, ProjectTaskStatus } from './types';
-import { EmployeeMultiSelect, displayName, formatThaiDateShort, PRIORITY_OPTIONS, Priority } from './CreateProjectModal';
+import { EmployeeMultiSelect, displayName, formatThaiDateShort, Priority } from './CreateProjectModal';
 import { TASK_STATUS_LABEL, TASK_STATUS_COLOR, resolveTaskDisplayStatus } from './statusMeta';
+import PriorityPicker from './PriorityPicker';
 import { ApiError, ChangeRequest } from '../../lib/api';
 import { isOwner, resolveValidIds } from '../../lib/ownership';
 import { readFileAsDataUrl, MAX_FILE_BYTES, formatFileSize, getItemVisual, suggestLinkName } from '../DocVault';
 import { nowTimestamp } from '../../lib/datetime';
 import Dropdown from '../Dropdown';
 import EmployeeAvatar from '../EmployeeAvatar';
+import PeoplePicker from '../ui/PeoplePicker';
 import ThaiDatePicker from '../ThaiDatePicker';
 import { useEscapeToClose } from '../../lib/useEscapeToClose';
 import { useConfirm } from '../../context/ConfirmContext';
 import { useAppData } from '../../context/AppDataContext';
+import { WORKFLOW_TEMPLATES, WorkflowTemplateId, TaskPhase } from '../../lib/taskWorkflow';
 import DeadlineReminderField, { useSavedReminder } from '../DeadlineReminderField';
 import {
   DEFAULT_DEADLINE_REMINDER_DAYS,
@@ -87,6 +90,15 @@ interface AddTaskModalProps {
   // creates a งานย่อย under this task instead of a top-level task: locked to task mode (no
   // "subtask meeting"), and the new row's parentTaskId is set to parentTask.id on save.
   parentTask?: ProjectTaskItem | null;
+  // Open straight on the นัดประชุม tab (ProjectDetail's "สร้างการประชุม") — create mode only.
+  initialMode?: 'task' | 'meeting';
+  // Pre-fill ผู้รับผิดชอบ for a new task (ProjectDetail's ทีม tab "มอบหมายงาน").
+  defaultAssigneeIds?: string[];
+  // The project's own template (สร้างโครงการใหม่ → เทมเพลต) — new tasks start on the matching submission type.
+  defaultWorkflowTemplate?: '' | WorkflowTemplateId;
+  // งานเดี่ยว (2569-11-30): a task outside any project — no project picker, สาธารณะ/ส่วนตัว, reviewer optional.
+  standalone?: boolean;
+  defaultPrivate?: boolean;
   // Only meaningful in edit mode — an unowned task (or one the current user is an assignee of)
   // still saves directly; anyone else's edit files a change_request instead. Optional since the
   // create-only instance in AppLayout.tsx (the Dashboard's quick-add) never sets editingTask.
@@ -105,8 +117,9 @@ interface AddTaskModalProps {
 // branches of handleSubmit await the call and show an inline error instead of closing blind. The
 // "create a folder" option also writes to the shared document store via onCreateFolder, same as
 // CreateProjectModal's own folder step.
-export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, onUpdateTask, onCreateFolder, documents, onAddDocument, currentUserName, tasks, projectId, projectDocFolderId, projectStartDate, projectEndDate, projects, projectMemberIds, employees, currentUserId, isExecutive, editingTask, parentTask, changeRequests, onRequestChange }: AddTaskModalProps) {
-  const needsProjectPicker = !projectId;
+export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, onUpdateTask, onCreateFolder, documents, onAddDocument, currentUserName, tasks, projectId, projectDocFolderId, projectStartDate, projectEndDate, projects, projectMemberIds, employees, currentUserId, isExecutive, editingTask, parentTask, changeRequests, onRequestChange, initialMode, defaultAssigneeIds, defaultWorkflowTemplate, standalone = false, defaultPrivate = false }: AddTaskModalProps) {
+  const needsProjectPicker = !projectId && !standalone;
+  const [isPrivate, setIsPrivate] = useState(defaultPrivate);
   const [mode, setMode] = useState<ModalMode>('task');
   const [pickedProjectId, setPickedProjectId] = useState('');
 
@@ -117,6 +130,15 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   const [blockedReason, setBlockedReason] = useState('');
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
   const [reviewerIds, setReviewerIds] = useState<string[]>([]);
+  // ผู้ตรวจ is never picked for you (2569-11-30) — saving a new task without one opens this list instead.
+  const [reviewerOpen, setReviewerOpen] = useState(false);
+  const [important, setImportant] = useState(false); // 🚩 ผู้บริหารตรวจด้วย (new tasks)
+  const [relayNext, setRelayNext] = useState<string[]>([]); // ส่งต่อแผนก: ฝ่าย names after the doer's own
+  const [reviewerMissing, setReviewerMissing] = useState(false);
+  // Submission workflow (lib/taskWorkflow.ts) — '' = the normal ส่งงาน → ผู้ตรวจ loop.
+  const [workflowTemplate, setWorkflowTemplate] = useState<'' | WorkflowTemplateId>('');
+  const emptyPhases = (): TaskPhase[] => [{ name: '', assigneeIds: [], dueDateISO: null }, { name: '', assigneeIds: [], dueDateISO: null }];
+  const [phases, setPhases] = useState<TaskPhase[]>(emptyPhases);
   const [startDate, setStartDate] = useState('');
   const [dueDate, setDueDate] = useState('');
   // Time of day the task is due — "HH:MM", only collected (and only shown) when the task starts and
@@ -137,7 +159,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   // it's a personal preference that never goes through the approval flow.
   const [pendingReminder, setPendingReminder] = useState<number[] | null>(null);
   const savedReminder = useSavedReminder('task', editingTask?.id, isSameDayTask);
-  const { handleSetDeadlineReminder, reportAppError } = useAppData();
+  const { handleSetDeadlineReminder, reportAppError, projects: allProjects, orgDivisions } = useAppData();
   const [createFolder, setCreateFolder] = useState(false);
   const [folderName, setFolderName] = useState('');
   // Tracks whether the user has typed into the folder-name field themselves — while untouched, it
@@ -184,7 +206,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   // a different task would still show whatever the previous open left behind.
   useEffect(() => {
     if (!isOpen) return;
-    setMode('task');
+    setMode(initialMode === 'meeting' && !editingTask && !parentTask ? 'meeting' : 'task');
     setPickedProjectId('');
     if (editingTask) {
       setTitle(editingTask.title);
@@ -194,6 +216,8 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
       setBlockedReason(editingTask.blockedReason ?? '');
       setAssigneeIds(editingTask.assigneeEmployeeIds);
       setReviewerIds(editingTask.reviewerEmployeeIds ?? []);
+      setWorkflowTemplate(editingTask.workflowTemplate ?? '');
+      setPhases(editingTask.phases?.length ? editingTask.phases : emptyPhases());
       setStartDate(editingTask.startDateISO ?? '');
       setDueDate(editingTask.dueDateISO ?? '');
       setDueTime(editingTask.dueTime?.slice(0, 5) ?? '');
@@ -203,8 +227,10 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
       setPriority(null);
       setBlocked(false);
       setBlockedReason('');
-      setAssigneeIds([]);
+      setAssigneeIds(defaultAssigneeIds ?? []);
       setReviewerIds([]);
+      setWorkflowTemplate(defaultWorkflowTemplate ?? '');
+      setPhases(emptyPhases());
       setStartDate('');
       setDueDate('');
       setDueTime('');
@@ -227,6 +253,12 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
     setFileError('');
     setFormError('');
     setReason('');
+    setReviewerOpen(false);
+    setReviewerMissing(false);
+    setImportant(false);
+    setRelayNext([]);
+    setIsPrivate(defaultPrivate);
+    if (standalone) setCreateFolder(false);
   }, [isOpen, editingTask]);
 
   // "สร้างโฟลเดอร์เอกสาร" defaults to checked (see the reset effect above) — this keeps the folder
@@ -257,6 +289,19 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   }, [needsProjectPicker, pickedProject, projectMemberIds]);
   const selectableEmployees = (currentIds: string[]) =>
     projectMemberIdSet.size === 0 ? employees : employees.filter((e) => projectMemberIdSet.has(e.id) || currentIds.includes(e.id));
+
+  // ผู้รับผิดชอบ: a new task with nobody picked is yours ("ฉัน" shown grey) — when you could do it at all
+  // (on the team, or the project has no roster yet; executives don't take tasks). Several people = one task each.
+  const meCanDo = !isExecutive && (projectMemberIdSet.size === 0 || projectMemberIdSet.has(currentUserId));
+  const doerIds = assigneeIds.length > 0 ? assigneeIds : !isEditing && meCanDo ? [currentUserId] : [];
+  // Nobody reviews their own work: whoever does the task is dimmed in the ผู้ตรวจ list.
+  const doerTags = Object.fromEntries(doerIds.map((id) => [id, 'คนทำ']));
+  // 🚩 ผู้บริหารตรวจด้วย: executives and the project's owners, never on their own task (backend: §6).
+  const projectOwnerIds = allProjects.find((p) => p.id === effectiveProjectId)?.ownerEmployeeIds ?? [];
+  const canFlag = !isEditing && !(standalone && isPrivate) && (Boolean(isExecutive) || (!standalone && projectOwnerIds.includes(currentUserId))) && !doerIds.includes(currentUserId);
+  useEffect(() => {
+    if (reviewerIds.some((id) => doerIds.includes(id))) setReviewerIds((ids) => ids.filter((id) => !doerIds.includes(id)));
+  }, [doerIds.join(','), reviewerIds.join(',')]);
 
   const projectRootDocFolderId = needsProjectPicker ? pickedProject?.docFolderId : projectDocFolderId;
   // A subtask's own new folder (and any file/link attached without checking "สร้างโฟลเดอร์") nests
@@ -293,7 +338,9 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   const reasonValid = canEditDirectly || reason.trim() !== '';
   const blockedReasonValid = !blocked || blockedReason.trim() !== '';
 
-  const isFormValid = effectiveProjectId !== '' && !pendingRequest && reasonValid && blockedReasonValid && (mode !== 'meeting'
+  // handoff template: at least 2 phases, each named and with someone to do it.
+  const phasesValid = workflowTemplate !== 'handoff' || (phases.length >= 2 && phases.every((p) => p.name.trim() && p.assigneeIds.length > 0));
+  const isFormValid = (standalone || effectiveProjectId !== '') && !pendingRequest && reasonValid && blockedReasonValid && (mode !== 'meeting' ? phasesValid : true) && (mode !== 'meeting'
     ? titleValid && taskDateOrderValid && taskStartInRange && taskDueInRange
     : titleValid && meetingDate.trim() !== '' && meetingStartTime.trim() !== '' && meetingTimeOrderValid && meetingDateInRange);
 
@@ -308,6 +355,12 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!isFormValid || isSubmitting) return;
+    // A new task needs a reviewer, picked by a person — the list opens instead of saving.
+    if (mode !== 'meeting' && !editingTask && !standalone && reviewerIds.length === 0) {
+      setReviewerMissing(true);
+      setReviewerOpen(true);
+      return;
+    }
 
     // Only an edit of an existing task asks first — creating a new task/meeting isn't an edit or delete.
     if (mode !== 'meeting' && editingTask && onUpdateTask) {
@@ -324,7 +377,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
     try {
       if (mode === 'meeting') {
         await onAddMeeting({
-          projectId: effectiveProjectId,
+          projectId: standalone ? '' : effectiveProjectId,
           taskId: meetingTaskId || undefined,
           title: title.trim(),
           description: description.trim() || undefined,
@@ -346,8 +399,12 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
           title: title.trim(),
           description: description.trim() || undefined,
           priority: priority ?? undefined,
-          assigneeEmployeeIds: assigneeIds,
+          // handoff: everyone across the phases is on the task; the phase decides who submits when.
+          assigneeEmployeeIds: workflowTemplate === 'handoff' ? Array.from(new Set(phases.flatMap((p) => p.assigneeIds))) : assigneeIds,
           reviewerEmployeeIds: reviewerIds,
+          // ⚠️ Not stored by the server yet — see docs/handoff/task-workflow-backend.md.
+          workflowTemplate: workflowTemplate || null,
+          ...(workflowTemplate === 'handoff' ? { phases: phases.map((p) => ({ ...p, name: p.name.trim() })) } : {}),
           startDate: startDate || null,
           dueDate: dueDate || null,
           dueTime: isSameDayTask ? (dueTime || null) : null,
@@ -363,16 +420,39 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
             await onRequestChange('project_task', editingTask.id, 'edit', taskFields, reason.trim());
           }
         } else {
+          // Several people picked = one task each, so each person submits and is reviewed on their own
+          // (same as มอบหมายงาน). Nobody picked = the creator's own task. handoff keeps its one shared task.
+          const perPerson: string[][] = workflowTemplate === 'handoff' || doerIds.length <= 1 ? [taskFields.assigneeEmployeeIds.length ? taskFields.assigneeEmployeeIds : doerIds] : doerIds.map((id) => [id]);
+          const many = perPerson.length > 1;
+          let createdCount = 0;
+          const failedPeople: string[] = [];
+          for (const ids of perPerson) {
           // Created first (not the folder) so the real new task id exists to tag the folder with —
           // DocVault uses that tag to show "this belongs to task X" (see LinkedDoc.taskId).
-          const createdTask = await onSave({
-            projectId: effectiveProjectId,
-            creatorEmployeeId: currentUserId,
-            progress: 0,
-            checklist: [],
-            parentTaskId: parentTask?.id ?? null,
-            ...taskFields,
-          });
+          const personName = many ? (employees.find((e) => e.id === ids[0]) ? displayName(employees.find((e) => e.id === ids[0])!) : '') : '';
+          let createdTask: ProjectTaskItem;
+          try {
+            createdTask = await onSave({
+              projectId: standalone ? '' : effectiveProjectId,
+              creatorEmployeeId: currentUserId,
+              progress: 0,
+              checklist: [],
+              parentTaskId: parentTask?.id ?? null,
+              ...taskFields,
+              isImportant: canFlag && important && !isPrivate,
+              ...(relayNext.length > 0 && !standalone && !parentTask ? { relayDivisions: relayNext } : {}),
+              ...(standalone ? { visibility: isPrivate ? 'private' as const : 'public' as const } : {}),
+              assigneeEmployeeIds: ids,
+              status: computeTaskStatus(undefined, ids, blocked, startDate),
+            });
+          } catch (err) {
+            // Nothing saved yet → the form stays open with the error. Some already saved → close and say
+            // who is missing, so pressing the button again can't create the saved ones twice.
+            if (createdCount === 0) throw err;
+            failedPeople.push(personName);
+            continue;
+          }
+          createdCount++;
           // Only a choice the person actually made is saved — untouched means "use the default" — and
           // only what fits the task's own time frame (the dates may have changed since it was picked).
           const savedLimit = reminderLimit(startDate, dueDate);
@@ -390,7 +470,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
           let folderFailed = false;
           if (createFolder && folderName.trim()) {
             try {
-              newFolderId = await onCreateFolder(folderName.trim(), effectiveProjectDocFolderId ?? null, createdTask.id, createdTask.projectId);
+              newFolderId = await onCreateFolder(personName ? `${folderName.trim()} — ${personName}` : folderName.trim(), effectiveProjectDocFolderId ?? null, createdTask.id, createdTask.projectId);
             } catch {
               folderFailed = true;
               notDone.push('สร้างโฟลเดอร์ไม่สำเร็จ');
@@ -457,8 +537,10 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
             }
           }
           if (notDone.length > 0) {
-            reportAppError(`สร้างงาน "${createdTask.title}" สำเร็จแล้ว แต่${notDone.join(' · ')} — เพิ่มเองได้ที่หน้า เอกสาร Drive`);
+            reportAppError(`สร้างงาน "${createdTask.title}"${personName ? ` ของ ${personName}` : ''} สำเร็จแล้ว แต่${notDone.join(' · ')} — เพิ่มเองได้ที่หน้า เอกสาร Drive`);
           }
+          }
+          if (failedPeople.length > 0) reportAppError(`สร้างงาน "${title.trim()}" ให้ ${failedPeople.join(', ')} ไม่สำเร็จ — ลองเพิ่มงานให้คนนั้นอีกครั้ง`);
         }
       }
       resetAndClose();
@@ -484,7 +566,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
         {creator?.avatar ? (
           <img src={creator.avatar} alt="" className="w-7 h-7 rounded-full object-cover shrink-0" />
         ) : (
-          <EmployeeAvatar name={creator ? displayName(creator) : '?'} sizePx={28} />
+          <EmployeeAvatar name={creator ? creator.name : '?'} sizePx={28} />
         )}
         <span className="text-slate-700">{creator ? displayName(creator) : 'ไม่ทราบผู้ใช้งาน'}</span>
       </div>
@@ -512,39 +594,33 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
           >
             <div className="flex justify-between items-center px-6 pt-5 pb-2 shrink-0">
               <div>
-                <h3 className="text-sm font-bold text-slate-800">
+                <h3 className="text-[19px] font-bold text-ink">
                   {isEditing
                     ? (editingTask?.parentTaskId ? 'แก้ไขงานย่อย' : 'แก้ไขงาน')
                     : parentTask
                     ? 'เพิ่มงานย่อย'
+                    : standalone
+                    ? (isPrivate ? 'จดงานส่วนตัว' : 'สร้างงาน')
                     : mode === 'task'
                     ? 'เพิ่มงานใหม่'
                     : 'นัดประชุมใหม่'}
                 </h3>
-                <p className="text-[11px] text-[#6F6F6F] mt-0.5">
-                  {isEditing
-                    ? 'ปรับรายละเอียดงานแล้วกดบันทึกเพื่อยืนยัน'
-                    : parentTask
-                    ? `งานย่อยของ "${parentTask.title}"`
-                    : needsProjectPicker
-                    ? 'เลือกโครงการแล้วกรอกรายละเอียดงาน'
-                    : mode === 'task'
-                    ? 'กรอกรายละเอียดงานสำหรับโครงการนี้'
-                    : 'กรอกรายละเอียดการประชุมสำหรับโครงการนี้'}
-                </p>
+                {/* Mockup: title only — except a subtask, which names its parent. */}
+                {!isEditing && parentTask && <p className="text-[12.5px] text-ink-3 mt-0.5">งานย่อยของ “{parentTask.title}”</p>}
               </div>
-              <button onClick={resetAndClose} className="text-slate-500 hover:text-slate-800 cursor-pointer" type="button">
+              <button onClick={resetAndClose} aria-label="ปิด" className="text-slate-500 hover:text-slate-800 cursor-pointer" type="button">
                 <X size={18} />
               </button>
             </div>
 
-            {!isEditing && !needsProjectPicker && !parentTask && (
+            {/* Opened with an explicit intent (เพิ่มงาน / นัดประชุม buttons) → no task/meeting switch. */}
+            {!isEditing && !needsProjectPicker && !parentTask && !initialMode && (
             <div className="flex items-center gap-1 px-6 pb-3 shrink-0">
               <button
                 type="button"
                 onClick={() => setMode('task')}
                 className={`flex items-center gap-1.5 px-3 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-                  mode === 'task' ? 'bg-[#FFF1EC] text-[#FF6537]' : 'text-[#6F6F6F] hover:bg-slate-50'
+                  mode === 'task' ? 'bg-[#E8F1FF] text-[#0066FF]' : 'text-[#6F6F6F] hover:bg-slate-50'
                 }`}
               >
                 <ListChecks size={13} /> งาน
@@ -553,7 +629,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                 type="button"
                 onClick={() => setMode('meeting')}
                 className={`flex items-center gap-1.5 px-3 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-                  mode === 'meeting' ? 'bg-[#FFF1EC] text-[#FF6537]' : 'text-[#6F6F6F] hover:bg-slate-50'
+                  mode === 'meeting' ? 'bg-[#E8F1FF] text-[#0066FF]' : 'text-[#6F6F6F] hover:bg-slate-50'
                 }`}
               >
                 <Users2 size={13} /> การประชุม
@@ -572,7 +648,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                 <div className="flex flex-col gap-3 min-w-0">
                   <div className="sm:col-span-2">
                     <label className="block text-[#272220] font-bold text-[11px] mb-1">
-                      {mode === 'task' ? 'ชื่องาน' : 'ชื่อการประชุม'} <span className="text-[#FF6537]">*</span>
+                      {mode === 'task' ? 'ชื่องาน' : 'ชื่อการประชุม'} <span className="text-[#0066FF]">*</span>
                     </label>
                     <input
                       type="text"
@@ -580,14 +656,14 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                       placeholder={mode === 'task' ? 'เช่น ออกแบบหน้าร้านใหม่' : 'เช่น ประชุมทบทวนความคืบหน้าโครงการ'}
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
-                      className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]"
+                      className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
                     />
                   </div>
 
                   {needsProjectPicker && (
                     <div className="sm:col-span-2">
                       <label className="block text-[#272220] font-bold text-[11px] mb-1">
-                        โครงการ <span className="text-[#FF6537]">*</span>
+                        โครงการ <span className="text-[#0066FF]">*</span>
                       </label>
                       <Dropdown
                         value={pickedProjectId}
@@ -605,7 +681,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                       placeholder="อธิบายรายละเอียดของงานนี้..."
                       value={description}
                       onChange={(e) => setDescription(e.target.value)}
-                      className="w-full flex-1 min-h-20 lg:min-h-16 resize-none p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]"
+                      className="w-full flex-1 min-h-20 lg:min-h-16 resize-none p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
                     />
                   </div>
                   {mode !== 'meeting' ? (
@@ -642,7 +718,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                                 type="checkbox"
                                 checked={blocked}
                                 onChange={(e) => setBlocked(e.target.checked)}
-                                className="rounded border-[#E5E5E5] text-[#FF6537] focus:ring-[#FF6537] cursor-pointer"
+                                className="rounded border-[#E5E5E5] text-[#0066FF] focus:ring-[#0066FF] cursor-pointer"
                               />
                               <span className="text-[#272220] font-bold text-[11px]">ติดปัญหา</span>
                               <span className="text-[11px] text-[#6F6F6F]">— ทุกคนที่เกี่ยวข้องกับโปรเจคนี้จะได้รับแจ้งเตือน</span>
@@ -654,7 +730,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                                 value={blockedReason}
                                 onChange={(e) => setBlockedReason(e.target.value)}
                                 placeholder="ติดปัญหาอะไร? (บังคับกรอก — จะโชว์ให้คนอื่นเห็นด้วย)"
-                                className="w-full mt-2 p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]"
+                                className="w-full mt-2 p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
                               />
                             )}
                           </div>
@@ -673,19 +749,19 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                         {isEditing && !pendingRequest && !canEditDirectly && (
                           <div className="sm:col-span-2">
                             <label className="block text-[#272220] font-bold text-[11px] mb-1">
-                              เหตุผลที่ขอแก้ไข <span className="text-[#FF6537]">*</span>
+                              เหตุผลที่ขอแก้ไข <span className="text-[#0066FF]">*</span>
                             </label>
                             <textarea
                               rows={2}
                               value={reason}
                               onChange={(e) => setReason(e.target.value)}
                               placeholder="งานนี้มีผู้รับผิดชอบแล้ว ระบุเหตุผลเพื่อขออนุมัติแก้ไข..."
-                              className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]"
+                              className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
                             />
                           </div>
                         )}
 
-                        {!isEditing && (
+                        {!isEditing && !standalone && (
                         <div>
                           <label className="flex items-center gap-2 cursor-pointer mb-1">
                             <input
@@ -696,7 +772,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                                 setCreateFolder(checked);
                                 if (checked && !folderNameTouched) setFolderName(title.trim());
                               }}
-                              className="rounded border-[#E5E5E5] text-[#FF6537] focus:ring-[#FF6537] cursor-pointer"
+                              className="rounded border-[#E5E5E5] text-[#0066FF] focus:ring-[#0066FF] cursor-pointer"
                             />
                             <Folder size={14} className="text-[#6F6F6F]" />
                             <span className="text-[#272220] font-bold text-[11px]">
@@ -709,7 +785,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                               placeholder="ชื่อโฟลเดอร์"
                               value={folderName}
                               onChange={(e) => { setFolderName(e.target.value); setFolderNameTouched(true); }}
-                              className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]"
+                              className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
                             />
                           )}
                         </div>
@@ -735,47 +811,102 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                 <div className="grid grid-cols-1 sm:grid-cols-2 content-start gap-x-4 gap-y-3 min-w-0">
                   {mode !== 'meeting' ? (
                     <>
-                        {creatorField}
-
-                        <div>
-                          <label className="block text-[#272220] font-bold text-[11px] mb-1">ผู้รับผิดชอบ (เลือกได้มากกว่า 1)</label>
-                          <EmployeeMultiSelect
-                            employees={selectableEmployees(assigneeIds)}
-                            valueIds={assigneeIds}
-                            onChange={setAssigneeIds}
-                            placeholder="ค้นหาหรือเลือกพนักงาน..."
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-[#272220] font-bold text-[11px] mb-1">ผู้ตรวจงาน (ไม่บังคับ, เลือกได้มากกว่า 1)</label>
-                          <EmployeeMultiSelect
-                            employees={selectableEmployees(reviewerIds)}
-                            valueIds={reviewerIds}
-                            onChange={setReviewerIds}
-                            placeholder="ค้นหาหรือเลือกพนักงาน..."
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-[#272220] font-bold text-[11px] mb-1">ระดับความสำคัญ (ไม่บังคับ)</label>
-                          <div className="flex gap-2">
-                            {PRIORITY_OPTIONS.map((p) => (
-                              <button
-                                key={p.value}
-                                type="button"
-                                onClick={() => setPriority((current) => (current === p.value ? null : p.value))}
-                                className={`flex-1 h-10.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
-                                  priority === p.value ? p.activeClass : 'border-[#E5E5E5] text-[#6F6F6F] hover:bg-slate-50'
-                                }`}
-                              >
-                                {p.label}
-                              </button>
-                            ))}
+                        {standalone && !isEditing && (
+                          <div className="sm:col-span-2">
+                            <span className="block text-[12.5px] font-semibold text-ink mb-1">ใครเห็นงานนี้</span>
+                            <div role="radiogroup" aria-label="ใครเห็นงานนี้" className="grid grid-cols-2 gap-1 p-1 rounded-[11px] bg-soft border border-line max-w-sm">
+                              {([[false, 'สาธารณะ'], [true, 'ส่วนตัว']] as const).map(([v, l]) => (
+                                <button key={l} type="button" role="radio" aria-checked={isPrivate === v} onClick={() => setIsPrivate(v)}
+                                  className={`h-8 rounded-lg text-[13px] font-semibold cursor-pointer transition-colors ${isPrivate === v ? 'bg-white text-brand-ink shadow-[0_1px_3px_rgba(11,27,54,.12)]' : 'text-ink-2 hover:text-ink'}`}>{l}</button>
+                              ))}
+                            </div>
+                            {isPrivate && <p className="mt-1 text-[12px] text-ink-3">เห็นแค่คุณกับคนทำ</p>}
                           </div>
-                        </div>
+                        )}
 
-                        <p className="sm:col-span-2 -mt-1.5 text-[11px] text-[#6F6F6F]">ผู้ตรวจคนใดคนหนึ่งกดผ่าน/ตีกลับก็มีผลทันที ถ้ายังไม่เลือกตอนนี้ เลือกได้อีกครั้งตอนกด "ส่งงาน"</p>
+                        {/* ผู้รับผิดชอบ | ผู้ตรวจ — two short boxes side by side; each opens its list over the form. */}
+                        <PeoplePicker
+                          id="at-assignees"
+                          label={<>ผู้รับผิดชอบ{!isEditing && assigneeIds.length > 1 && workflowTemplate !== 'handoff' && <span className="font-normal text-ink-3"> · คนละ 1 งาน</span>}</>}
+                          people={[...selectableEmployees(assigneeIds)].sort((a, b) => Number(b.id === currentUserId) - Number(a.id === currentUserId))}
+                          value={assigneeIds}
+                          onChange={setAssigneeIds}
+                          multiple
+                          meId={currentUserId}
+                          emptyChip={!isEditing && meCanDo ? creator : undefined}
+                          placeholder="เลือกคนทำ"
+                        />
+                        <PeoplePicker
+                          id="at-reviewer"
+                          label={<>ผู้ตรวจ{(isEditing || standalone) && <span className="font-normal text-ink-3"> · ไม่บังคับ</span>}</>}
+                          people={[...selectableEmployees(reviewerIds)].sort((a, b) => Number(b.id === currentUserId) - Number(a.id === currentUserId))}
+                          value={reviewerIds}
+                          onChange={(ids) => { setReviewerIds(ids); if (ids.length) setReviewerMissing(false); }}
+                          multiple={reviewerIds.length > 1}
+                          meId={currentUserId}
+                          disabled={doerTags}
+                          placeholder={standalone ? 'ไม่มีผู้ตรวจ' : 'เลือกผู้ตรวจ'}
+                          open={reviewerOpen}
+                          onOpenChange={setReviewerOpen}
+                          invalid={reviewerMissing}
+                          headerExtra={canFlag ? (
+                            <button type="button" aria-pressed={important} onClick={() => setImportant((v) => !v)}
+                              className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-full border text-[12px] font-semibold cursor-pointer transition-colors ${important ? 'border-[#E0566F] bg-[#FBEFF1] text-[#9E3A4B]' : 'border-line-2 text-ink-2 hover:bg-soft'}`}>
+                              <Flag size={12} className={important ? 'fill-current' : ''} /> ผู้บริหารตรวจด้วย
+                            </button>
+                          ) : undefined}
+                        />
+                        {reviewerMissing && <p role="alert" className="sm:col-start-2 -mt-1.5 text-[12px] font-medium text-[#B42318]">กรุณาเลือกผู้ตรวจ</p>}
+
+                        {/* ส่งต่อแผนก (server migration 058): the doer's ฝ่าย first, then the next ones. Once a ฝ่าย's reviewer
+                            passes it, it goes to the next ฝ่าย's head (or deputy) — only ฝ่าย with one can be picked. */}
+                        {!isEditing && !parentTask && !standalone && (() => {
+                          const doerOwnDivision = employees.find((x) => x.id === doerIds[0])?.division || '';
+                          const last = relayNext[relayNext.length - 1] ?? doerOwnDivision;
+                          const choices = orgDivisions.filter((d) => (d.headEmployeeId || d.deputyEmployeeId) && d.name !== last);
+                          return (
+                            <div className="sm:col-span-2">
+                              <span className="block text-[12.5px] font-semibold text-ink mb-1">ส่งต่อแผนก <span className="font-normal text-ink-3">· ไม่บังคับ</span></span>
+                              {doerIds.length === 0 || !doerOwnDivision ? (
+                                <p className="text-[12px] text-ink-3">{doerIds.length === 0 ? 'เลือกผู้รับผิดชอบก่อน' : 'ผู้รับผิดชอบยังไม่ได้อยู่ในฝ่ายใด'}</p>
+                              ) : (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="inline-flex items-center h-7 px-2.5 rounded-full bg-soft text-[12.5px] text-ink-2">{doerOwnDivision}</span>
+                                  {relayNext.map((name, i) => (
+                                    <span key={`${name}-${i}`} className="inline-flex items-center gap-1.5">
+                                      <ChevronRight size={14} className="text-ink-3" />
+                                      <span className="inline-flex items-center gap-1 h-7 pl-2.5 pr-1 rounded-full bg-brand-soft text-[12.5px] text-brand-ink">
+                                        {name}
+                                        <button type="button" aria-label={`เอา ${name} ออก`} onClick={() => setRelayNext((list) => list.slice(0, i))}
+                                          className="grid place-items-center size-5 rounded-full hover:bg-white/70 cursor-pointer"><X size={12} /></button>
+                                      </span>
+                                    </span>
+                                  ))}
+                                  {relayNext.length < 10 && choices.length > 0 && (
+                                    <>
+                                      <ChevronRight size={14} className="text-ink-3" />
+                                      <div className="w-44">
+                                        <Dropdown value="" onChange={(v: string) => v && setRelayNext((list) => [...list, v])} placeholder="+ แผนกถัดไป"
+                                          options={choices.map((d) => ({ value: d.name, label: d.name }))} />
+                                      </div>
+                                    </>
+                                  )}
+                                </div>
+                              )}
+                              {relayNext.length > 0 && <p className="mt-1 text-[12px] text-ink-3">ตรวจผ่านแล้วงานไปที่หัวหน้าฝ่ายถัดไป (ไม่มีหัวหน้า = ผู้แทน)</p>}
+                            </div>
+                          );
+                        })()}
+
+                        {/* The submission route is set once per PROJECT (สร้างโครงการ → เลือก Template), not per task
+                            — the user found choosing it again here redundant (2569-11-16). Shown for reference only. */}
+                        {!standalone && <p className="sm:col-span-2 flex flex-wrap items-center gap-x-1.5 rounded-lg bg-[#F8FAFC] border border-slate-200 px-3 py-2 text-[12px] text-[#515151]">
+                          <span className="font-bold text-[#272220]">งานในโครงการนี้ส่งแบบ:</span>
+                          {workflowTemplate ? `${WORKFLOW_TEMPLATES[workflowTemplate].short} — ${WORKFLOW_TEMPLATES[workflowTemplate].steps.join(' → ')}` : 'ปกติ — ส่งงาน → ผู้ตรวจงาน'}
+                        </p>}
+
+                        <div className="sm:col-span-2"><PriorityPicker value={priority} onChange={setPriority} hint="กำหนดความเร่งด่วนของงาน" optional /></div>
+
 
                         <div>
                           <label className="block text-[#272220] font-bold text-[11px] mb-1">วันที่เริ่ม</label>
@@ -814,7 +945,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                               type="time"
                               value={dueTime}
                               onChange={(e) => setDueTime(e.target.value)}
-                              className="w-full h-10.5 px-3 border border-[#E5E5E5] rounded-lg text-sm focus:outline-none focus:border-[#FF6537]"
+                              className="w-full h-10.5 px-3 border border-[#E5E5E5] rounded-lg text-sm focus:outline-none focus:border-[#0066FF]"
                             />
                             <p className="mt-1 text-[11px] text-[#6F6F6F]">งานเริ่มและกำหนดส่งวันเดียวกัน — ใส่เวลาเพื่อตั้งเตือนล่วงหน้าเป็นชั่วโมง/นาทีได้</p>
                           </div>
@@ -830,7 +961,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                               minuteLimit={isSameDayTask ? minuteReminderLimit(dueDate, dueTime) : null}
                               deadlineWord="กำหนดส่ง"
                               note="บันทึกทันที ไม่ต้องรออนุมัติ"
-                              warning={assigneeIds.includes(currentUserId) ? undefined : 'คุณไม่ได้เป็นผู้รับผิดชอบงานนี้ จึงจะไม่ได้รับการเตือน'}
+                              warning={doerIds.includes(currentUserId) ? undefined : 'คุณไม่ได้เป็นผู้รับผิดชอบงานนี้ จึงจะไม่ได้รับการเตือน'}
                             />
                           ) : (
                             <DeadlineReminderField
@@ -842,7 +973,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                               minuteLimit={isSameDayTask ? minuteReminderLimit(dueDate, dueTime) : null}
                               deadlineWord="กำหนดส่ง"
                               note="จะบันทึกพร้อมกับงานนี้"
-                              warning={assigneeIds.includes(currentUserId) ? undefined : 'เตือนเฉพาะผู้รับผิดชอบงาน — คุณยังไม่ได้อยู่ในรายชื่อผู้รับผิดชอบ'}
+                              warning={doerIds.includes(currentUserId) ? undefined : 'เตือนเฉพาะผู้รับผิดชอบงาน — คุณยังไม่ได้อยู่ในรายชื่อผู้รับผิดชอบ'}
                             />
                           )}
                         </div>
@@ -851,7 +982,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                     <>
                         <div className="sm:col-span-2 grid grid-cols-3 gap-3">
                           <div>
-                            <label className="block text-[#272220] font-bold text-[11px] mb-1">วันที่ <span className="text-[#FF6537]">*</span></label>
+                            <label className="block text-[#272220] font-bold text-[11px] mb-1">วันที่ <span className="text-[#0066FF]">*</span></label>
                             <ThaiDatePicker
                               value={meetingDate}
                               onChange={setMeetingDate}
@@ -861,12 +992,12 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                             />
                           </div>
                           <div>
-                            <label className="block text-[#272220] font-bold text-[11px] mb-1">เวลาเริ่ม <span className="text-[#FF6537]">*</span></label>
+                            <label className="block text-[#272220] font-bold text-[11px] mb-1">เวลาเริ่ม <span className="text-[#0066FF]">*</span></label>
                             <input
                               type="time"
                               value={meetingStartTime}
                               onChange={(e) => setMeetingStartTime(e.target.value)}
-                              className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg focus:outline-none focus:border-[#FF6537]"
+                              className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg focus:outline-none focus:border-[#0066FF]"
                             />
                           </div>
                           <div>
@@ -875,7 +1006,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                               type="time"
                               value={meetingEndTime}
                               onChange={(e) => setMeetingEndTime(e.target.value)}
-                              className={`w-full p-2.5 text-sm border rounded-lg focus:outline-none focus:border-[#FF6537] ${
+                              className={`w-full p-2.5 text-sm border rounded-lg focus:outline-none focus:border-[#0066FF] ${
                                 meetingTimeOrderValid ? 'border-[#E5E5E5]' : 'border-red-400'
                               }`}
                             />
@@ -907,7 +1038,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                             placeholder="เช่น ห้องประชุมชั้น 3"
                             value={location}
                             onChange={(e) => setLocation(e.target.value)}
-                            className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]"
+                            className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
                           />
                         </div>
 
@@ -918,7 +1049,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                             placeholder="เช่น https://maps.google.com/..."
                             value={locationLink}
                             onChange={(e) => setLocationLink(e.target.value)}
-                            className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]"
+                            className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
                           />
                         </div>
 
@@ -929,7 +1060,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                             placeholder="เช่น https://meet.google.com/..."
                             value={meetingLink}
                             onChange={(e) => setMeetingLink(e.target.value)}
-                            className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]"
+                            className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
                           />
                         </div>
                     </>
@@ -938,7 +1069,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
 
                 {mode !== 'meeting' && (
                   <>
-                    {!isEditing && (
+                    {!isEditing && !standalone && (
                     <div className="lg:col-span-2 border-t border-slate-100 pt-3">
                       <label className="block text-[#272220] font-bold text-[11px] mb-1">
                         ไฟล์แนบ/ลิงก์ประกอบ (ไม่บังคับ) <span className="font-normal text-[#6F6F6F]">— ไม่เกิน {formatFileSize(MAX_FILE_BYTES)} ต่อไฟล์</span>
@@ -987,7 +1118,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                             setLinkUrl('');
                           }}
                           placeholder="แปะลิงก์ที่นี่แล้วกด + เพื่อแนบ..."
-                          className="flex-1 min-w-0 p-2.5 text-xs border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]"
+                          className="flex-1 min-w-0 p-2.5 text-xs border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
                         />
                         <button
                           type="button"
@@ -1011,7 +1142,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                           {pickedFiles.map((f, idx) => {
                             const { Icon, color } = getItemVisual({ kind: 'file', name: f.name, fileMimeType: f.type });
                             return (
-                              <div key={`file-${idx}`} className="flex items-center gap-2 px-2 py-1.5 border border-[#FFD9C7] rounded-xl bg-[#FFF1EC]">
+                              <div key={`file-${idx}`} className="flex items-center gap-2 px-2 py-1.5 border border-[#CFE0FF] rounded-xl bg-[#E8F1FF]">
                                 <div className="w-7 h-7 rounded-lg bg-white flex items-center justify-center shrink-0">
                                   <Icon size={15} className={color} />
                                 </div>
@@ -1033,7 +1164,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                           {pickedLinks.map((link, idx) => {
                             const { Icon, color } = getItemVisual({ kind: 'link', name: link.name });
                             return (
-                              <div key={`link-${idx}`} className="flex items-center gap-2 px-2 py-1.5 border border-[#FFD9C7] rounded-xl bg-[#FFF1EC]">
+                              <div key={`link-${idx}`} className="flex items-center gap-2 px-2 py-1.5 border border-[#CFE0FF] rounded-xl bg-[#E8F1FF]">
                                 <div className="w-7 h-7 rounded-lg bg-white flex items-center justify-center shrink-0">
                                   <Icon size={15} className={color} />
                                 </div>
@@ -1063,19 +1194,19 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
               </div>
               </div>
 
-              <div className="shrink-0 px-6 pt-3 pb-4 flex items-center gap-3">
+              <div className="shrink-0 px-6 py-3 border-t border-line flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={resetAndClose}
-                  className="px-4 h-10 text-sm font-semibold text-[#6F6F6F] hover:bg-slate-50 rounded-lg border border-[#E5E5E5] cursor-pointer"
+                  className="px-4 h-10 text-[13.5px] font-semibold text-ink bg-white hover:bg-soft rounded-[10px] border border-line-2 cursor-pointer"
                 >
                   ยกเลิก
                 </button>
                 <button
                   type="submit"
                   disabled={!isFormValid || isSubmitting}
-                  className={`flex-1 h-10 text-white font-bold text-sm rounded-lg transition-colors ${
-                    isFormValid && !isSubmitting ? 'bg-[#FF6537] hover:bg-[#e6572c] cursor-pointer' : 'bg-[#F68C6C] cursor-not-allowed'
+                  className={`min-w-[132px] px-5 h-10 text-white font-semibold text-[13.5px] rounded-[10px] transition-colors ${
+                    isFormValid && !isSubmitting ? 'bg-brand hover:bg-brand-hover cursor-pointer' : 'bg-brand/50 cursor-not-allowed'
                   }`}
                 >
                   {isEditing && !canEditDirectly

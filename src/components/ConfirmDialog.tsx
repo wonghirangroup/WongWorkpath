@@ -74,7 +74,7 @@ export default function ConfirmDialog({ options, onResult }: ConfirmDialogProps)
             <div className="flex items-start gap-3 px-5 pt-5">
               <span
                 className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
-                  tone === 'danger' ? 'bg-red-50 text-red-600' : 'bg-[#FFF1EC] text-[#FF6537]'
+                  tone === 'danger' ? 'bg-red-50 text-red-600' : 'bg-[#E8F1FF] text-[#0066FF]'
                 }`}
               >
                 <Icon size={18} />
@@ -104,7 +104,7 @@ export default function ConfirmDialog({ options, onResult }: ConfirmDialogProps)
                 className={`flex-1 h-10 text-white font-bold text-sm rounded-lg transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 ${
                   tone === 'danger'
                     ? 'bg-red-600 hover:bg-red-700 focus-visible:outline-red-600'
-                    : 'bg-[#FF6537] hover:bg-[#e6572c] focus-visible:outline-[#FF6537]'
+                    : 'bg-[#0066FF] hover:bg-[#0052d6] focus-visible:outline-[#0066FF]'
                 }`}
               >
                 {options.confirmLabel ?? (tone === 'danger' ? 'ยืนยันลบ' : 'ยืนยัน')}

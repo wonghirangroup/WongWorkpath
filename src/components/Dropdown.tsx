@@ -135,7 +135,7 @@ export default function Dropdown<T extends string>({ value, options, onChange, p
         disabled={disabled}
         onClick={() => !disabled && (isOpen ? setIsOpen(false) : openDropdown())}
         onKeyDown={disabled ? undefined : handleTriggerKeyDown}
-        className={`w-full ${trigger.height} flex items-center justify-between ${trigger.padding} bg-white border border-[#BAB7B7] ${trigger.text} font-normal focus:outline-none focus:border-[#FF6537] ${
+        className={`w-full ${trigger.height} flex items-center justify-between ${trigger.padding} bg-white border border-[#BAB7B7] ${trigger.text} font-normal focus:outline-none focus:border-[#0066FF] ${
           disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
         } ${
           isOpen ? (panelRect.openUpward ? 'rounded-b-xl rounded-t-none' : 'rounded-t-xl rounded-b-none') : 'rounded-xl'
@@ -144,7 +144,7 @@ export default function Dropdown<T extends string>({ value, options, onChange, p
         <span className={`whitespace-nowrap ${selectedLabel ? '' : 'text-slate-500'}`}>{selectedLabel || placeholder}</span>
         <ChevronDown
           size={size === 'cozy' ? 16 : 14}
-          className={`text-[#FF6537] transition-transform duration-150 ease-out ${isOpen ? 'rotate-180' : ''}`}
+          className={`text-slate-500 transition-transform duration-150 ease-out ${isOpen ? 'rotate-180' : ''}`}
         />
       </button>
 
@@ -185,10 +185,10 @@ export default function Dropdown<T extends string>({ value, options, onChange, p
                   onMouseEnter={() => setHighlightedIndex(index)}
                   className={`w-full text-left ${optionStyle.padding} ${optionStyle.text} cursor-pointer ${
                     index === highlightedIndex
-                      ? 'bg-[#FF6537] text-white font-semibold'
+                      ? 'bg-[#0066FF] text-white font-semibold'
                       : option.value === value
-                        ? 'bg-[#FFF1EC] text-slate-900'
-                        : 'text-slate-800 hover:bg-[#FEFAF9]'
+                        ? 'bg-[#E8F1FF] text-slate-900'
+                        : 'text-slate-800 hover:bg-[#F7FAFF]'
                   }`}
                 >
                   {option.label}

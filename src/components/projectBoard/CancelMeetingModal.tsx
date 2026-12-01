@@ -78,7 +78,7 @@ export default function CancelMeetingModal({ meeting, onClose, onConfirm }: Canc
             <form onSubmit={handleSubmit} className="px-5 pt-3 pb-5 space-y-3">
               <div>
                 <label className="block text-[#272220] font-bold text-[11px] mb-1">
-                  เหตุผลที่ยกเลิก <span className="text-[#FF6537]">*</span>
+                  เหตุผลที่ยกเลิก <span className="text-[#0066FF]">*</span>
                 </label>
                 <textarea
                   autoFocus
@@ -86,7 +86,7 @@ export default function CancelMeetingModal({ meeting, onClose, onConfirm }: Canc
                   placeholder="เช่น ผู้เข้าร่วมหลักติดภารกิจ..."
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]"
+                  className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
                 />
               </div>
 

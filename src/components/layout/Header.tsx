@@ -1,17 +1,15 @@
-import { Bell, CheckCheck, ChevronDown, Menu, X, Settings, Crown } from 'lucide-react';
-import { ReactNode, useEffect, useRef, useState } from 'react';
+import { Bell, CheckCheck, ChevronDown, ChevronRight, Download, Layers, LogOut, Menu, X, Settings, Crown, Search } from 'lucide-react';
+import CommandSearch, { useCommandSearchHotkey } from './CommandSearch';
+import { ReactNode, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { useAppData } from '../../context/AppDataContext';
 import { getAvatarColor } from '../../lib/avatarColor';
-import { getDepartmentTagClass } from '../../lib/departmentColors';
 import { ACCOUNT_TYPE_LABELS } from '../../lib/permissions';
 import LogoutConfirmModal from './LogoutConfirmModal';
-import logo from '../../../images/pp.png';
-import logoutIcon from '../../../images/new side bar/logout icon active.png';
+import { BrandMark, Wordmark } from '../brand/Brand';
 import { formatRelativeTimeTh } from '../../lib/datetime';
-import { getNotificationVisual } from './notificationVisual';
-import { useOpenNotification } from './useOpenNotification';
+import { KIND_VISUAL, buildDetail, dayGroup, fileSize, fileTag, richParts } from '../../lib/notificationDetail';
 
 // Intl's 'short' weekday for th-TH falls back to the full name (e.g. "พุธ"), not the
 // period-abbreviated form ("พ.") used elsewhere in the app, so it's mapped by hand here.
@@ -29,18 +27,21 @@ const ROLE_MAX_CHARS = 13;
 interface HeaderProps {
   title: ReactNode;
   subtitle?: ReactNode;
+  // Optional orange tile in front of the title (calendar redesign).
   isMobileMenuOpen: boolean;
   onToggleMobileMenu: () => void;
 }
 
 export default function Header({ title, subtitle, isMobileMenuOpen, onToggleMobileMenu }: HeaderProps) {
-  const { currentUser, notifications, unreadCount, handleLogout, handleMarkAllNotificationsRead } = useAppData();
+  const { currentUser, notifications, unreadCount, handleLogout, handleMarkAllNotificationsRead, handleMarkNotificationRead, projects, projectTasks, employees, documents } = useAppData();
+  const bellDetails = useMemo(
+    () => [...notifications].sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 30).map((n) => buildDetail(n, { projects, projectTasks, employees, documents })),
+    [notifications, projects, projectTasks, employees, documents],
+  );
   const navigate = useNavigate();
   const [showNotificationPane, setShowNotificationPane] = useState(false);
-  const [notificationFilter, setNotificationFilter] = useState<'all' | 'unread'>('all');
   const bellButtonRef = useRef<HTMLButtonElement>(null);
   const notificationPaneRef = useRef<HTMLDivElement>(null);
-  const openNotification = useOpenNotification();
 
   // Outside click / Escape closes the bell panel. The bell button itself is excluded so its own
   // toggle click doesn't close-then-reopen the panel in the same press.
@@ -62,6 +63,9 @@ export default function Header({ title, subtitle, isMobileMenuOpen, onToggleMobi
     };
   }, [showNotificationPane]);
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const openSearch = useCallback(() => setSearchOpen(true), []);
+  useCommandSearchHotkey(openSearch);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
   if (!currentUser) return null;
@@ -72,34 +76,29 @@ export default function Header({ title, subtitle, isMobileMenuOpen, onToggleMobi
     ? `${displayRoleFull.slice(0, ROLE_MAX_CHARS)}...`
     : displayRoleFull;
 
-  const visibleNotifications = notificationFilter === 'unread'
-    ? notifications.filter((n) => !n.read)
-    : notifications;
-
   return (
-    <header className="bg-[#F6F6F6] text-[#272220] h-16 sm:h-20 lg:h-auto px-4 sm:px-6 lg:px-8 flex items-center lg:items-start lg:pt-7 justify-between shrink-0 sticky top-0 z-40">
+    <header className="bg-transparent text-[#272220] h-16 sm:h-20 lg:h-auto px-4 sm:px-6 lg:px-8 flex items-center lg:items-start lg:pt-7 justify-between shrink-0 sticky top-0 z-40">
       <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         <button
           onClick={onToggleMobileMenu}
-          className="p-1 hover:bg-orange-50 rounded-lg lg:hidden cursor-pointer shrink-0"
+          className="p-1 hover:bg-blue-50 rounded-lg lg:hidden cursor-pointer shrink-0"
           id="mobile-menu-toggle"
         >
           {isMobileMenuOpen ? <X size={24} /> : <Menu size={24} />}
         </button>
 
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 lg:hidden">
-          <img src={logo} alt="Wong Workpath" className="w-9 h-9 rounded-xl shrink-0" />
-          <span className="font-semibold text-base tracking-wider block truncate">
-            <span className="text-[#FF6537]">Wong</span> <span className="text-[#272220]">Workpath</span>
-          </span>
+          <BrandMark className="w-9 h-9 shrink-0" alt="SYNCZAG" />
+          <Wordmark className="text-base truncate" />
         </div>
 
+        {/* Page title as plain text (no icon tile) — user request 2569-11-23. */}
         <div className="hidden lg:block min-w-0">
           {title ? (
             <>
-              <h1 className="text-[32px] font-bold text-[#000000] leading-tight truncate">{title}</h1>
+              <h1 className="text-[28px] font-bold text-[#272220] leading-tight truncate">{title}</h1>
               {subtitle && (
-                <p className={`text-[20px] font-normal text-[#515151] ${typeof subtitle === 'string' ? 'truncate' : ''}`}>
+                <p className={`mt-0.5 text-[15px] font-normal text-[#6F6F6F] ${typeof subtitle === 'string' ? 'truncate' : ''}`}>
                   {subtitle}
                 </p>
               )}
@@ -117,24 +116,33 @@ export default function Header({ title, subtitle, isMobileMenuOpen, onToggleMobi
       {/* Action icons & Notifications pane */}
       <div className="flex items-center gap-2 sm:gap-5 relative shrink-0 ml-auto">
 
+        {/* ค้นหา (Ctrl K) — a short box on wide screens, an icon on small ones. */}
+        <button type="button" onClick={openSearch} aria-label="ค้นหา (Ctrl K)"
+          className="hidden xl:inline-flex items-center gap-2 h-10 w-64 pl-3 pr-2 rounded-xl border border-line-2 bg-white/80 text-[13px] text-[#767676] hover:border-brand cursor-pointer">
+          <Search size={16} className="text-ink-3" /><span className="flex-1 text-left">ค้นหางาน โครงการ คน…</span>
+          <kbd className="text-[11px] text-ink-3 border border-line-2 rounded-md px-1.5">Ctrl K</kbd>
+        </button>
+        <button type="button" onClick={openSearch} aria-label="ค้นหา" className="xl:hidden p-1.5 hover:bg-blue-50 rounded-xl cursor-pointer"><Search size={22} className="text-[#272220]" /></button>
+        <CommandSearch open={searchOpen} onClose={() => setSearchOpen(false)} />
+
         {/* Current Date in Thai */}
         <div className="hidden lg:block text-right text-sm">
           <p className="font-normal text-[#272220] text-[16px]">{getThaiDateString()}</p>
         </div>
 
-        <div className="hidden lg:block w-px h-10 bg-[#666666]" />
+        <div className="hidden lg:block w-px h-8 bg-line-2" />
 
         {/* Unread count badge */}
         <button
           ref={bellButtonRef}
           onClick={() => { setShowNotificationPane(!showNotificationPane); setShowUserMenu(false); }}
-          className="p-1.5 hover:bg-orange-50 rounded-xl relative cursor-pointer"
+          className="p-1.5 hover:bg-blue-50 rounded-xl relative cursor-pointer"
           id="btn-bell-toggle"
           aria-label={unreadCount > 0 ? `การแจ้งเตือน (ยังไม่อ่าน ${unreadCount} รายการ)` : 'การแจ้งเตือน'}
         >
           <Bell size={24} className="text-[#272220]" />
           {unreadCount > 0 && (
-            <span className="absolute -top-1 -right-1 min-w-4.5 h-4.5 px-1 bg-[#F50C0C] text-[11px] font-bold text-white rounded-full flex items-center justify-center ring-2 ring-[#F6F6F6]">
+            <span className="absolute -top-1 -right-1 min-w-4.5 h-4.5 px-1 bg-[#F50C0C] text-[11px] font-bold text-white rounded-full flex items-center justify-center ring-2 ring-canvas">
               {unreadCount > 9 ? '9+' : unreadCount}
             </span>
           )}
@@ -143,7 +151,9 @@ export default function Header({ title, subtitle, isMobileMenuOpen, onToggleMobi
         {/* Current User & Logout */}
         <button
           onClick={() => { setShowUserMenu(!showUserMenu); setShowNotificationPane(false); }}
-          className="flex items-center gap-2.5 cursor-pointer"
+          aria-haspopup="menu"
+          aria-expanded={showUserMenu}
+          className={`flex items-center gap-2.5 cursor-pointer rounded-full border pl-1 pr-3 py-1 transition-colors ${showUserMenu ? 'border-slate-200 bg-white shadow-sm' : 'border-transparent hover:bg-white/70'}`}
           id="btn-user-menu"
         >
           {currentUser.avatar ? (
@@ -170,47 +180,74 @@ export default function Header({ title, subtitle, isMobileMenuOpen, onToggleMobi
           />
         </button>
 
-        {/* User Dropdown Menu */}
-        {showUserMenu && (
-          <div className="absolute right-0 top-16 bg-white border border-slate-200 w-56 rounded-2xl shadow-xl py-2 text-sm text-slate-800 z-50 animate-in fade-in slide-in-from-top-3 duration-200">
-            <div className="px-4 py-2.5 border-b border-slate-100 mb-1">
-              <p className="font-semibold text-slate-800 truncate">{displayName}</p>
-              <p className="text-xs text-slate-500 truncate">{displayRoleFull}</p>
-              <div className="flex items-center gap-1.5 mt-1">
-                <span className={`inline-block text-[11px] font-semibold px-1.5 py-0.5 rounded-full leading-none ${getDepartmentTagClass(currentUser.department)}`}>
-                  {currentUser.department}
-                </span>
-                {currentUser.accountType !== 'employee' && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase px-2 py-0.5 rounded-full leading-none text-[#FF6537] bg-black border border-[#FF6537]">
-                    <Crown size={9} className="fill-current" />
-                    {ACCOUNT_TYPE_LABELS[currentUser.accountType]}
-                  </span>
+        {/* User Dropdown Menu — profile header (avatar, name, role, แผนก) + การตั้งค่า / ออกจากระบบ rows. */}
+        <AnimatePresence>
+          {showUserMenu && (
+            <motion.div
+              role="menu"
+              aria-label="เมนูผู้ใช้"
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.16 }}
+              className="absolute right-0 top-[4.25rem] w-80 max-w-[calc(100vw-2rem)] bg-white border border-slate-200 rounded-3xl shadow-[0_18px_40px_-14px_rgba(0,0,0,0.25)] overflow-hidden z-50"
+            >
+              <div className="flex items-center gap-4 px-5 py-5 bg-[#F8FAFC] border-b border-slate-200">
+                {currentUser.avatar ? (
+                  <img src={currentUser.avatar} alt="" className="w-16 h-16 rounded-full object-cover shrink-0" />
+                ) : (
+                  <div className="w-16 h-16 rounded-full flex items-center justify-center text-white text-2xl font-bold shrink-0" style={{ backgroundColor: getAvatarColor(currentUser.name) }}>
+                    {currentUser.name.trim().charAt(0).toUpperCase()}
+                  </div>
                 )}
+                <div className="min-w-0">
+                  <p className="text-xl font-bold text-[#272220] truncate leading-tight">{displayName}</p>
+                  <p className="text-sm text-[#515151] truncate">{displayRoleFull}</p>
+                  <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                    {currentUser.department && (
+                      <span className="inline-flex items-center gap-1.5 max-w-full rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-[#334155]">
+                        <Layers size={14} className="shrink-0" /><span className="truncate">{currentUser.department}</span>
+                      </span>
+                    )}
+                    {currentUser.accountType !== 'employee' && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase px-2 py-1 rounded-full leading-none text-brand-ink bg-brand-soft">
+                        <Crown size={9} className="fill-current" />
+                        {ACCOUNT_TYPE_LABELS[currentUser.accountType]}
+                      </span>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
-            <button
-              onClick={() => { setShowUserMenu(false); navigate('/settings'); }}
-              className="w-full flex items-center gap-2 px-4 py-2.5 text-slate-700 font-semibold hover:bg-slate-50 cursor-pointer"
-              id="btn-settings"
-            >
-              <Settings size={16} />
-              <span>การตั้งค่า</span>
-            </button>
-            <button
-              onClick={() => { setShowUserMenu(false); setShowLogoutConfirm(true); }}
-              className="w-full flex items-center gap-2 px-4 py-2.5 text-[#FF4E4E] font-semibold hover:bg-orange-50 cursor-pointer"
-              id="btn-logout-header"
-            >
-              <img src={logoutIcon} alt="" className="w-4 h-4 object-contain shrink-0" />
-              <span>ออกจากระบบ</span>
-            </button>
-          </div>
-        )}
+              <div className="px-2 py-1.5">
+                <button
+                  role="menuitem"
+                  onClick={() => { setShowUserMenu(false); navigate('/settings'); }}
+                  className="w-full flex items-center gap-3.5 px-3 h-13 rounded-xl text-[15px] font-semibold text-[#272220] hover:bg-slate-50 cursor-pointer"
+                  id="btn-settings"
+                >
+                  <Settings size={20} className="text-[#515151] shrink-0" />
+                  <span className="flex-1 text-left">การตั้งค่า</span>
+                  <ChevronRight size={18} className="text-slate-500" />
+                </button>
+                <div className="mx-3 border-t border-slate-100" />
+                <button
+                  role="menuitem"
+                  onClick={() => { setShowUserMenu(false); setShowLogoutConfirm(true); }}
+                  className="w-full flex items-center gap-3.5 px-3 h-13 rounded-xl text-[15px] font-semibold text-[#0041B8] hover:bg-[#F1F6FF] cursor-pointer"
+                  id="btn-logout-header"
+                >
+                  <LogOut size={20} className="shrink-0" />
+                  <span className="flex-1 text-left">ออกจากระบบ</span>
+                  <ChevronRight size={18} className="text-slate-500" />
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-        {/* Notifications Dropdown Panel */}
-        {/* Brand-orange panel in the same popover shell as the app's other menus (white rounded-2xl,
-            motion fade+slide). Each row: a type icon, title, 2-line message, relative time, and an
-            orange unread dot; clicking opens the linked project (see useOpenNotification). */}
+        {/* Notifications Dropdown Panel — grouped วันนี้ / เมื่อวาน / ก่อนหน้านี้; each row: unread dot, type
+            icon, rich message (names in bold), attachments / quoted reason / due chip, time. A click marks
+            it read and opens the reading page (/notifications/:id). */}
         <AnimatePresence>
           {showNotificationPane && (
             <motion.div
@@ -218,92 +255,84 @@ export default function Header({ title, subtitle, isMobileMenuOpen, onToggleMobi
               initial={{ opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.15 }}
-              className="absolute right-0 top-16 w-96 max-w-[calc(100vw-2rem)] bg-white border border-slate-200 rounded-2xl shadow-xl z-50 overflow-hidden"
+              transition={{ duration: 0.18 }}
+              className="absolute right-0 top-16 w-[400px] max-w-[calc(100vw-2rem)] bg-white border border-[#E6E7EA] rounded-[18px] shadow-[0_18px_40px_-14px_rgba(0,0,0,0.25)] z-50 overflow-hidden flex flex-col max-h-[min(560px,80vh)]"
             >
-              <div className="px-4 pt-4 pb-3 border-b border-[#EDEEEF] space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <h4 className="text-sm font-bold text-[#272220]">การแจ้งเตือน</h4>
-                    {unreadCount > 0 && (
-                      <span className="text-[11px] font-semibold text-[#E04D1D] bg-[#FFF1EC] px-2 py-0.5 rounded-full">
-                        ใหม่ {unreadCount}
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleMarkAllNotificationsRead}
-                    disabled={unreadCount === 0}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#E04D1D] hover:underline cursor-pointer disabled:text-[#6F6F6F] disabled:no-underline disabled:cursor-default"
-                  >
-                    <CheckCheck size={14} />
-                    อ่านทั้งหมดแล้ว
-                  </button>
-                </div>
-                <div className="flex items-center gap-0.5 bg-white border border-slate-200 rounded-xl p-1 w-fit">
-                  {([['all', 'ทั้งหมด'], ['unread', 'ยังไม่อ่าน']] as const).map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      onClick={() => setNotificationFilter(value)}
-                      className={`px-3.5 h-7 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-                        notificationFilter === value ? 'bg-[#FF6537] text-white' : 'text-[#6F6F6F] hover:text-[#272220]'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
+              <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-3.5 border-b border-[#EDEEEF]">
+                <h4 className="text-[17px] font-bold text-[#272220]">การแจ้งเตือน</h4>
+                <button
+                  type="button"
+                  onClick={handleMarkAllNotificationsRead}
+                  disabled={unreadCount === 0}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#334155] hover:text-[#272220] cursor-pointer disabled:text-[#6F6F6F] disabled:cursor-default"
+                >
+                  {unreadCount === 0 ? 'อ่านครบแล้ว' : <>อ่านทั้งหมด <CheckCheck size={14} /></>}
+                </button>
               </div>
 
-              <div className="max-h-[min(26rem,60vh)] overflow-y-auto">
-                {visibleNotifications.length === 0 ? (
+              <div className="flex-1 min-h-0 overflow-y-auto [scrollbar-width:thin]">
+                {bellDetails.length === 0 ? (
                   <div className="flex flex-col items-center text-center px-6 py-10">
-                    <div className="w-12 h-12 rounded-full bg-[#F4F4F5] flex items-center justify-center mb-3">
-                      <Bell size={20} className="text-[#6F6F6F]" />
-                    </div>
-                    <p className="text-sm font-semibold text-[#272220]">
-                      {notificationFilter === 'unread' ? 'อ่านครบทุกรายการแล้ว' : 'ยังไม่มีการแจ้งเตือน'}
-                    </p>
+                    <div className="w-12 h-12 rounded-full bg-[#F4F4F5] flex items-center justify-center mb-3"><Bell size={20} className="text-[#6F6F6F]" /></div>
+                    <p className="text-sm font-semibold text-[#272220]">ยังไม่มีการแจ้งเตือน</p>
                     <p className="text-xs text-[#6F6F6F] mt-1">งานที่ได้รับมอบหมาย ผลตรวจงาน และนัดประชุม จะแสดงที่นี่</p>
                   </div>
-                ) : (
-                  <ul className="divide-y divide-[#F4F4F4]">
-                    {visibleNotifications.map((notif) => {
-                      const { Icon, bg, fg } = getNotificationVisual(notif);
-                      return (
-                        <li key={notif.id}>
-                          <button
-                            type="button"
-                            onClick={() => { openNotification(notif); setShowNotificationPane(false); }}
-                            className={`w-full text-left flex items-start gap-3 px-4 py-3 cursor-pointer transition-colors ${
-                              notif.read ? 'bg-white hover:bg-slate-50' : 'bg-[#FEFAF9] hover:bg-[#FFF1EC]'
-                            }`}
-                          >
-                            <span className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ backgroundColor: bg, color: fg }}>
-                              <Icon size={17} />
-                            </span>
-                            <span className="flex-1 min-w-0">
-                              <span className={`block text-[13px] leading-snug ${notif.read ? 'font-medium text-[#515151]' : 'font-semibold text-[#272220]'}`}>
-                                {notif.title}
-                              </span>
-                              <span className="block text-xs text-[#6F6F6F] mt-0.5 line-clamp-2">{notif.message}</span>
-                              <span className="block text-[11px] text-[#6F6F6F] mt-1">{formatRelativeTimeTh(notif.timestamp)}</span>
-                            </span>
-                            {!notif.read && (
-                              <>
-                                <span className="w-2 h-2 rounded-full bg-[#FF6537] mt-1.5 shrink-0" aria-hidden="true" />
-                                <span className="sr-only">ยังไม่อ่าน</span>
-                              </>
-                            )}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
+                ) : (['วันนี้', 'เมื่อวาน', 'ก่อนหน้านี้'] as const).map((group) => {
+                  const rows = bellDetails.filter((d) => dayGroup(d.n.timestamp) === group);
+                  if (!rows.length) return null;
+                  return (
+                    <div key={group}>
+                      <p className="px-4 py-1.5 bg-[#F8FAFC] text-[11px] font-semibold text-[#515151]">{group}</p>
+                      <ul className="divide-y divide-[#F1F2F4]">
+                        {rows.map((d) => {
+                          const v = KIND_VISUAL[d.kind];
+                          const unread = !d.n.read;
+                          return (
+                            <li key={d.n.id}>
+                              <button
+                                type="button"
+                                onClick={() => { if (unread) handleMarkNotificationRead(d.n.id); setShowNotificationPane(false); navigate(`/notifications/${encodeURIComponent(d.n.id)}`); }}
+                                className="relative w-full text-left flex items-start gap-3 pl-5 pr-4 py-3 cursor-pointer hover:bg-slate-50 transition-colors"
+                              >
+                                {unread && <span aria-label="ยังไม่อ่าน" className="absolute left-2 top-[22px] w-[7px] h-[7px] rounded-full bg-[#DC2626]" />}
+                                <span className="w-[34px] h-[34px] rounded-[10px] flex items-center justify-center shrink-0" style={{ backgroundColor: v.bg, color: v.fg }}><v.Icon size={17} /></span>
+                                <span className="flex-1 min-w-0">
+                                  <span className={`block text-[13px] leading-snug line-clamp-2 ${unread ? 'text-[#272220]' : 'text-[#6F6F6F]'}`}>
+                                    <span className="font-semibold">{d.n.title}</span>{' · '}
+                                    {richParts(d.n.message).map((p, i) => p.bold ? <b key={i} className="font-semibold">{p.text}</b> : <span key={i}>{p.text}</span>)}
+                                  </span>
+                                  {d.files[0] && (() => {
+                                    const tag = fileTag(d.files[0]);
+                                    return (
+                                      <span className="mt-1.5 flex items-center gap-2 rounded-xl border border-slate-200 px-2.5 py-1.5">
+                                        <span className="px-1 rounded text-[9px] font-bold text-white shrink-0" style={{ backgroundColor: tag.color }}>{tag.label}</span>
+                                        <span className="min-w-0 flex-1 truncate text-xs text-[#272220]">{d.files[0].name}</span>
+                                        {fileSize(d.files[0].fileSize) && <span className="shrink-0 text-[11px] text-[#6F6F6F]">{fileSize(d.files[0].fileSize)}</span>}
+                                        <Download size={13} className="shrink-0 text-slate-500" />
+                                      </span>
+                                    );
+                                  })()}
+                                  {d.quote && <span className="mt-1.5 block rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs text-[#515151] line-clamp-2">“{d.quote}”</span>}
+                                  {!d.files[0] && !d.quote && (d.dueLabel || d.project) && (
+                                    <span className="mt-1.5 inline-block max-w-full truncate rounded-md bg-slate-100 px-2 py-0.5 text-[11px] text-[#515151]">
+                                      {[d.dueLabel, d.project && `โครงการ ${d.project.title}`].filter(Boolean).join(' · ')}
+                                    </span>
+                                  )}
+                                  <span className="block text-[11px] text-[#6F6F6F] mt-1">{formatRelativeTimeTh(d.n.timestamp)}</span>
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  );
+                })}
               </div>
+
+              <button type="button" onClick={() => { setShowNotificationPane(false); navigate('/notifications'); }} className="shrink-0 h-11 border-t border-[#EDEEEF] text-[13px] font-medium text-[#6F6F6F] hover:text-[#272220] hover:bg-slate-50 inline-flex items-center justify-center gap-0.5 cursor-pointer">
+                ดูการแจ้งเตือนทั้งหมด <ChevronRight size={15} />
+              </button>
             </motion.div>
           )}
         </AnimatePresence>

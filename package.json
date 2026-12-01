@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
+    "test": "node --import tsx --test src/lib/reportModel.test.ts",
     "server:dev": "tsx watch server/index.ts",
     "server:start": "tsx server/index.ts",
     "deploy:vps": "bash scripts/deploy-vps-backend.sh",

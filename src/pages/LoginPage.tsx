@@ -6,7 +6,7 @@ export default function LoginPage() {
   const { handleLogin } = useAppData();
 
   useEffect(() => {
-    document.title = 'เข้าสู่ระบบ - WongWorkpath';
+    document.title = 'เข้าสู่ระบบ - SYNCZAG';
   }, []);
 
   return <Login onLogin={handleLogin} />;

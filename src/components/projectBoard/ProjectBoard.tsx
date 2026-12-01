@@ -1,8 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { ChevronDown, ChevronLeft, ChevronRight, Download, LayoutGrid, List, Plus, X } from 'lucide-react';
-import searchIcon from '../../../images/icon/Search pass.png';
+import { Download, Folder, Info, LayoutGrid, List, ListChecks, Lock, Plus, Search, X } from 'lucide-react';
+import { BTN_PRI } from '../ui/wp';
+import { openStandaloneTask } from './StandaloneTaskHost';
+import { useLocation, useSearchParams } from 'react-router-dom';
+import type { MyWorkFilter } from '../../lib/myWork';
+import { openTaskPopup } from '../../lib/taskPopup';
+import { PageEnter } from '../Motion';
+import MyWorkPanel, { myAssignedTasks } from './MyWorkPanel';
 import { useAppData } from '../../context/AppDataContext';
 import { Employee } from '../../types';
 import { canDeleteProject, canSeeAllProjects } from '../../lib/permissions';
@@ -11,142 +17,38 @@ import { isOwner, isResponsibleForProject, resolveValidIds } from '../../lib/own
 import { buildCsv, downloadCsv } from '../../lib/csv';
 import { useEscapeToClose } from '../../lib/useEscapeToClose';
 import { ProjectRow } from './types';
-import { STATUS_LABEL, PROJECT_PRIORITY_META, PROJECT_TYPE_META, PROJECT_STATUS_OPTIONS } from './statusMeta';
+import { STATUS_LABEL, PROJECT_PRIORITY_META, PROJECT_TYPE_META, TASK_STATUS_LABEL } from './statusMeta';
 import { displayName } from './CreateProjectModal';
-import StatusSummaryCards from './StatusSummaryCards';
-import StatusWidgetSettingsMenu from './StatusWidgetSettingsMenu';
-import { loadSelectedStatusIds, saveSelectedStatusIds } from './statusWidgetPrefs';
-import ProjectFilterTabs, { ProjectFilter } from './ProjectFilterTabs';
+import ProjectOverview, { OVERVIEW_ITEMS, OverviewKey, matchesOverview } from './ProjectOverview';
+import ProjectFilterMenu, { OTHER_FILTERS, SortBy } from './ProjectFilterMenu';
 import ProjectTable from './ProjectTable';
 import ProjectCard from './ProjectCard';
 import ProjectDetail from './ProjectDetail';
-import CreateProjectModal from './CreateProjectModal';
+import NewProjectWizard from './NewProjectWizard';
 import Tooltip from '../Tooltip';
+import PageFooter from '../PageFooter';
 import { isPhoneViewport } from '../../lib/viewport';
 
-type SortBy = 'newest' | 'oldest' | 'near_deadline' | 'progress' | 'name';
+// The redesign's tab row — the overview tiles minus "โครงการทั้งหมด", which the "ทั้งหมด" tab covers.
+const TAB_KEYS: OverviewKey[] = ['all', 'in_progress', 'pending_review', 'overdue', 'completed', 'draft'];
+const TAB_LABEL: Record<OverviewKey, string> = {
+  all: 'ทั้งหมด',
+  in_progress: STATUS_LABEL.in_progress,
+  pending_review: STATUS_LABEL.pending_review,
+  overdue: 'เกินกำหนด',
+  completed: STATUS_LABEL.completed,
+  draft: STATUS_LABEL.draft,
+};
+const OVERVIEW_KEYS = new Set<string>(OVERVIEW_ITEMS.map((i) => i.key));
+const MY_TASKS = 'my_tasks';
+// งานส่วนตัว (mockup 2569-11-30): a tab, not a sidebar menu. Needs a backend for tasks outside a project
+// (docs/handoff/task-lifecycle-backend.md §4) — until then the tab says so.
+const PRIVATE_TASKS = 'private_tasks';
 
-const SORT_OPTIONS: { value: SortBy; label: string }[] = [
-  { value: 'newest', label: 'ใหม่ไปเก่า' },
-  { value: 'oldest', label: 'เก่าไปใหม่' },
-  { value: 'near_deadline', label: 'ใกล้ครบกำหนด' },
-  { value: 'progress', label: 'ความคืบหน้า' },
-  { value: 'name', label: 'ชื่อ (ก-ฮ)' },
-];
-
-// Matches the "ทั้งหมด N รายการ • เรียงตาม: ..." result-count/sort control used in
-// CredentialVault and DocVault, so all three list pages share the same look and motion.
-function SortMenu({ value, onChange }: { value: SortBy; onChange: (v: SortBy) => void }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setIsOpen(false);
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  const selectedLabel = SORT_OPTIONS.find((o) => o.value === value)?.label;
-
-  return (
-    <div className="relative" ref={ref}>
-      <button
-        type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
-        className="flex items-center gap-2 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6537] focus-visible:ring-offset-1"
-      >
-        <span className="text-sm text-[#6F6F6F] leading-none mt-1">•</span>
-        <span className="text-sm text-[#6F6F6F] leading-none mt-0.5">เรียงตาม: {selectedLabel}</span>
-        <ChevronDown
-          size={14}
-          className={`text-[#272220] transition-transform duration-150 ease-out ${isOpen ? 'rotate-180' : ''}`}
-        />
-      </button>
-
-      <AnimatePresence>
-        {isOpen && (
-          <motion.div
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.15 }}
-            className="absolute left-0 top-full mt-1.5 w-40 bg-white border border-slate-200 rounded-xl shadow-lg py-2 z-20"
-          >
-            {SORT_OPTIONS.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                onClick={() => {
-                  onChange(option.value);
-                  setIsOpen(false);
-                }}
-                className={`w-full text-left px-3.5 py-2 text-sm cursor-pointer ${
-                  option.value === value ? 'bg-[#FF6537] text-white font-semibold' : 'text-slate-800 hover:bg-[#FEFAF9]'
-                }`}
-              >
-                {option.label}
-              </button>
-            ))}
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-}
-
-// Shared by both places pagination shows up (the result-count row and, again, next to the status
-// filter tabs right above the table — added there since scrolling down to actually read the table
-// left the top one out of reach) so the two copies can never drift out of sync with each other.
-function PaginationControls({
-  currentPage,
-  totalPages,
-  onPrev,
-  onNext,
-  onPage,
-}: {
-  currentPage: number;
-  totalPages: number;
-  onPrev: () => void;
-  onNext: () => void;
-  onPage: (page: number) => void;
-}) {
-  return (
-    <div className="flex justify-center items-center gap-1.5 shrink-0">
-      <button
-        onClick={onPrev}
-        disabled={currentPage === 1}
-        aria-label="หน้าก่อนหน้า"
-        className="w-9 h-9 lg:w-8 lg:h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-[#FF6537] hover:bg-orange-50 disabled:text-slate-300 disabled:hover:bg-white disabled:cursor-not-allowed cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6537] focus-visible:ring-offset-1"
-      >
-        <ChevronLeft size={16} />
-      </button>
-      {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
-        <button
-          key={pageNum}
-          onClick={() => onPage(pageNum)}
-          aria-label={`ไปหน้า ${pageNum}`}
-          aria-current={pageNum === currentPage ? 'page' : undefined}
-          className={`w-9 h-9 lg:w-8 lg:h-8 rounded-lg text-sm font-bold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6537] focus-visible:ring-offset-1 ${
-            pageNum === currentPage
-              ? 'bg-[#FF6537] text-white shadow-sm'
-              : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-          }`}
-        >
-          {pageNum}
-        </button>
-      ))}
-      <button
-        onClick={onNext}
-        disabled={currentPage === totalPages}
-        aria-label="หน้าถัดไป"
-        className="w-9 h-9 lg:w-8 lg:h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-[#FF6537] hover:bg-orange-50 disabled:text-slate-300 disabled:hover:bg-white disabled:cursor-not-allowed cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6537] focus-visible:ring-offset-1"
-      >
-        <ChevronRight size={16} />
-      </button>
-    </div>
-  );
+function matchesFilter(p: ProjectRow, filter: string): boolean {
+  if (OVERVIEW_KEYS.has(filter)) return matchesOverview(p, filter as OverviewKey);
+  if (filter === 'near_deadline') return p.daysUntilDue !== undefined && p.daysUntilDue >= 0 && p.daysUntilDue <= 2;
+  return p.status === filter;
 }
 
 interface ProjectBoardProps {
@@ -155,21 +57,28 @@ interface ProjectBoardProps {
   currentUserId: string;
 }
 
-const PAGE_SIZE = 3;
+const PAGE_SIZE = 4;
+// Cards sit 3 to a row on desktop, so a page holds two full rows instead of leaving a gap.
+const GRID_PAGE_SIZE = 6;
 
 export default function ProjectBoard({ employees, onCreateFolder, currentUserId }: ProjectBoardProps) {
   const [search, setSearch] = useState('');
-  // A 14-column table is unreadable on a phone, so phones start on the card view.
+  // A 7-column table is still unreadable on a phone, so phones start on the card view.
   const [view, setView] = useState<'list' | 'grid'>(() => (isPhoneViewport() ? 'grid' : 'list'));
-  const [filter, setFilter] = useState<ProjectFilter>('all');
+  // 'my_tasks' is the "งานของฉัน" tab (a task list, not a project filter) — reachable directly via
+  // /tasks?tab=my_tasks, which is also where the old /gantt menu now redirects.
+  const [searchParams] = useSearchParams();
+  // /tasks?work=<taskId> opens that task's ส่งงาน/ตรวจงาน page (TaskWorkflowView) over the board.
+  const workTaskId = searchParams.get('work');
+  useEffect(() => { if (workTaskId) { openTaskPopup(workTaskId); setFilter(MY_TASKS); } }, [workTaskId]);
+  // /tasks?task=<id> (e.g. from หน้าของฉัน): open that task's project, then the task's own detail page.
+  // The param is consumed once so coming back to the list later doesn't reopen it.
+  const openTaskParam = searchParams.get('task');
+  const myWorkFilter = searchParams.get('filter') as MyWorkFilter | null;
+  const [initialTaskId, setInitialTaskId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<string>(() => (searchParams.get('tab') === 'my_tasks' ? MY_TASKS : 'all'));
   const [sortBy, setSortBy] = useState<SortBy>('newest');
   const [currentPage, setCurrentPage] = useState(1);
-  // Which up-to-5 statuses the summary cards show — owned here rather than inside
-  // StatusSummaryCards because its settings button lives up in this page's toolbar.
-  const [selectedStatusIds, setSelectedStatusIds] = useState<string[]>(loadSelectedStatusIds);
-  useEffect(() => {
-    saveSelectedStatusIds(selectedStatusIds);
-  }, [selectedStatusIds]);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [actionToast, setActionToast] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
@@ -189,15 +98,10 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
     meetings,
     handleAddMeeting,
     handleUpdateMeeting,
-    handleAddProject,
     handleUpdateProject,
     handleDeleteProject,
     customProjectStatuses,
-    handleAddCustomProjectStatus,
-    handleDeleteCustomProjectStatus,
     customProjectTypes,
-    handleAddCustomProjectType,
-    handleDeleteCustomProjectType,
     handleAddProjectTask,
     handleUpdateProjectTask,
     handleDeleteProjectTask,
@@ -210,6 +114,25 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
     orgSections,
   } = useAppData();
   const selectedProject = projects.find((p) => p.id === taskSelectedProjectId) ?? null;
+  const [, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  useEffect(() => {
+    if (!openTaskParam) return;
+    const task = projectTasks.find((t) => t.id === openTaskParam);
+    if (!task) return; // tasks still loading — try again when they arrive
+    // งานเดี่ยว has no project page — open its popup right here.
+    if (!task.projectId) openTaskPopup(task.id);
+    else { setInitialTaskId(task.id); setTaskSelectedProjectId(task.projectId); }
+    const next = new URLSearchParams(searchParams);
+    next.delete('task');
+    setSearchParams(next, { replace: true, state: location.state });
+  }, [openTaskParam, projectTasks]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Forget the opened task once its project is closed (not on first render, which would wipe it before use).
+  const prevSelectedProjectId = useRef(taskSelectedProjectId);
+  useEffect(() => {
+    if (prevSelectedProjectId.current && !taskSelectedProjectId) setInitialTaskId(null);
+    prevSelectedProjectId.current = taskSelectedProjectId;
+  }, [taskSelectedProjectId]);
   const setSelectedProject = (row: ProjectRow | null) => setTaskSelectedProjectId(row?.id ?? null);
 
   const canDelete = currentUser ? canDeleteProject(currentUser) : false;
@@ -268,32 +191,63 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
     [projects, scope, currentUserId]
   );
 
-  // Record<string, number> (not Record<ProjectStatus, number>) since a project's status can now
-  // also be a custom status id — every built-in and every known custom status is seeded at 0 so
-  // its card can render even with no projects on it yet, plus whatever other status strings
-  // actually appear on a project (covers an orphaned/unknown one gracefully too).
-  const counts = useMemo(() => {
-    const base: Record<string, number> = {};
-    PROJECT_STATUS_OPTIONS.forEach((s) => { base[s] = 0; });
-    customProjectStatuses.forEach((s) => { base[s.id] = 0; });
-    scopedProjects.forEach((p) => {
-      base[p.status] = (base[p.status] ?? 0) + 1;
-    });
-    return base;
-  }, [scopedProjects, customProjectStatuses]);
-
-  const hasNearDeadline = useMemo(
-    () => scopedProjects.some((p) => p.daysUntilDue !== undefined && p.daysUntilDue <= 2),
+  // The overview tiles count the whole scope ("ของฉัน"/"ทั้งหมด"); the tabs and the filter menu's
+  // counts follow the search box too, so a tab's number always equals the rows it would show.
+  const overviewCounts = useMemo(
+    () => Object.fromEntries(OVERVIEW_ITEMS.map(({ key }) => [key, scopedProjects.filter((p) => matchesOverview(p, key)).length])) as Record<OverviewKey, number>,
     [scopedProjects]
   );
 
-  const filteredRows = useMemo(() => {
-    const rows = scopedProjects.filter((p) => {
-      if (search.trim() && !p.title.toLowerCase().includes(search.trim().toLowerCase())) return false;
-      if (filter === 'all') return true;
-      if (filter === 'near_deadline') return p.daysUntilDue !== undefined && p.daysUntilDue <= 2;
-      return p.status === filter;
+  // Search matches the code, the title and the main owners' names — the placeholder promises all three.
+  const searchedProjects = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return scopedProjects;
+    const nameOf = new Map(employees.map((e) => [e.id, `${displayName(e)} ${e.name}`.toLowerCase()]));
+    return scopedProjects.filter(
+      (p) =>
+        p.title.toLowerCase().includes(q) ||
+        p.code.toLowerCase().includes(q) ||
+        p.ownerEmployeeIds.some((id) => nameOf.get(id)?.includes(q))
+    );
+  }, [scopedProjects, search, employees]);
+
+  const tabCounts = useMemo(() => {
+    const out: Record<string, number> = {};
+    [...TAB_KEYS, ...OTHER_FILTERS.map((f) => f.value), ...customProjectStatuses.map((s) => s.id)].forEach((key) => {
+      out[key] = searchedProjects.filter((p) => matchesFilter(p, key)).length;
     });
+    return out;
+  }, [searchedProjects, customProjectStatuses]);
+
+  const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+  // "ขั้นตอน" on each grid card: finished tasks / all tasks of that project.
+  const stepsByProject = useMemo(() => {
+    const out = new Map<string, { done: number; total: number }>();
+    for (const t of projectTasks) {
+      const s = out.get(t.projectId) ?? { done: 0, total: 0 };
+      s.total += 1;
+      if (t.status === 'done') s.done += 1;
+      out.set(t.projectId, s);
+    }
+    return out;
+  }, [projectTasks]);
+  const myTaskCount = useMemo(
+    () => myAssignedTasks(projectTasks, scope === 'all' ? null : currentUserId, search, projectById).length,
+    [projectTasks, currentUserId, search, projectById, scope]
+  );
+  const isMyTasks = filter === MY_TASKS;
+  const isPrivate = filter === PRIVATE_TASKS;
+  // งานส่วนตัว: the server only sends a private task to its creator and its doer.
+  const privateTasks = useMemo(() => projectTasks.filter((t) => t.visibility === 'private')
+    .sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || (a.dueDateISO ?? '9999').localeCompare(b.dueDateISO ?? '9999')), [projectTasks]);
+
+  const changeFilter = (next: string) => {
+    setFilter(next);
+    setCurrentPage(1);
+  };
+
+  const filteredRows = useMemo(() => {
+    const rows = searchedProjects.filter((p) => matchesFilter(p, filter));
 
     // A project's own id is `PROJ_<created-at-epoch-ms>` (server-generated, or client-pre-generated
     // for the "create matching Drive folder" flow — same format either way) — no separate sortable
@@ -315,10 +269,11 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
       sorted.sort((a, b) => a.title.localeCompare(b.title, 'th'));
     }
     return sorted;
-  }, [scopedProjects, search, filter, sortBy]);
+  }, [searchedProjects, filter, sortBy]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
-  const paginatedRows = filteredRows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const pageSize = view === 'grid' ? GRID_PAGE_SIZE : PAGE_SIZE;
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const paginatedRows = filteredRows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   // Snap back to the last page that still has items once a filter/search/sort change (or a
   // deletion) empties out the current page — same pattern as CredentialVault's own pager.
@@ -338,6 +293,16 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
   // Exports the currently-filtered result set (not just the current page) — a report should
   // reflect what the user searched/filtered for, not an incidental screen-sized slice of it.
   const handleExportCsv = () => {
+    if (isMyTasks) {
+      const tasks = myAssignedTasks(projectTasks, scope === 'all' ? null : currentUserId, search, projectById);
+      const headers = ['โปรเจกต์', 'รหัสโปรเจกต์', 'งาน', 'สถานะ', 'ความคืบหน้า (%)', 'วันที่เริ่ม', 'กำหนดส่ง'];
+      const rows = tasks.map((t) => {
+        const p = projectById.get(t.projectId);
+        return [p?.title ?? '', p?.code ?? '', t.title, TASK_STATUS_LABEL[t.status], t.progress, t.startDate ?? '', t.dueDate ?? ''];
+      });
+      downloadCsv(`${scope === 'all' ? 'งานทั้งหมด' : 'งานของฉัน'}-${new Date().toISOString().slice(0, 10)}.csv`, buildCsv(headers, rows));
+      return;
+    }
     const headers = ['รหัส', 'เรื่อง', 'รายละเอียด', 'ประเภทโครงการ', 'ตัวย่อชื่อโครงการ', 'งบประมาณ', 'ระดับความสำคัญ', 'ผู้รับผิดชอบหลัก', 'ความคืบหน้า (%)', 'วันที่เริ่ม', 'วันที่สิ้นสุด', 'สร้างเมื่อ', 'สถานะ'];
     const rows = filteredRows.map((row) => {
       const owners = row.ownerEmployeeIds.map((id) => employees.find((e) => e.id === id)).filter((e): e is Employee => Boolean(e));
@@ -360,8 +325,11 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
     downloadCsv(`โครงการ-${new Date().toISOString().slice(0, 10)}.csv`, buildCsv(headers, rows));
   };
 
+  // (old /tasks?work=<id> links open the task popup — see the effect above)
+
   if (selectedProject) {
     return (
+      <PageEnter key={selectedProject.id}>
       <ProjectDetail
         row={selectedProject}
         tasks={projectTasks.filter((t) => t.projectId === selectedProject.id)}
@@ -369,6 +337,7 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
         employees={employees}
         currentUserId={currentUserId}
         initialTab={taskSelectedTab}
+        initialTaskId={initialTaskId}
         onAddTask={handleAddProjectTask}
         onUpdateTask={handleUpdateProjectTask}
         onDeleteTask={handleDeleteProjectTask}
@@ -389,161 +358,159 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
         orgSections={orgSections}
         isExecutive={isExecutive}
       />
+      </PageEnter>
     );
   }
 
+  // A filter picked from the "ตัวกรอง" menu (พัก/ยกเลิก/ไอเดีย/custom/ใกล้ครบกำหนด) has no tab of its
+  // own — it shows as an extra removable tab at the end so it's never an invisible filter.
+  const extraFilterLabel = TAB_KEYS.includes(filter as OverviewKey) || isMyTasks
+    ? null
+    : filter === 'near_deadline'
+      ? 'ใกล้ครบกำหนด'
+      : STATUS_LABEL[filter];
+
   return (
-    <div className="space-y-6">
-      {/* Sticky under Header (same pattern as EmployeeManagement/Dashboard) so the search/toolbar
-          row stays put while the status cards and table scroll under it. */}
-      <div className="sticky -top-4 sm:-top-6 lg:-top-3.75 z-30 bg-[#F6F6F6] pt-1">
-      <div className="flex flex-col lg:flex-row gap-3 lg:items-center">
-        {/* Search grows up to its old fixed 550px but yields width first — the button group
-            (min-w-max) never shrinks below its content, so all 4 actions stay on one line. */}
-        <div className="relative w-full lg:flex-1 lg:max-w-137.5 lg:min-w-0">
-          <img src={searchIcon} alt="" className="absolute left-3 top-1/2 -translate-y-1/2 mt-px w-3.5 h-5 object-contain" />
+    <div className="space-y-4">
+      {/* SYNCZAG mockup (2569-11-26): โครงการ | งานทั้งหมด on top; one card holds tabs, toolbar, list and pager. */}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+        <div className="inline-flex p-1 rounded-xl bg-soft-2 w-fit" role="tablist" aria-label="มุมมอง">
+          {([['all', 'โครงการ', Folder], [MY_TASKS, 'งานทั้งหมด', ListChecks], [PRIVATE_TASKS, 'งานส่วนตัว', Lock]] as const).map(([view, label, Icon]) => {
+            const on = view === MY_TASKS ? isMyTasks : view === PRIVATE_TASKS ? isPrivate : !isMyTasks && !isPrivate;
+            const tasksView = view === MY_TASKS;
+            return (
+              <button key={label} type="button" role="tab" aria-selected={on} onClick={() => changeFilter(view)}
+                className={`relative inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[13px] font-semibold cursor-pointer transition-colors ${on ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
+                {on && <motion.span layoutId="board-view" className="absolute inset-0 rounded-lg bg-white shadow-[0_1px_2px_rgba(16,24,40,.12)]" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
+                <Icon size={15} className="relative" /><span className="relative">{label}</span>
+                {tasksView && <span className="relative ml-0.5 rounded-full bg-soft px-1.5 text-[11px] tabular-nums">{myTaskCount}</span>}
+              </button>
+            );
+          })}
+        </div>
+        <div className={`relative w-full sm:ml-auto sm:max-w-80 ${isPrivate ? 'hidden' : ''}`}>
+          <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-3 pointer-events-none" />
           <input
             type="text"
             value={search}
             onChange={(e) => { setSearch(e.target.value); setCurrentPage(1); }}
-            placeholder="ค้นหาโครงการ..."
-            className="w-full h-10 pl-9 pr-9 bg-white border border-slate-200 rounded-xl text-[13px] font-normal focus:outline-none focus:border-[#FF6537]"
+            placeholder={isMyTasks ? 'ค้นหาเลขงาน ชื่องาน หรือโครงการ' : 'ค้นหาชื่อหรือรหัสโครงการ'}
+            aria-label="ค้นหา"
+            className="w-full h-9 pl-10 pr-9 bg-white border border-line-2 rounded-[10px] text-[13px] placeholder:text-[#767676] focus:outline-none focus:border-ink-3"
           />
           {search && (
-            <Tooltip content="ล้างคำค้นหา">
-              <button
-                type="button"
-                onClick={() => setSearch('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800 cursor-pointer"
-                aria-label="ล้างคำค้นหา"
-              >
-                <X size={15} />
-              </button>
-            </Tooltip>
+            <button type="button" onClick={() => setSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink cursor-pointer" aria-label="ล้างคำค้นหา"><X size={15} /></button>
           )}
         </div>
-
-        <div className="flex items-center gap-3 flex-wrap lg:flex-nowrap lg:flex-1 lg:min-w-max">
-          <div className="flex items-center gap-0.5 bg-white border border-slate-200 rounded-xl p-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => { setScope('mine'); setCurrentPage(1); }}
-              className={`px-3 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-                scope === 'mine' ? 'bg-[#FF6537] text-white' : 'text-[#6F6F6F] hover:text-[#272220]'
-              }`}
-            >
-              ของฉัน
-            </button>
-            <button
-              type="button"
-              onClick={() => { setScope('all'); setCurrentPage(1); }}
-              className={`px-3 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-                scope === 'all' ? 'bg-[#FF6537] text-white' : 'text-[#6F6F6F] hover:text-[#272220]'
-              }`}
-            >
-              ทั้งหมด
-            </button>
-          </div>
-
-          <div className="flex items-center gap-0.5 bg-white border border-slate-200 rounded-xl p-1 shrink-0">
-            <Tooltip content="มุมมองตาราง">
-              <button
-                type="button"
-                onClick={() => setView('list')}
-                className={`w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6537] focus-visible:ring-offset-1 ${
-                  view === 'list' ? 'bg-[#FF6537] text-white' : 'text-[#6F6F6F] hover:text-[#272220]'
-                }`}
-                aria-label="มุมมองตาราง"
-              >
-                <List size={15} />
-              </button>
-            </Tooltip>
-            <Tooltip content="มุมมองการ์ด">
-              <button
-                type="button"
-                onClick={() => setView('grid')}
-                className={`w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6537] focus-visible:ring-offset-1 ${
-                  view === 'grid' ? 'bg-[#FF6537] text-white' : 'text-[#6F6F6F] hover:text-[#272220]'
-                }`}
-                aria-label="มุมมองการ์ด"
-              >
-                <LayoutGrid size={15} />
-              </button>
-            </Tooltip>
-          </div>
-
-          <StatusWidgetSettingsMenu
-            selectedIds={selectedStatusIds}
-            onChangeSelected={setSelectedStatusIds}
-            customStatuses={customProjectStatuses}
-            onAddCustomStatus={handleAddCustomProjectStatus}
-            onDeleteCustomStatus={handleDeleteCustomProjectStatus}
-          />
-
-          <Tooltip content="ส่งออกเป็น CSV">
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="bg-white hover:bg-slate-50 text-[#272220] text-sm font-bold px-4 h-10 rounded-xl border border-[#E5E5E5] flex items-center justify-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap lg:ml-auto transition-colors"
-            >
-              <Download size={16} />
-              Export CSV
-            </button>
-          </Tooltip>
-
-          <button
-            type="button"
-            onClick={() => setIsCreateModalOpen(true)}
-            className="bg-[#FF6537] hover:opacity-90 text-white text-sm font-bold px-4 h-10 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap transition-colors max-sm:w-full"
-          >
-            <Plus size={16} />
-            สร้างโครงการใหม่
-          </button>
-        </div>
-      </div>
-      </div>
-
-      <div className="flex items-center gap-2">
-        <p className="font-normal text-[16px] text-[#6F6F6F] leading-none">ทั้งหมด {filteredRows.length} โครงการ</p>
-        <SortMenu value={sortBy} onChange={(v) => { setSortBy(v); setCurrentPage(1); }} />
-      </div>
-
-      <StatusSummaryCards counts={counts} selectedIds={selectedStatusIds} />
-
-      <div className="flex items-center justify-between gap-2">
-        {/* min-w-0 lets this shrink below its content's natural width — without it, a flex row's
-            default min-width:auto would push the pagination controls off to the side (or force
-            the whole row to overflow) once there are enough tabs/custom statuses to fill the row,
-            instead of letting the tabs' own overflow-x-auto handle it. */}
-        <div className="min-w-0">
-          <ProjectFilterTabs
-            active={filter}
-            onChange={(v) => { setFilter(v); setCurrentPage(1); }}
-            hasNearDeadline={hasNearDeadline}
-            customStatuses={customProjectStatuses}
-          />
-        </div>
-        <PaginationControls
-          currentPage={currentPage}
-          totalPages={totalPages}
-          onPrev={() => setCurrentPage((p) => Math.max(1, p - 1))}
-          onNext={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-          onPage={setCurrentPage}
-        />
-      </div>
-
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={filter}
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -10 }}
-          transition={{ duration: 0.2, ease: 'easeOut' }}
+        <button
+          type="button"
+          onClick={() => setIsCreateModalOpen(true)}
+          className="lg:hidden inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-[10px] bg-brand hover:bg-brand-hover text-white text-[13px] font-semibold cursor-pointer"
         >
-          {filteredRows.length === 0 ? (
-            <div className="bg-white border border-slate-100 rounded-2xl p-10 text-center text-slate-500 text-sm">
-              {projects.length === 0 ? 'ยังไม่มีโครงการในระบบ' : 'ไม่พบรายการที่ตรงกับการค้นหา'}
+          <Plus size={16} /> สร้างโครงการ
+        </button>
+      </div>
+
+      {isPrivate ? (
+        <section className="bg-white rounded-2xl border border-line shadow-card overflow-hidden">
+          <div className="flex items-center justify-between gap-3 px-[18px] py-3.5 border-b border-line">
+            <h2 className="inline-flex items-center gap-2 text-[15px] font-bold text-ink"><Lock size={16} className="text-ink-3" /> งานส่วนตัว <span className="text-[12.5px] font-normal text-ink-3 tabular-nums">{privateTasks.length}</span></h2>
+            <button type="button" onClick={() => openStandaloneTask({ private: true })} className={BTN_PRI}><Plus size={15} /> จดงานส่วนตัว</button>
+          </div>
+          {privateTasks.length === 0 ? (
+            <p className="px-6 py-12 text-center text-[13px] text-ink-3">ยังไม่มีงานส่วนตัว · เห็นแค่คุณกับคนทำ</p>
+          ) : (
+            <ul className="divide-y divide-line">
+              {privateTasks.map((t) => {
+                const done = t.status === 'done';
+                return (
+                  <li key={t.id}>
+                    <button type="button" onClick={() => openTaskPopup(t.id)} className="w-full flex items-center gap-3 px-[18px] py-3 text-left hover:bg-soft cursor-pointer">
+                      <span className={`w-4 h-4 rounded-[5px] border-[1.5px] shrink-0 ${done ? 'bg-[#00A99D] border-[#00A99D]' : 'border-line-2'}`} aria-hidden />
+                      <span className="min-w-0 flex-1">
+                        <span className={`block text-[14px] truncate ${done ? 'line-through text-ink-3' : 'text-ink font-semibold'}`}>{t.title}</span>
+                        <small className="block text-[12px] text-ink-3">{t.dueDate ? `ส่งภายใน ${t.dueDate}` : 'ไม่มีกำหนดส่ง'}{t.assigneeEmployeeIds.some((id) => id !== currentUserId) ? ' · มีคนทำร่วม' : ''}</small>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      ) : isMyTasks ? (
+        <MyWorkPanel search={search} scope={scope} presetFilter={myWorkFilter} onSelectProject={setTaskSelectedProjectId} />
+      ) : (
+        <section className="bg-white rounded-2xl border border-line shadow-card overflow-hidden">
+          {/* Status tabs (underline) */}
+          <div role="tablist" aria-label="กรองตามสถานะ" className="hidden sm:flex items-center gap-1 px-3.5 border-b border-line overflow-x-auto scrollbar-none">
+            {TAB_KEYS.map((key) => {
+              const active = filter === key;
+              return (
+                <button key={key} type="button" role="tab" aria-selected={active} onClick={() => changeFilter(key)}
+                  className={`relative px-3 py-3 text-[13px] font-medium whitespace-nowrap cursor-pointer transition-colors ${active ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
+                  {TAB_LABEL[key]} <span className="ml-1 rounded-full bg-soft-2 px-1.5 text-[11px] tabular-nums">{tabCounts[key] ?? 0}</span>
+                  {active && <motion.span layoutId="board-tab" className="absolute left-2.5 right-2.5 -bottom-px h-0.5 rounded bg-brand" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
+                </button>
+              );
+            })}
+            {extraFilterLabel && (
+              <span role="tab" aria-selected="true" className="relative inline-flex items-center gap-1 px-3 py-3 text-[13px] font-medium text-ink whitespace-nowrap">
+                {extraFilterLabel} <span className="ml-1 rounded-full bg-soft-2 px-1.5 text-[11px] tabular-nums">{tabCounts[filter] ?? 0}</span>
+                <button type="button" onClick={() => changeFilter('all')} aria-label="ล้างตัวกรองนี้" className="p-0.5 rounded hover:bg-soft cursor-pointer"><X size={13} /></button>
+                <span className="absolute left-2.5 right-2.5 -bottom-px h-0.5 rounded bg-brand" />
+              </span>
+            )}
+          </div>
+
+          {/* Toolbar */}
+          <div className="flex flex-wrap items-center gap-2 px-3.5 py-3">
+            <select
+              aria-label="กรองตามสถานะ"
+              value={filter}
+              onChange={(e) => changeFilter(e.target.value)}
+              className="sm:hidden min-w-0 flex-1 h-9 pl-2.5 pr-1 rounded-[10px] border border-line-2 bg-white text-[13px] font-semibold text-ink focus:outline-none"
+            >
+              {TAB_KEYS.map((key) => <option key={key} value={key}>{TAB_LABEL[key]} ({tabCounts[key] ?? 0})</option>)}
+              {extraFilterLabel && <option value={filter}>{extraFilterLabel} ({tabCounts[filter] ?? 0})</option>}
+            </select>
+            <ProjectFilterMenu
+              sortBy={sortBy}
+              onSortChange={(v) => { setSortBy(v); setCurrentPage(1); }}
+              filter={filter}
+              onFilterChange={changeFilter}
+              otherCounts={tabCounts}
+              customStatuses={customProjectStatuses}
+            />
+            <button type="button" onClick={handleExportCsv} className="inline-flex items-center gap-1.5 h-9 px-3 rounded-[10px] border border-line-2 bg-white text-[13px] font-semibold text-ink hover:bg-soft cursor-pointer">
+              <Download size={15} /> Export<span className="hidden sm:inline"> CSV</span>
+            </button>
+            <div className="ml-auto flex items-center gap-1.5">
+              <div className="inline-flex p-1 rounded-[10px] bg-soft-2">
+                {(['all', 'mine'] as const).map((value) => (
+                  <button key={value} type="button" onClick={() => { setScope(value); setCurrentPage(1); }} aria-pressed={scope === value}
+                    className={`relative h-7 px-3 rounded-md text-[12.5px] font-semibold cursor-pointer ${scope === value ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
+                    {scope === value && <motion.span layoutId="board-scope" className="absolute inset-0 rounded-md bg-white shadow-[0_1px_2px_rgba(16,24,40,.12)]" />}
+                    <span className="relative">{value === 'mine' ? 'ของฉัน' : 'ทั้งหมด'}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="inline-flex p-1 rounded-[10px] bg-soft-2">
+                {([['list', 'ตาราง', List], ['grid', 'การ์ด', LayoutGrid]] as const).map(([value, label, Icon]) => (
+                  <Tooltip key={value} content={`มุมมอง${label}`}>
+                    <button type="button" onClick={() => { setView(value); setCurrentPage(1); }} aria-pressed={view === value} aria-label={`มุมมอง${label}`}
+                      className={`relative w-8 h-7 rounded-md flex items-center justify-center cursor-pointer ${view === value ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
+                      {view === value && <motion.span layoutId="board-viewmode" className="absolute inset-0 rounded-md bg-white shadow-[0_1px_2px_rgba(16,24,40,.12)]" />}
+                      <Icon size={15} className="relative" />
+                    </button>
+                  </Tooltip>
+                ))}
+              </div>
             </div>
+          </div>
+
+          {filteredRows.length === 0 ? (
+            <p className="px-5 py-12 text-center text-sm text-ink-3 border-t border-line">{projects.length === 0 ? 'ยังไม่มีโครงการในระบบ' : 'ไม่พบโครงการที่ตรงกับการค้นหา/ตัวกรอง'}</p>
           ) : view === 'list' ? (
             <ProjectTable
               rows={paginatedRows}
@@ -551,57 +518,31 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
               onViewDetail={setSelectedProject}
               canDelete={canDelete}
               onDelete={(row) => setDeleteTarget({ id: row.id, title: row.title })}
-              onUpdatePriority={(row, priority) => handleUpdateProject(row.id, { priority })}
-              currentUserId={currentUserId}
-              isExecutive={isExecutive}
             />
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 p-4 border-t border-line">
               {paginatedRows.map((row) => (
-                <ProjectCard key={row.id} row={row} employees={employees} onViewDetail={() => setSelectedProject(row)} />
+                <ProjectCard key={row.id} row={row} employees={employees} steps={stepsByProject.get(row.id) ?? { done: 0, total: 0 }} onViewDetail={() => setSelectedProject(row)} />
               ))}
             </div>
           )}
-        </motion.div>
-      </AnimatePresence>
+          {filteredRows.length > 0 && (
+            <div className="px-4 py-3 border-t border-line">
+              <PageFooter page={currentPage} totalPages={totalPages} onPage={setCurrentPage} totalItems={filteredRows.length} pageSize={pageSize} prefix="แสดง " label="แบ่งหน้าโครงการ" />
+            </div>
+          )}
+        </section>
+      )}
 
-      <CreateProjectModal
-        isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
-        getNextCodePreview={(abbreviation, type) => {
-          if (!abbreviation || !type) return 'จะสร้างอัตโนมัติ';
-          const yy = String((new Date().getFullYear() + 543) % 100).padStart(2, '0');
-          const yearCodePattern = new RegExp(`-${yy}-[A-Za-z]+-(\\d+)$`);
-          const seqNumbers = projects
-            .map((p) => Number(p.code.match(yearCodePattern)?.[1]))
-            .filter((n) => !Number.isNaN(n));
-          const next = (seqNumbers.length ? Math.max(...seqNumbers) : 0) + 1;
-          return `${abbreviation}-${yy}-${type}-${String(next).padStart(3, '0')}`;
-        }}
-        onCreate={(payload) => handleAddProject({ ...payload, createdBy: currentUserId })}
-        onCreated={(title, folderCreated) =>
-          showActionToast(
-            folderCreated
-              ? `สร้างโครงการ "${title}" และโฟลเดอร์เอกสารสำเร็จแล้ว`
-              : `สร้างโครงการ "${title}" สำเร็จแล้ว`
-          )
-        }
-        employees={employees}
-        existingTitles={projects.map((p) => p.title)}
-        customStatuses={customProjectStatuses}
-        customTypes={customProjectTypes}
-        onAddCustomType={handleAddCustomProjectType}
-        onDeleteCustomType={handleDeleteCustomProjectType}
-        projects={projects}
-      />
+      <NewProjectWizard isOpen={isCreateModalOpen} onClose={() => setIsCreateModalOpen(false)} onCreated={showActionToast} />
 
       {actionToast && (
-        <div className="fixed bottom-6 right-6 z-50">
+        <div className="fixed left-1/2 -translate-x-1/2 bottom-[84px] sm:bottom-auto sm:top-4 z-50 max-w-[calc(100vw-2rem)]">
           <div className="bg-slate-900 text-white rounded-xl shadow-xl px-5 py-3.5 flex items-center gap-4">
             <span className="text-sm">{actionToast}</span>
             <button
               onClick={() => setActionToast(null)}
-              className="text-[#FF9776] font-semibold text-sm hover:underline cursor-pointer shrink-0"
+              className="text-[#7FB0FF] font-semibold text-sm hover:underline cursor-pointer shrink-0"
             >
               ปิด
             </button>
@@ -654,7 +595,7 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
                         value={deleteReason}
                         onChange={(e) => setDeleteReason(e.target.value)}
                         placeholder="เหตุผลที่ขอลบ..."
-                        className="w-full p-2.5 text-xs border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#FF6537]"
+                        className="w-full p-2.5 text-xs border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
                       />
                     )}
                   </>

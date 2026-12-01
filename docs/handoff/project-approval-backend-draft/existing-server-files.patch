@@ -1,0 +1,181 @@
+diff --git a/server/index.ts b/server/index.ts
+index 51acacb..25aa6cd 100644
+--- a/server/index.ts
++++ b/server/index.ts
+@@ -15,6 +15,7 @@ import { documentsRouter } from './routes/documents.ts';
+ import { orgStructureRouter } from './routes/org-structure.ts';
+ import { auditLogsRouter } from './routes/audit-logs.ts';
+ import { deadlineRemindersRouter } from './routes/deadline-reminders.ts';
++import { projectApprovalsRouter } from './routes/project-approvals.ts';
+ import { assertDbConnection } from './db.ts';
+ import { requireAuth } from './lib/auth.ts';
+ 
+@@ -57,6 +58,7 @@ app.use('/api/documents', documentsRouter);
+ app.use('/api/org-structure', orgStructureRouter);
+ app.use('/api/audit-logs', auditLogsRouter);
+ app.use('/api/deadline-reminders', deadlineRemindersRouter);
++app.use('/api/project-approvals', projectApprovalsRouter);
+ 
+ // Last resort for anything a route didn't catch itself (Express 4 never forwards a rejected async
+ // handler here on its own, but a sync throw or an explicit next(err) lands in this).
+diff --git a/server/routes/change-requests.ts b/server/routes/change-requests.ts
+index 8f01efb..d476a58 100644
+--- a/server/routes/change-requests.ts
++++ b/server/routes/change-requests.ts
+@@ -7,6 +7,7 @@ import { applyProjectFields, deleteProjectCascade } from './projects.ts';
+ import { applyTaskFields, deleteTaskCascade } from './project-tasks.ts';
+ import { applyEmployeeFields } from './employees.ts';
+ import { isOwner, isExecutiveActor, isEmployeeManagerActor, resolveValidOwnerIds } from '../lib/ownership.ts';
++import { changeRequestApprovalError } from '../lib/projectApproval.ts';
+ 
+ export const changeRequestsRouter = Router();
+ 
+@@ -99,6 +100,11 @@ changeRequestsRouter.post('/', async (req, res) => {
+     if (existingPending) {
+       return res.status(409).json({ message: 'มีคำขอรออนุมัติอยู่แล้วสำหรับรายการนี้' });
+     }
++    // อนุมัติโครงการ: a change request can't be used to skip ผู้บริหาร's project approval either.
++    if (b.requestType === 'edit') {
++      const approvalError = await changeRequestApprovalError(b.entityType, b.entityId, b.proposedChanges, await isExecutiveActor(req.actorId));
++      if (approvalError) return res.status(403).json({ message: approvalError });
++    }
+ 
+     const id = newId('CHANGEREQ');
+     const now = nowBangkokDateTime();
+@@ -171,6 +177,8 @@ changeRequestsRouter.put('/:id/decide', async (req, res) => {
+     if (b.decision === 'approve') {
+       if (existing.request_type === 'edit') {
+         const proposedChanges = existing.proposed_changes ? JSON.parse(existing.proposed_changes) : {};
++        const approvalError = await changeRequestApprovalError(existing.entity_type, existing.entity_id, proposedChanges, await isExecutiveActor(req.actorId));
++        if (approvalError) return res.status(403).json({ message: approvalError });
+         if (existing.entity_type === 'project') {
+           await applyProjectFields(existing.entity_id, proposedChanges);
+         } else if (existing.entity_type === 'employee') {
+diff --git a/server/routes/project-tasks.ts b/server/routes/project-tasks.ts
+index e9ab4b5..aa2a974 100644
+--- a/server/routes/project-tasks.ts
++++ b/server/routes/project-tasks.ts
+@@ -4,6 +4,7 @@ import { pool, withTransaction } from '../db.ts';
+ import { nowBangkokDateTime, formatThaiDateShort, daysUntilBangkokDate } from '../lib/datetime.ts';
+ import { newId } from '../lib/ids.ts';
+ import { isOwner, isExecutiveActor, resolveValidOwnerIds, isEmployeeManagerActor } from '../lib/ownership.ts';
++import { isApprovalGated, projectStatusOf, taskStatusChangeError } from '../lib/projectApproval.ts';
+ 
+ export const projectTasksRouter = Router();
+ 
+@@ -134,7 +135,7 @@ projectTasksRouter.post('/', async (req, res) => {
+   if (!t.projectId || typeof t.projectId !== 'string') {
+     return res.status(400).json({ message: 'ไม่พบโครงการของงานนี้' });
+   }
+-  const status = STATUSES.includes(t.status) ? t.status : 'todo';
++  const requestedStatus = STATUSES.includes(t.status) ? t.status : 'todo';
+   const priority = PRIORITIES.includes(t.priority) ? t.priority : null;
+   const checklist = sanitizeChecklist(t.checklist);
+   const assigneeIds = sanitizeIds(t.assigneeEmployeeIds);
+@@ -150,6 +151,12 @@ projectTasksRouter.post('/', async (req, res) => {
+       }
+     }
+ 
++    // อนุมัติโครงการ: planning tasks in an unapproved project is fine, but they all start (and stay)
++    // ยังไม่เริ่ม — AddTaskModal may have predicted กำลังทำ from the start date, so this quietly
++    // corrects it instead of refusing the whole task.
++    const projectStatus = await projectStatusOf(t.projectId);
++    const status = isApprovalGated(projectStatus) ? 'todo' : requestedStatus;
++
+     const id = newId('PTASK');
+     const now = nowBangkokDateTime();
+     await pool.query(
+@@ -165,12 +172,9 @@ projectTasksRouter.post('/', async (req, res) => {
+       ]
+     );
+ 
+-    // A project sitting at 'draft' clearly isn't a draft anymore once real work exists under
+-    // it — auto-promote it the moment its first task/subtask is created. Done here (not via the
+-    // public PUT /api/projects/:id) so it's never blocked by that route's ownership gate: whoever
+-    // just created this task might not be one of the project's owners, and this is a system-
+-    // triggered side effect of an already-unrestricted action (creating a task), not a user edit.
+-    await pool.query(`UPDATE project SET status = 'in_progress', updated_at = ? WHERE id = ? AND status = 'draft'`, [now, t.projectId]);
++    // (Removed with อนุมัติโครงการ: adding the first task used to auto-promote a ร่าง project to
++    // กำลังดำเนินการ. A project now only leaves ร่าง through ผู้บริหาร's approval — see
++    // project-approvals.ts — so planning its tasks must not start it.)
+ 
+     // A brand-new subtask makes its parent "have subtasks" for the first time (or just adds one
+     // more) — recompute right away rather than waiting for some later edit to notice.
+@@ -279,6 +283,9 @@ projectTasksRouter.put('/:id', async (req, res) => {
+     if (!existing.parent_task_id && !isOwner(validOwnerIds, t.actorEmployeeId) && !(await isExecutiveActor(t.actorEmployeeId))) {
+       return res.status(409).json({ message: 'ต้องขออนุมัติจากผู้รับผิดชอบก่อนจึงจะแก้ไขได้', requiresApproval: true });
+     }
++    // อนุมัติโครงการ: no starting/submitting work until ผู้บริหาร has approved the project.
++    const approvalError = await taskStatusChangeError(req.params.id, t.status);
++    if (approvalError) return res.status(403).json({ message: approvalError });
+ 
+     const row = await applyTaskFields(req.params.id, t, req.actorId);
+     if (!row) return res.status(400).json({ message: 'ไม่มีข้อมูลที่จะอัปเดต' });
+diff --git a/server/routes/projects.ts b/server/routes/projects.ts
+index c10af68..7629e03 100644
+--- a/server/routes/projects.ts
++++ b/server/routes/projects.ts
+@@ -6,6 +6,7 @@ import { customStatusIds } from './project-custom-statuses.ts';
+ import { customTypeIds } from './project-custom-types.ts';
+ import { isOwner, isExecutiveActor, isProjectDeleterActor, resolveValidOwnerIds } from '../lib/ownership.ts';
+ import { newId } from '../lib/ids.ts';
++import { projectStatusChangeError } from '../lib/projectApproval.ts';
+ import { toLinkedDoc, SELECT_FIELDS as DOCUMENT_SELECT_FIELDS, type DocumentRowDb } from './documents.ts';
+ 
+ export const projectsRouter = Router();
+@@ -186,7 +187,13 @@ projectsRouter.post('/', async (req, res) => {
+   const createFolderName = typeof p.createFolderName === 'string' ? p.createFolderName.trim() : '';
+ 
+   try {
+-    const status = (await isValidProjectStatus(p.status)) ? p.status : 'draft';
++    // อนุมัติโครงการ: everyone but ผู้บริหาร starts a project as ร่าง (or ไอเดีย) — it only becomes a
++    // working project once an executive approves it (see project-approvals.ts). An executive's own
++    // project needs no approval, so they may still pick any status.
++    const requestedStatus = (await isValidProjectStatus(p.status)) ? p.status : 'draft';
++    const status = (await isExecutiveActor(req.actorId))
++      ? requestedStatus
++      : requestedStatus === 'idea' ? 'idea' : 'draft';
+     const type = (await isValidProjectType(p.type)) ? p.type : null;
+     const code = await generateProjectCode(abbreviation, type);
+     // Server-generated. (An older browser tab may still send its own id along with a folder it made
+@@ -321,6 +328,18 @@ export async function applyProjectFields(id: string, p: any) {
+   return row ? toProjectRow(row) : null;
+ }
+ 
++// One project, formatted exactly like the list/PUT responses — used by project-approvals.ts after
++// it changes a project's status.
++export async function fetchProjectRow(id: string) {
++  const [[row]] = await pool.query<ProjectRowDb[]>(
++    `SELECT id, code, title, description, department, type, abbreviation, priority, budget, owner_employee_ids,
++            member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, created_at
++     FROM project WHERE id = ?`,
++    [id]
++  );
++  return row ? toProjectRow(row) : null;
++}
++
+ // Partial update — only touches fields actually present in the body.
+ projectsRouter.put('/:id', async (req, res) => {
+   const p = req.body ?? {};
+@@ -329,13 +348,19 @@ projectsRouter.put('/:id', async (req, res) => {
+     // Once a project has ≥1 owner, only one of them may edit it directly — anyone else must file a
+     // change_request instead (see change-requests.ts). An unowned project stays open to everyone,
+     // same as before this feature existed.
+-    const [[existing]] = await pool.query<RowDataPacket[]>('SELECT owner_employee_ids FROM project WHERE id = ?', [req.params.id]);
++    const [[existing]] = await pool.query<RowDataPacket[]>('SELECT owner_employee_ids, status FROM project WHERE id = ?', [req.params.id]);
+     if (!existing) return res.status(404).json({ message: 'ไม่พบโครงการนี้' });
+     const currentOwnerIds: string[] = existing.owner_employee_ids ? JSON.parse(existing.owner_employee_ids) : [];
+     const validOwnerIds = await resolveValidOwnerIds(currentOwnerIds);
+-    if (!isOwner(validOwnerIds, p.actorEmployeeId) && !(await isExecutiveActor(p.actorEmployeeId))) {
++    const actorIsExecutive = await isExecutiveActor(p.actorEmployeeId);
++    if (!isOwner(validOwnerIds, p.actorEmployeeId) && !actorIsExecutive) {
+       return res.status(409).json({ message: 'ต้องขออนุมัติจากผู้รับผิดชอบหลักก่อนจึงจะแก้ไขได้', requiresApproval: true });
+     }
++    // อนุมัติโครงการ: an owner can't skip ผู้บริหาร's approval by just editing the status field.
++    if (typeof p.status === 'string') {
++      const statusError = projectStatusChangeError(existing.status, p.status, actorIsExecutive);
++      if (statusError) return res.status(403).json({ message: statusError });
++    }
+ 
+     const row = await applyProjectFields(req.params.id, p);
+     if (!row) return res.status(400).json({ message: 'ไม่มีข้อมูลที่จะอัปเดต' });

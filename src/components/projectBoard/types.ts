@@ -10,7 +10,7 @@
 // status's own label for anything outside this union.
 export type ProjectStatus = 'in_progress' | 'completed' | 'on_hold' | 'cancelled' | 'draft' | 'pending_review' | 'idea';
 
-// A user-defined status beyond the 7 built-ins (see StatusWidgetSettingsMenu.tsx) — real, DB-backed
+// A user-defined status beyond the 7 built-ins (see ProjectFilterMenu.tsx) — real, DB-backed
 // (server/routes/project-custom-statuses.ts) so it can actually be assigned to a project's own
 // `status` field and filtered on, not just used as a display label.
 export interface CustomProjectStatus {
@@ -67,6 +67,7 @@ export interface ProjectRow {
   // under. Server-validated (see projects.ts's resolveParentProjectId): the referenced project
   // must itself be type 'P', so a sub-project chain can never nest more than one level deep.
   parentProjectId?: string;
+  templateId?: string; // แม่แบบการส่งงานที่ใช้ตอนสร้าง (server sql/055)
 }
 
 // A single work item inside a project's "งาน" tab — a self-contained mock task list scoped to
@@ -124,4 +125,32 @@ export interface ProjectTaskItem {
   // calls handleTaskCommentCountChange(taskId, 0) locally so the row badge updates immediately
   // without waiting for this task to be re-fetched from a normal update elsewhere.
   commentCount?: number;
+  // Submission workflow template (lib/taskWorkflow.ts) — absent = the original ส่งงาน → ผู้ตรวจ loop.
+  // ⚠️ Not stored by the server yet (docs/handoff/task-workflow-backend.md), so real tasks load without it.
+  workflowTemplate?: import('../../lib/taskWorkflow').WorkflowTemplateId | null;
+  // handoff template only: the phases set up at creation, and which one (0-based) is running now
+  // (server advances it when ผู้บริหาร approves a phase). assigneeEmployeeIds = everyone across phases.
+  phases?: import('../../lib/taskWorkflow').TaskPhase[];
+  currentPhase?: number;
+  // Set by the server while a templated task waits on ผู้บริหาร (status stays 'review').
+  approvalStage?: 'executive' | null;
+  // วงจรงาน ขั้น 1 (server migration 052): 🚩 = after the reviewer passes it, the executive approves it.
+  isImportant?: boolean;
+  // งานเดี่ยว only: ส่วนตัว = seen by its creator and doer alone (server-filtered).
+  visibility?: 'public' | 'private';
+  // While status is 'review': 1 = waiting on the reviewer, 2 = waiting on the executive.
+  reviewStage?: number;
+  // The executive who assigned it — only they approve its executive step (แบบ ข).
+  fromExecutiveId?: string;
+  // ส่งต่อแผนก (server migration 058): the ฝ่าย path in order and which leg the task is on now.
+  relayLegs?: { division: string; passedAt?: string }[];
+  relayLeg?: number;
+  // รับงานแล้ว (server migration 059): when the doer accepted a topic an executive handed them.
+  acceptedAt?: string;
+  // Phase (server migration 060): the closed phase this task was filed under — undefined = the current one.
+  phaseNo?: number;
+  // Create only: ฝ่าย names to hand the task on to after the doer's own (the server builds relayLegs).
+  relayDivisions?: string[];
+  // Who did what, oldest first — server-kept once the backend exists.
+  workflowHistory?: import('../../lib/taskWorkflow').WorkflowEvent[];
 }

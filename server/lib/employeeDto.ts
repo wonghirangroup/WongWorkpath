@@ -16,12 +16,14 @@ export interface EmployeeRow extends RowDataPacket {
   account_type: string;
   restricted_menu_ids: string | null;
   muted_notification_categories: string | null;
+  on_leave_until: string | null;
+  is_active: number | null;
   created_at: string;
 }
 
 // Shared by GET /api/employees and /api/auth/login (which hands the freshly-logged-in employee back
 // directly, so the client no longer needs the whole directory before anyone has signed in).
-export const EMPLOYEE_SELECT = `SELECT e.id, e.name, e.nickname, e.email, l.username, e.phone, e.address, e.role, e.department, e.division, e.avatar, e.account_type, e.restricted_menu_ids, e.muted_notification_categories, e.created_at
+export const EMPLOYEE_SELECT = `SELECT e.id, e.name, e.nickname, e.email, l.username, e.phone, e.address, e.role, e.department, e.division, e.avatar, e.account_type, e.restricted_menu_ids, e.muted_notification_categories, e.on_leave_until, l.is_active, e.created_at
        FROM employee e
        LEFT JOIN login l ON l.employee_id = e.id`;
 
@@ -42,6 +44,9 @@ export function toEmployeeDto(r: EmployeeRow) {
     accountType: r.account_type,
     restrictedMenuIds: r.restricted_menu_ids ? JSON.parse(r.restricted_menu_ids) : undefined,
     mutedNotificationCategories: parseMutedCategories(r.muted_notification_categories),
+    onLeaveUntil: r.on_leave_until || undefined,
+    // ปิดใช้งาน (2569-12-01): false only for an account an admin switched off — no login row reads as active.
+    isActive: r.is_active === null || r.is_active === undefined ? true : Boolean(r.is_active),
     createdAt: r.created_at,
   };
 }

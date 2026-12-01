@@ -1,120 +1,46 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { consumeAddTask } from '../../lib/createIntent';
 import { motion } from 'motion/react';
-import { Clock, ListChecks, CheckSquare, Users2, Plus, Eye, CalendarClock, Pencil, Trash2, Maximize2, Minimize2, Ban, Send, ClipboardCheck, ChevronDown, ChevronRight, CornerDownRight, MessageSquare } from 'lucide-react';
+import { TabFade } from '../Motion';
+import { useNavigate } from 'react-router-dom';
+import { Settings2, CheckCircle2, RotateCcw, Clock, Lock, Send, X, ListChecks, Users2, Plus, Pencil, ArrowRight, BarChart3, Building2, CalendarDays, Flag, Gauge, LayoutGrid, Target, User as UserIcon, UserPlus, Wallet, type LucideIcon } from 'lucide-react';
 import { Employee, Meeting, LinkedDoc } from '../../types';
 import { ProjectRow, ProjectTaskItem, ProjectTaskStatus, CustomProjectStatus, CustomProjectType } from './types';
-import { STATUS_DOT, TASK_STATUS_LABEL, TASK_STATUS_COLOR, PROJECT_PRIORITY_META, resolveTaskDisplayStatus } from './statusMeta';
-import { displayName, formatThaiDateShort, PRIORITY_OPTIONS } from './CreateProjectModal';
+import { STATUS_DOT, TASK_STATUS_LABEL, TASK_STATUS_COLOR, TASK_SUMMARY_ORDER, TASK_STATUS_ICON, resolveTaskDisplayStatus } from './statusMeta';
+import { displayName } from './CreateProjectModal';
 import { isPastMeeting } from '../../lib/datetime';
 import { ChangeRequest } from '../../lib/api';
 import { isOwner, resolveValidIds } from '../../lib/ownership';
-import { isUrl } from '../../lib/url';
 import EmployeeAvatar from '../EmployeeAvatar';
 import Dropdown from '../Dropdown';
 import Tooltip from '../Tooltip';
-import CommentCountBadge from '../CommentCountBadge';
 import AddTaskModal from './AddTaskModal';
 import EditProjectModal from './EditProjectModal';
 import AddResponsibleModal from './AddResponsibleModal';
-import { useConfirm } from '../../context/ConfirmContext';
+import { useAppData } from '../../context/AppDataContext';
+import ProjectApprovalBanner from './ProjectApprovalBanner';
+import { StatusPill } from './ProjectTable';
+import { isProjectOverdue } from './ProjectOverview';
+import ProjectTasksPanel from './ProjectTasksPanel';
+import ProjectTracker from './ProjectTracker';
+import ProjectPhaseTab from './ProjectPhaseTab';
+import { NOT_READY } from '../ui/wp';
+import { isApprovalGated, submitBlockedByApproval } from '../../lib/projectApproval';
 import ScheduleMeetingModal from './ScheduleMeetingModal';
 import CancelMeetingModal from './CancelMeetingModal';
-import SubmitTaskModal from './SubmitTaskModal';
-import ReviewTaskModal from './ReviewTaskModal';
-import ProjectGantt from './ProjectGantt';
-import TaskDetailModal from './TaskDetailModal';
-import { ForkRow } from '../OrgChart';
+import ProjectTeamTab from './ProjectTeamTab';
+import ProjectMeetingsTab from './ProjectMeetingsTab';
+import ProjectTimeline from './ProjectTimeline';
+import { openTaskPopup, setTaskPopupActions } from '../../lib/taskPopup';
+import { useConfirm } from '../../context/ConfirmContext';
+import ProjectTimelineMobile from './ProjectTimelineMobile';
+import { useProjectTemplate } from '../../lib/projectTemplates';
 import PeopleCell from './PeopleCell';
 import PendingRequestCard from './PendingRequestCard';
 import DeleteRequestModal, { DeleteRequestTarget } from './DeleteRequestModal';
+import { PriorityBadge } from './PriorityPicker';
 
-// Clamps long free-text to 3 lines with a "แสดงเพิ่มเติม"/"ย่อ" toggle — the toggle itself only
-// renders when the text actually overflows 3 lines (measured via scrollHeight vs clientHeight
-// right after mount), so a short description never gets a pointless toggle button under it.
-function ExpandableText({ text, className }: { text: string; className?: string }) {
-  const [isExpanded, setIsExpanded] = useState(false);
-  const [isOverflowing, setIsOverflowing] = useState(false);
-  const ref = useRef<HTMLParagraphElement>(null);
-
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    setIsOverflowing(el.scrollHeight > el.clientHeight + 1);
-  }, [text]);
-
-  return (
-    <div>
-      <p ref={ref} className={`${className ?? ''} ${isExpanded ? '' : 'line-clamp-3'}`}>
-        {text}
-      </p>
-      {isOverflowing && (
-        <button
-          type="button"
-          onClick={() => setIsExpanded((prev) => !prev)}
-          className="text-xs font-semibold text-[#FF6537] hover:text-[#e6572c] cursor-pointer mt-2"
-        >
-          {isExpanded ? 'ย่อ' : 'แสดงเพิ่มเติม'}
-        </button>
-      )}
-    </div>
-  );
-}
-
-// Trash button for a table cell — clicking it opens the shared confirmation popup (useConfirm)
-// before anything is deleted. `requiresReason` routes straight to a DeleteRequestModal (via `onRequestReason`) instead of the
-// two-step arm/confirm — a modal already IS the confirmation step, and gives the reason field real
-// room instead of a cramped inline input. `disabled` covers "a request is already pending for this
-// row" so a second one can't be filed on top of it.
-function InlineDeleteConfirm({ onConfirm, label, itemLabel, requiresReason, disabled, onRequestReason }: { onConfirm: (reason?: string) => void; label: string; itemLabel: string; requiresReason?: boolean; disabled?: boolean; onRequestReason?: () => void }) {
-  const confirm = useConfirm();
-
-  if (disabled) {
-    return (
-      <Tooltip content="มีคำขอรออนุมัติอยู่แล้ว">
-        <span className="text-slate-300 cursor-not-allowed">
-          <Trash2 size={14} />
-        </span>
-      </Tooltip>
-    );
-  }
-
-  if (requiresReason) {
-    return (
-      <Tooltip content="ขอลบ (ต้องขออนุมัติ)">
-        <button
-          type="button"
-          onClick={(e) => { e.stopPropagation(); onRequestReason?.(); }}
-          aria-label={label}
-          className="text-[#6F6F6F] hover:text-red-600 cursor-pointer transition-colors"
-        >
-          <Trash2 size={14} />
-        </button>
-      </Tooltip>
-    );
-  }
-  return (
-    <Tooltip content={label}>
-      <button
-        type="button"
-        onClick={async (e) => {
-          e.stopPropagation();
-          const confirmed = await confirm({
-            title: 'ยืนยันการลบงาน?',
-            message: `ลบ "${itemLabel}" ออกจากโครงการถาวร งานย่อย (ถ้ามี) จะถูกลบไปด้วย`,
-            tone: 'danger',
-          });
-          if (confirmed) onConfirm();
-        }}
-        aria-label={label}
-        className="text-[#6F6F6F] hover:text-red-600 cursor-pointer transition-colors"
-      >
-        <Trash2 size={14} />
-      </button>
-    </Tooltip>
-  );
-}
-
-type DetailTab = 'overview' | 'tasks' | 'team' | 'meetings' | 'timeline';
+type DetailTab = 'overview' | 'tasks' | 'team' | 'meetings' | 'phase' | 'timeline';
 type TaskFilter = 'all' | ProjectTaskStatus;
 
 const TABS: { value: DetailTab; label: string }[] = [
@@ -122,8 +48,48 @@ const TABS: { value: DetailTab; label: string }[] = [
   { value: 'tasks', label: 'งาน' },
   { value: 'team', label: 'ทีม' },
   { value: 'meetings', label: 'การประชุม' },
-  { value: 'timeline', label: 'Gantt' },
+  { value: 'phase', label: 'Phase' },
+  { value: 'timeline', label: 'แผนงาน (Gantt)' },
 ];
+
+const TAB_ICON: Record<DetailTab, LucideIcon> = {
+  overview: LayoutGrid,
+  phase: Flag,
+  tasks: ListChecks,
+  team: Users2,
+  meetings: CalendarDays,
+  timeline: BarChart3,
+};
+
+
+const THAI_WEEKDAY_SHORT = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
+const THAI_MONTH_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+const LATEST_TASK_COUNT = 5;
+const UPCOMING_MEETING_COUNT = 3;
+
+// Overlapping avatars for the "ทีม" row — first three faces plus "+N", full names on hover.
+function AvatarStack({ people }: { people: Employee[] }) {
+  const shown = people.slice(0, 3);
+  const rest = people.length - shown.length;
+  return (
+    <Tooltip content={people.map((p) => displayName(p)).join(', ')}>
+      <span className="inline-flex items-center">
+        {shown.map((p, i) => (
+          <span key={p.id} className={`rounded-full ring-2 ring-white ${i > 0 ? '-ml-2' : ''}`}>
+            {p.avatar ? (
+              <img src={p.avatar} alt="" className="w-7 h-7 rounded-full object-cover" />
+            ) : (
+              <EmployeeAvatar name={p.name} sizePx={28} />
+            )}
+          </span>
+        ))}
+        {rest > 0 && (
+          <span className="-ml-2 w-7 h-7 rounded-full ring-2 ring-white bg-slate-100 text-[11px] font-bold text-[#515151] flex items-center justify-center">+{rest}</span>
+        )}
+      </span>
+    </Tooltip>
+  );
+}
 
 const TASK_FILTER_OPTIONS: { value: TaskFilter; label: string }[] = [
   { value: 'all', label: 'ทุกสถานะ' },
@@ -133,59 +99,6 @@ const TASK_FILTER_OPTIONS: { value: TaskFilter; label: string }[] = [
   { value: 'blocked', label: TASK_STATUS_LABEL.blocked },
   { value: 'done', label: TASK_STATUS_LABEL.done },
 ];
-
-// Overview tab's own "เรียงตาม" for topLevelFilteredTasks — 'created' (the default) is just the
-// array's own order, which is newest-first (handleAddProjectTask prepends new tasks), so a
-// just-created or just-reordered-to-front task legitimately lands at ลำดับ 1 under this option
-// rather than it looking like an unexplained jump. Subtask order within each parent is untouched
-// by this — only the top-level rows get reordered.
-type TaskSortKey = 'created' | 'title' | 'startDate' | 'dueDate' | 'priority' | 'status';
-
-const TASK_SORT_OPTIONS: { value: TaskSortKey; label: string }[] = [
-  { value: 'created', label: 'ลำดับที่สร้าง (ใหม่→เก่า)' },
-  { value: 'title', label: 'ชื่องาน (ก-ฮ)' },
-  { value: 'startDate', label: 'วันที่เริ่ม (ใกล้→ไกล)' },
-  { value: 'dueDate', label: 'กำหนดส่ง (ใกล้→ไกล)' },
-  { value: 'priority', label: 'ความสำคัญ (สูง→ต่ำ)' },
-  { value: 'status', label: 'สถานะ' },
-];
-
-// String-keyed mirror of PRIORITY_OPTIONS (Dropdown<T> requires T extends string) — same pattern
-// ProjectTable.tsx already uses for a project's own priority (PRIORITY_DROPDOWN_OPTIONS there).
-const TASK_PRIORITY_DROPDOWN_OPTIONS: { value: string; label: string }[] = [
-  { value: '', label: 'ยังไม่มี' },
-  ...PRIORITY_OPTIONS.map((p) => ({ value: String(p.value), label: p.label })),
-];
-
-const TASK_STATUS_SORT_ORDER: Record<ProjectTaskStatus, number> = {
-  blocked: 0,
-  in_progress: 1,
-  todo: 2,
-  review: 3,
-  done: 4,
-};
-
-function sortTopLevelTasks(list: ProjectTaskItem[], sort: TaskSortKey): ProjectTaskItem[] {
-  if (sort === 'created') return list;
-  const sorted = [...list];
-  sorted.sort((a, b) => {
-    switch (sort) {
-      case 'title':
-        return a.title.localeCompare(b.title, 'th');
-      case 'startDate':
-        return (a.startDateISO ?? '9999-99-99').localeCompare(b.startDateISO ?? '9999-99-99');
-      case 'dueDate':
-        return (a.dueDateISO ?? '9999-99-99').localeCompare(b.dueDateISO ?? '9999-99-99');
-      case 'priority':
-        return (a.priority ?? 99) - (b.priority ?? 99);
-      case 'status':
-        return TASK_STATUS_SORT_ORDER[resolveTaskDisplayStatus(a.status, a.startDateISO)] - TASK_STATUS_SORT_ORDER[resolveTaskDisplayStatus(b.status, b.startDateISO)];
-      default:
-        return 0;
-    }
-  });
-  return sorted;
-}
 
 function formatBudget(budget: number | null): string {
   if (budget === null) return 'ยังไม่มี';
@@ -230,41 +143,88 @@ interface ProjectDetailProps {
   // One-shot deep-link (e.g. from the Calendar page's meeting click) — which tab to open on first
   // mount instead of the usual "ภาพรวม" default. Any value outside DetailTab's own set is ignored.
   initialTab?: string | null;
+  initialTaskId?: string | null;
 }
 
-const DETAIL_TABS: DetailTab[] = ['overview', 'tasks', 'team', 'meetings', 'timeline'];
+const DETAIL_TABS: DetailTab[] = ['overview', 'tasks', 'team', 'meetings', 'phase', 'timeline'];
 
-export default function ProjectDetail({ row, tasks, meetings, employees, currentUserId, onAddTask, onUpdateTask, onDeleteTask, onAddMeeting, onUpdateMeeting, onCreateFolder, onUpdateProject, existingProjectTitles, customStatuses, customTypes, projects, onSelectProject, changeRequests, onRequestChange, onDecideChangeRequest, documents, onAddDocument, orgSections, isExecutive, initialTab }: ProjectDetailProps) {
-  const confirm = useConfirm();
+export default function ProjectDetail({ row, tasks, meetings, employees, currentUserId, onAddTask, onUpdateTask, onDeleteTask, onAddMeeting, onUpdateMeeting, onCreateFolder, onUpdateProject, existingProjectTitles, customStatuses, customTypes, projects, onSelectProject, changeRequests, onRequestChange, onDecideChangeRequest, documents, onAddDocument, orgSections, isExecutive, initialTab, initialTaskId }: ProjectDetailProps) {
+  // 'add-task' is a deep-link from the Calendar's "+ เพิ่ม → เพิ่มงาน": land on the งาน tab with the
+  // add-task form already open.
+  const [taskView, setTaskView] = useState<'list' | 'track'>('list');
   const [tab, setTab] = useState<DetailTab>(() => (
-    initialTab && (DETAIL_TABS as string[]).includes(initialTab) ? (initialTab as DetailTab) : 'overview'
+    initialTab === 'add-task' ? 'tasks'
+      : initialTab && (DETAIL_TABS as string[]).includes(initialTab) ? (initialTab as DetailTab) : 'overview'
   ));
-  const [isAddTaskOpen, setIsAddTaskOpen] = useState(false);
+  const [isAddTaskOpen, setIsAddTaskOpen] = useState(initialTab === 'add-task');
   const [editingTask, setEditingTask] = useState<ProjectTaskItem | null>(null);
-  // งานย่อย — which task (if any) AddTaskModal is currently creating a new subtask under, and
-  // which top-level tasks currently have their subtask rows expanded in the overview table.
+  // งานย่อย — which task (if any) AddTaskModal is currently creating a new subtask under.
   const [addingSubtaskFor, setAddingSubtaskFor] = useState<ProjectTaskItem | null>(null);
-  const [taskSort, setTaskSort] = useState<TaskSortKey>('created');
-  const [expandedTaskIds, setExpandedTaskIds] = useState<Set<string>>(new Set());
-  const toggleTaskExpanded = (id: string) => setExpandedTaskIds((prev) => {
-    const next = new Set(prev);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    return next;
-  });
   const [isEditProjectOpen, setIsEditProjectOpen] = useState(false);
   // Quick "เพิ่มผู้รับผิดชอบ" shortcut — a small picker for both ผู้รับผิดชอบหลัก and ผู้รับผิดชอบร่วม
   // instead of sending someone through the full "แก้ไขโครงการ" form just to add people. Always shown;
   // the modal itself decides between saving directly and filing a change request.
   const [isAddOwnerOpen, setIsAddOwnerOpen] = useState(false);
   const [taskFilter, setTaskFilter] = useState<TaskFilter>('all');
-  const [selectedTask, setSelectedTask] = useState<ProjectTaskItem | null>(null);
+  const { handleProjectApproval } = useAppData();
+  // Template the project was created from (preview store until the backend keeps it).
+  const projectTemplate = useProjectTemplate(row.id);
+  // งานส่งต่อ project: the whole project is one route carried by its main task (same title as the
+  // project, oldest first). "ส่งงาน" opens that route in a popup, creating the main task the first time.
+  const isHandoffProject = projectTemplate?.workflow === 'handoff';
+  const [handoffBusy, setHandoffBusy] = useState(false);
+  const [handoffNotice, setHandoffNotice] = useState('');
+  const openHandoff = async () => {
+    if (handoffBusy) return;
+    const main = tasks.filter((t) => !t.parentTaskId && t.title.trim() === row.title.trim()).at(-1);
+    if (main) { openTaskPopup(main.id); return; }
+    // Not approved yet → nothing can be sent, and creating the main task now would let the server
+    // auto-promote a ร่าง project to กำลังดำเนินการ (its "first task" rule), skipping the approval.
+    if (submitBlockedByApproval(row.status)) {
+      setHandoffNotice('โครงการนี้ยังไม่ได้รับอนุมัติ — ส่งงานได้หลังผู้บริหารอนุมัติโครงการ');
+      return;
+    }
+    setHandoffNotice('');
+    setHandoffBusy(true);
+    try {
+      const created = await onAddTask({
+        projectId: row.id,
+        title: row.title,
+        description: 'งานหลักของโครงการ (งานส่งต่อ) — ส่งงานผ่านปุ่ม "ส่งงาน" ที่หน้าโครงการ',
+        status: 'todo',
+        assigneeEmployeeIds: row.ownerEmployeeIds.length ? row.ownerEmployeeIds : [currentUserId],
+        reviewerEmployeeIds: [],
+        creatorEmployeeId: currentUserId,
+        // The API takes yyyy-mm-dd here (ProjectRow.startDate/endDate are Thai display text).
+        startDate: row.startDateISO ?? null,
+        startDateISO: row.startDateISO ?? null,
+        dueDate: row.endDateISO ?? null,
+        dueDateISO: row.endDateISO ?? null,
+        progress: 0,
+        checklist: [],
+      });
+      openTaskPopup(created.id);
+    } catch (err) {
+      setHandoffNotice(err instanceof Error && err.message ? `เปิดหน้าส่งงานไม่สำเร็จ: ${err.message}` : 'เปิดหน้าส่งงานไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
+    } finally {
+      setHandoffBusy(false);
+    }
+  };
+  // อนุมัติโครงการ: until ผู้บริหาร approves, tasks can be planned but not started or submitted.
+  const projectGated = isApprovalGated(row.status);
+  // Planning stays open while the project waits for approval (the server keeps those tasks at ยังไม่เริ่ม).
+  const addLocked = false;
+  const LOCK_MSG = 'รอผู้บริหารอนุมัติโครงการก่อน จึงจะเพิ่มงานได้';
+  // ส่งปิดโครงการ (mockup): offered once every task is done; the executive approves closing.
+  const allDone = tasks.length > 0 && tasks.every((t) => t.status === 'done');
+  const canAskClose = allDone && (row.status === 'in_progress' || row.status === 'on_hold');
+  const isClosed = row.status === 'completed' || row.status === 'cancelled';
+  const navigate = useNavigate();
+  // Every task opens in the one task popup (lib/taskPopup.ts) — also when arriving via /tasks?task=<id>.
+  const openTask = (t: ProjectTaskItem) => openTaskPopup(t.id);
+  useEffect(() => { if (initialTaskId) openTaskPopup(initialTaskId); }, [initialTaskId]);
   const [editingMeeting, setEditingMeeting] = useState<Meeting | null>(null);
   const [cancellingMeeting, setCancellingMeeting] = useState<Meeting | null>(null);
-  // ส่งงาน/ตรวจงาน — the other half of the submit/review loop, previously only reachable from
-  // MyWorkspace ("งานของฉัน"), so working a task from inside its own project meant leaving the
-  // project entirely just to submit or review it.
-  const [submittingTask, setSubmittingTask] = useState<ProjectTaskItem | null>(null);
-  const [reviewingTask, setReviewingTask] = useState<ProjectTaskItem | null>(null);
   // A gated delete's required reason now comes from a proper modal instead of a cramped inline
   // text input squeezed into the table row — one shared instance for both task tables below.
   const [deleteReasonTarget, setDeleteReasonTarget] = useState<DeleteRequestTarget | null>(null);
@@ -278,11 +238,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
   // element goes through (e.g. switching to a tab with a shorter/taller task table), which made
   // routine tab switches feel like they were bouncing/resizing instead of changing instantly.
   const [isAnimatingExpandToggle, setIsAnimatingExpandToggle] = useState(false);
-  const toggleWorkspaceExpanded = () => {
-    setIsAnimatingExpandToggle(true);
-    setIsWorkspaceExpanded((prev) => !prev);
-  };
-  const isAnyModalOpen = isAddTaskOpen || isEditProjectOpen || isAddOwnerOpen || Boolean(selectedTask || editingMeeting || cancellingMeeting || submittingTask || reviewingTask || deleteReasonTarget);
+  const isAnyModalOpen = isAddTaskOpen || isEditProjectOpen || isAddOwnerOpen || Boolean(editingMeeting || cancellingMeeting || deleteReasonTarget);
   useEffect(() => {
     if (!isWorkspaceExpanded || isAnyModalOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -316,16 +272,53 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
     return () => observer.disconnect();
   }, [isWorkspaceExpanded]);
 
-  const openAddTask = () => { setEditingTask(null); setAddingSubtaskFor(null); setIsAddTaskOpen(true); };
-  const openEditTask = (task: ProjectTaskItem) => { setEditingTask(task); setAddingSubtaskFor(null); setIsAddTaskOpen(true); };
-  const openAddSubtask = (parent: ProjectTaskItem) => { setEditingTask(null); setAddingSubtaskFor(parent); setIsAddTaskOpen(true); };
+  // "สร้างการประชุม" opens the modal on its meeting tab; ทีม's "มอบหมายงาน" pre-fills the assignee.
+  const [addPreset, setAddPreset] = useState<{ mode?: 'task' | 'meeting'; assignee?: string }>({});
+  const openAddTask = (preset: { mode?: 'task' | 'meeting'; assignee?: string } = {}) => { setEditingTask(null); setAddingSubtaskFor(null); setAddPreset(preset); setIsAddTaskOpen(true); };
+  // Arrived from "สร้างใหม่ → งาน" (lib/createIntent.ts): open the add-task form once.
+  useEffect(() => { if (consumeAddTask(row.id)) openAddTask({ mode: 'task' }); }, [row.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openEditTask = (task: ProjectTaskItem) => { setEditingTask(task); setAddingSubtaskFor(null); setAddPreset({}); setIsAddTaskOpen(true); };
+  const openAddSubtask = (parent: ProjectTaskItem) => { setEditingTask(null); setAddingSubtaskFor(parent); setAddPreset({}); setIsAddTaskOpen(true); };
+  const confirm = useConfirm();
+  // ส่งปิด / เปิดอีกครั้ง (server/routes/project-approvals.ts): an executive does it straight away, anyone else asks.
+  const approvalStep = async (step: 'close_request' | 'reopen', title: string) => {
+    if (!(await confirm({ title, message: `"${row.title}"`, confirmLabel: 'ยืนยัน' }))) return;
+    try { await handleProjectApproval(row.id, step); setHandoffNotice(isExecutive ? 'บันทึกแล้ว' : 'ส่งคำขอให้ผู้บริหารแล้ว'); }
+    catch (err) { setHandoffNotice(err instanceof Error ? err.message : 'ทำรายการไม่สำเร็จ'); }
+  };
+  // Deleting from the popup: someone else's top-level task needs a reason + the owner's approval,
+  // otherwise a plain confirm (same rule the old ⋯ menu had).
+  const deleteTaskFlow = async (t: ProjectTaskItem) => {
+    const pending = !t.parentTaskId && changeRequests.some((r) => r.entityType === 'project_task' && r.entityId === t.id && r.status === 'pending');
+    if (pending) { setHandoffNotice('งานนี้มีคำขอลบรออนุมัติอยู่แล้ว'); return; }
+    const requiresReason = !isExecutive && !t.parentTaskId && !isOwner(resolveValidIds(t.assigneeEmployeeIds, employees), currentUserId);
+    if (requiresReason) {
+      setDeleteReasonTarget({ label: 'ลบงาน', itemLabel: t.title, onConfirm: (reason) => onRequestChange('project_task', t.id, 'delete', undefined, reason) });
+      return;
+    }
+    const ok = await confirm({ title: 'ยืนยันการลบงาน?', message: `ลบ "${t.title}" ออกจากโครงการถาวร งานย่อย (ถ้ามี) จะถูกลบไปด้วย`, tone: 'danger' });
+    if (ok) onDeleteTask(t.id);
+  };
+  const popupActions = { edit: openEditTask, del: deleteTaskFlow, sub: openAddSubtask };
+  const popupActionsRef = useRef(popupActions);
+  popupActionsRef.current = popupActions;
+  useEffect(() => {
+    setTaskPopupActions({
+      projectId: row.id,
+      onEdit: (t) => popupActionsRef.current.edit(t),
+      onDelete: (t) => { void popupActionsRef.current.del(t); },
+      onAddSubtask: (t) => popupActionsRef.current.sub(t),
+    });
+    return () => setTaskPopupActions(null);
+  }, [row.id]);
   const closeTaskModal = () => { setIsAddTaskOpen(false); setEditingTask(null); setAddingSubtaskFor(null); };
 
   const counts = useMemo(() => {
-    const base = { total: tasks.length, done: 0, in_progress: 0, review: 0, blocked: 0 };
+    const base = { total: tasks.length, todo: 0, done: 0, in_progress: 0, review: 0, blocked: 0 };
     tasks.forEach((t) => {
       const status = resolveTaskDisplayStatus(t.status, t.startDateISO);
-      if (status === 'done') base.done += 1;
+      if (status === 'todo') base.todo += 1;
+      else if (status === 'done') base.done += 1;
       else if (status === 'in_progress') base.in_progress += 1;
       else if (status === 'review') base.review += 1;
       else if (status === 'blocked') base.blocked += 1;
@@ -359,225 +352,14 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
     [tasks, taskFilter]
   );
 
-  const myTasks = useMemo(
-    () => filteredTasks.filter((t) => t.assigneeEmployeeIds.includes(currentUserId)),
-    [filteredTasks, currentUserId]
-  );
+  // ภาพรวม's "งานล่าสุด": the task array is already newest-first (server ORDER BY created_at DESC,
+  // and handleAddProjectTask prepends new tasks — same assumption as the งาน tab's "สร้างล่าสุด" sort).
+  const latestTasks = useMemo(() => filteredTasks.slice(0, LATEST_TASK_COUNT), [filteredTasks]);
 
-  // งานย่อย — the overview table groups subtasks directly under their parent task, nested to
-  // any depth (a subtask can have its own subtasks, and so on) instead of listing every row
-  // flat; ภาพรวม is the one place this hierarchy is worth showing — งาน/ทีม/Timeline still treat
-  // every row (task or subtask, whatever its depth) as flat, matching how MyWorkspace and the
-  // project's overall progress already do.
-  const topLevelFilteredTasks = useMemo(
-    () => sortTopLevelTasks(filteredTasks.filter((t) => !t.parentTaskId), taskSort),
-    [filteredTasks, taskSort]
+  const upcomingMeetings = useMemo(
+    () => projectMeetings.filter((m) => m.status !== 'cancelled' && !isPastMeeting(m)).slice(0, UPCOMING_MEETING_COUNT),
+    [projectMeetings]
   );
-  const subtasksByParent = useMemo(() => {
-    const map = new Map<string, ProjectTaskItem[]>();
-    filteredTasks.forEach((t) => {
-      if (!t.parentTaskId) return;
-      const list = map.get(t.parentTaskId) ?? [];
-      list.push(t);
-      map.set(t.parentTaskId, list);
-    });
-    return map;
-  }, [filteredTasks]);
-
-  // Shared by ภาพรวม's table for a top-level task row and every level of its งานย่อย rows — a
-  // subtask is otherwise rendered identically to a top-level task (same columns, same ส่งงาน/
-  // ตรวจงาน/แก้ไข/ลบ actions, same ownership-gate exemption already baked into
-  // InlineDeleteConfirm/AddTaskModal), so the only real differences here are indentation (scales
-  // with depth) and the expand chevron. `depth` nests recursively — a subtask can have its own
-  // subtasks, and so on, with no fixed limit — rendering itself plus, when expanded, every one of
-  // its own children one level deeper.
-  const renderOverviewTaskRow = (t: ProjectTaskItem, depth: number, order?: number): React.ReactNode => {
-    const taskAssignees = t.assigneeEmployeeIds.map((id) => employeeById.get(id)).filter((e): e is Employee => Boolean(e));
-    const taskReviewers = (t.reviewerEmployeeIds ?? []).map((id) => employeeById.get(id)).filter((e): e is Employee => Boolean(e));
-    const taskCreator = t.creatorEmployeeId ? employeeById.get(t.creatorEmployeeId) : undefined;
-    const children = subtasksByParent.get(t.id) ?? [];
-    const subtaskCount = children.length;
-    const isSubtask = depth > 0;
-    const isExpanded = expandedTaskIds.has(t.id);
-    // Same ownership-gate exemption as InlineDeleteConfirm's requiresReason just below — a subtask
-    // has no owner concept of its own so it's always directly editable, an executive bypasses the
-    // gate entirely, and everyone else must be one of the task's own assignees.
-    const canEditPriorityDirectly = isExecutive || isSubtask || isOwner(resolveValidIds(t.assigneeEmployeeIds, employees), currentUserId);
-    const displayStatus = resolveTaskDisplayStatus(t.status, t.startDateISO);
-    return (
-      <Fragment key={t.id}>
-      <tr
-        onDoubleClick={() => setSelectedTask(t)}
-        className={`group border-b border-[#EDEEEF] last:border-b-0 hover:bg-slate-50 cursor-pointer ${isSubtask ? 'bg-slate-50/40' : ''}`}
-      >
-        {/* ลำดับ นับเฉพาะงานหลัก (depth 0) ตามลำดับที่แสดงในตาราง — งานย่อยไม่มีลำดับของตัวเอง เว้นว่างไว้ */}
-        <td className="px-5 py-3 text-[#6F6F6F] whitespace-nowrap">{order ?? ''}</td>
-        <td className="px-5 py-3 font-medium text-[#272220] whitespace-nowrap">
-          <span className="flex items-center gap-2 min-w-0" style={{ paddingLeft: depth * 24 }}>
-            {subtaskCount > 0 ? (
-              <button
-                type="button"
-                onClick={() => toggleTaskExpanded(t.id)}
-                aria-label={isExpanded ? 'ย่องานย่อย' : 'ขยายงานย่อย'}
-                className="text-[#6F6F6F] hover:text-[#FF6537] cursor-pointer shrink-0"
-              >
-                {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-              </button>
-            ) : isSubtask ? (
-              <CornerDownRight size={12} className="text-[#6F6F6F] shrink-0" />
-            ) : (
-              <span className="w-3.5 shrink-0" />
-            )}
-            {isSubtask ? (
-              <CheckSquare size={14} className="text-[#6F6F6F] shrink-0" />
-            ) : (
-              <ListChecks size={14} className="text-[#6F6F6F] shrink-0" />
-            )}
-            <span>{t.title}</span>
-            {subtaskCount > 0 && (
-              <span className="text-[11px] font-medium text-[#6F6F6F] bg-slate-100 rounded-full px-1.5 py-0.5 shrink-0">{subtaskCount}</span>
-            )}
-          </span>
-        </td>
-        <td className="px-5 py-3 text-[#6F6F6F] max-w-50">
-          <Tooltip content={t.description}><span className="block truncate">{t.description || 'ยังไม่มี'}</span></Tooltip>
-        </td>
-        <td className="px-5 py-3 whitespace-nowrap"><PeopleCell people={taskAssignees} /></td>
-        <td className="px-5 py-3 whitespace-nowrap"><PeopleCell people={taskReviewers} /></td>
-        <td className="px-5 py-3 whitespace-nowrap"><PeopleCell people={taskCreator ? [taskCreator] : []} /></td>
-        <td className="px-5 py-3 text-[#6F6F6F] whitespace-nowrap">{t.startDate ?? 'ยังไม่มี'}</td>
-        <td className="px-5 py-3 text-[#6F6F6F] whitespace-nowrap">{t.dueDate ?? 'ยังไม่มีกำหนด'}</td>
-        <td className="px-5 py-3 whitespace-nowrap">
-          <div className="w-24">
-            <Tooltip content={canEditPriorityDirectly ? undefined : 'ต้องขออนุมัติจากผู้รับผิดชอบก่อน — แก้ไขผ่านหน้ารายละเอียดงาน'}>
-              <Dropdown
-                value={t.priority != null ? String(t.priority) : ''}
-                options={TASK_PRIORITY_DROPDOWN_OPTIONS}
-                onChange={async (value) => {
-                  const newLabel = TASK_PRIORITY_DROPDOWN_OPTIONS.find((o) => o.value === value)?.label ?? value;
-                  const confirmed = await confirm({
-                    title: 'ยืนยันการเปลี่ยนความสำคัญ?',
-                    message: `เปลี่ยนความสำคัญของงาน "${t.title}" เป็น "${newLabel}"`,
-                    confirmLabel: 'เปลี่ยน',
-                  });
-                  if (confirmed) onUpdateTask(t.id, { priority: value === '' ? null : Number(value) as ProjectTaskItem['priority'] });
-                }}
-                placeholder="ยังไม่มี"
-                disabled={!canEditPriorityDirectly}
-              />
-            </Tooltip>
-          </div>
-        </td>
-        <td className="px-5 py-3 whitespace-nowrap">
-          <Tooltip content={displayStatus === 'blocked' ? t.blockedReason : undefined}>
-            <span
-              className="text-[11px] font-medium px-2 py-0.5 rounded-full"
-              style={{ backgroundColor: `${TASK_STATUS_COLOR[displayStatus]}1A`, color: TASK_STATUS_COLOR[displayStatus] }}
-            >
-              {TASK_STATUS_LABEL[displayStatus]}
-            </span>
-          </Tooltip>
-        </td>
-        {/* bg-slate-50 solid, NOT bg-slate-50/40 like the row's own non-sticky cells use — a
-            translucent background here would let the OTHER columns' content show through as they
-            scroll underneath this sticky one, instead of being masked by it (this is what the
-            "ข้อมูลทะลุ" bleed-through on subtask rows actually was: not a hover/animation glitch
-            like the one fixed earlier, but this cell genuinely never being opaque to begin with). */}
-        <td className={`px-5 py-3 whitespace-nowrap sticky right-0 z-10 group-hover:bg-slate-50 ${isSubtask ? 'bg-slate-50' : 'bg-white'}`}>
-          {/* box-shadow painted directly on a <td> is silently dropped by Chromium when the table
-              has border-collapse (confirmed via computed style — shadow value is there, just never
-              drawn), so the drop-shadow at the sticky column's cut edge lives on this plain <span>
-              instead, which isn't subject to that table-cell quirk. */}
-          <span className="pointer-events-none absolute inset-y-0 left-0 w-px shadow-[-2px_0_2px_rgba(0,0,0,0.4)]" />
-          <div className="flex items-center gap-2.5">
-            <Tooltip content="ดูรายละเอียด">
-              <button
-                type="button"
-                onClick={() => setSelectedTask(t)}
-                aria-label="ดูรายละเอียด"
-                className="text-[#6F6F6F] hover:text-[#FF6537] cursor-pointer transition-colors"
-              >
-                <Eye size={14} />
-              </button>
-            </Tooltip>
-            <Tooltip content="ความคิดเห็น">
-              <button
-                type="button"
-                onClick={() => setSelectedTask(t)}
-                aria-label="ความคิดเห็น"
-                className="relative text-[#6F6F6F] hover:text-[#FF6537] cursor-pointer transition-colors"
-              >
-                <MessageSquare size={14} />
-                {!!t.commentCount && <CommentCountBadge count={t.commentCount} />}
-              </button>
-            </Tooltip>
-            {/* "หัวข้อ" (any task with 1+ subtasks) is just a container — its own status is fully
-                derived from its subtasks (see project-tasks.ts's recomputeAncestorStatuses), so
-                there's nothing to genuinely "ส่งงาน"/"ตรวจงาน" on it directly; the real work lives
-                on its subtasks instead. */}
-            {subtaskCount === 0 && t.assigneeEmployeeIds.includes(currentUserId) && (t.status === 'todo' || t.status === 'in_progress' || t.status === 'blocked') && (
-              <Tooltip content="ส่งงาน">
-                <button
-                  type="button"
-                  onClick={() => setSubmittingTask(t)}
-                  aria-label="ส่งงาน"
-                  className="text-[#6F6F6F] hover:text-[#FF6537] cursor-pointer transition-colors"
-                >
-                  <Send size={13} />
-                </button>
-              </Tooltip>
-            )}
-            {subtaskCount === 0 && (t.reviewerEmployeeIds ?? []).includes(currentUserId) && t.status === 'review' && (
-              <Tooltip content="ตรวจงาน">
-                <button
-                  type="button"
-                  onClick={() => setReviewingTask(t)}
-                  aria-label="ตรวจงาน"
-                  className="text-[#6F6F6F] hover:text-[#0EA5E9] cursor-pointer transition-colors"
-                >
-                  <ClipboardCheck size={13} />
-                </button>
-              </Tooltip>
-            )}
-            <Tooltip content="เพิ่มงานย่อย">
-              <button
-                type="button"
-                onClick={() => openAddSubtask(t)}
-                aria-label="เพิ่มงานย่อย"
-                className="text-[#6F6F6F] hover:text-[#FF6537] cursor-pointer transition-colors"
-              >
-                <Plus size={13} />
-              </button>
-            </Tooltip>
-            <Tooltip content="แก้ไข">
-              <button
-                type="button"
-                onClick={() => openEditTask(t)}
-                aria-label="แก้ไข"
-                className="text-[#6F6F6F] hover:text-[#FF6537] cursor-pointer transition-colors"
-              >
-                <Pencil size={13} />
-              </button>
-            </Tooltip>
-            <InlineDeleteConfirm
-              label="ลบ"
-              itemLabel={t.title}
-              disabled={!t.parentTaskId && changeRequests.some((r) => r.entityType === 'project_task' && r.entityId === t.id && r.status === 'pending')}
-              requiresReason={!isExecutive && !t.parentTaskId && !isOwner(resolveValidIds(t.assigneeEmployeeIds, employees), currentUserId)}
-              onConfirm={() => onDeleteTask(t.id)}
-              onRequestReason={() => setDeleteReasonTarget({
-                label: 'ลบงาน',
-                itemLabel: t.title,
-                onConfirm: (reason) => onRequestChange('project_task', t.id, 'delete', undefined, reason),
-              })}
-            />
-          </div>
-        </td>
-      </tr>
-      {isExpanded && children.map((st) => renderOverviewTaskRow(st, depth + 1))}
-      </Fragment>
-    );
-  };
 
   const teamMembers = useMemo(() => {
     // "ผู้รับผิดชอบร่วม" (row.memberEmployeeIds) are project-level members declared up front at
@@ -604,14 +386,6 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
   const parentProject = row.parentProjectId ? projects.find((p) => p.id === row.parentProjectId) : undefined;
   const childProjects = projects.filter((p) => p.parentProjectId === row.id);
 
-  // If any of the project's ผู้รับผิดชอบหลัก turn out to also be task assignees already listed
-  // below, show them once at the top (with their real tasks) instead of twice.
-  const ownerMatches = owners.map((owner) => ({
-    owner,
-    match: teamMembers.find(({ member }) => member.id === owner.id),
-  }));
-  const matchedOwnerIds = new Set(ownerMatches.filter((o) => o.match).map((o) => o.owner.id));
-  const childMembers = teamMembers.filter((t) => !matchedOwnerIds.has(t.member.id));
 
   // Pending requests against this project itself or any of its tasks — surfaced here regardless
   // of which owner (project's or a task's) can actually decide each one (see canDecide per row).
@@ -620,134 +394,149 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
     (r.entityType === 'project_task' && tasks.some((t) => t.id === r.entityId))
   ));
 
+  // The add/edit-task modal, shared by the project page and the task's own detail page so "แก้ไขงาน"
+  // opens on top of the task page and closing it leaves you right there.
+  const taskModal = (
+    <AddTaskModal
+      initialMode={addPreset.mode}
+      defaultAssigneeIds={addPreset.assignee ? [addPreset.assignee] : undefined}
+      defaultWorkflowTemplate={projectTemplate?.workflow === 'single' ? 'single_submit' : ''}
+      isOpen={isAddTaskOpen}
+      onClose={closeTaskModal}
+      onSave={onAddTask}
+      onUpdateTask={onUpdateTask}
+      onAddMeeting={onAddMeeting}
+      onCreateFolder={onCreateFolder}
+      documents={documents}
+      onAddDocument={onAddDocument}
+      currentUserName={employeeById.get(currentUserId) ? displayName(employeeById.get(currentUserId)!) : 'ผู้ใช้งานปัจจุบัน'}
+      tasks={tasks}
+      projectId={row.id}
+      projectDocFolderId={row.docFolderId}
+      projectStartDate={row.startDateISO}
+      projectEndDate={row.endDateISO}
+      projectMemberIds={[...row.ownerEmployeeIds, ...(row.memberEmployeeIds ?? [])]}
+      employees={employees}
+      currentUserId={currentUserId}
+      isExecutive={isExecutive}
+      editingTask={editingTask}
+      parentTask={addingSubtaskFor}
+      changeRequests={changeRequests}
+      onRequestChange={onRequestChange}
+    />
+  );
+
+  const [manageOpen, setManageOpen] = useState(false);
+  const manageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!manageOpen) return;
+    const close = (e: MouseEvent) => { if (!manageRef.current?.contains(e.target as Node)) setManageOpen(false); };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [manageOpen]);
+  const ringC = 2 * Math.PI * 40;
+  const doneCount = counts.done ?? 0;
+
   return (
-    <div className="space-y-5">
-      {/* Project name/status/code now live up in the shared Header (see AppLayout.tsx's
-          selectedProject branch) so they stay visible even once this page's own toolbar/tabs
-          scroll underneath it — this in-body heading just labels the workspace below it. */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <h2 className="text-2xl font-bold text-[#272220] truncate">รายละเอียดโครงการ</h2>
-        <div className="flex flex-wrap gap-2.5 w-full sm:w-auto sm:shrink-0">
-          <button
-            type="button"
-            onClick={() => setIsAddOwnerOpen(true)}
-            className="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-[#272220] text-sm font-bold px-4 h-10 rounded-xl border border-[#E5E5E5] cursor-pointer transition-colors shrink-0"
-          >
-            <Users2 size={15} />
-            เพิ่มผู้รับผิดชอบ
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsEditProjectOpen(true)}
-            className="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-[#272220] text-sm font-bold px-4 h-10 rounded-xl border border-[#E5E5E5] cursor-pointer transition-colors shrink-0"
-          >
-            <Pencil size={15} />
-            แก้ไขโครงการ
-          </button>
-          <button
-            type="button"
-            onClick={openAddTask}
-            className="inline-flex items-center justify-center gap-1.5 bg-[#FF6537] hover:bg-[#e6572c] text-white text-sm font-bold px-4 h-10 rounded-xl cursor-pointer transition-colors shrink-0 max-sm:w-full"
-          >
-            <Plus size={16} />
-            เพิ่มงาน/นัดประชุม
-          </button>
-        </div>
-      </div>
+    <div className="space-y-4">
+      <ProjectApprovalBanner
+        project={row}
+        employees={employees}
+        currentUserId={currentUserId}
+        isExecutive={isExecutive}
+        onAction={(step, text) => handleProjectApproval(row.id, step, text)}
+      />
 
-      {/* Project description — was captured at create/edit time but never actually shown anywhere
-          on this page until now. Same card treatment (white/rounded-2xl/border/shadow, per
-          Design.md) as the progress card right below it, now that a long description with its
-          own "แสดงเพิ่มเติม" toggle needs real breathing room instead of floating bare on the page. */}
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] p-5">
-        <ExpandableText text={row.description || 'ยังไม่มีรายละเอียดโครงการ'} className="text-sm text-[#6F6F6F] whitespace-pre-wrap" />
-      </div>
-
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="font-bold text-[#272220]">ความคืบหน้าโครงการ</h3>
-          <span className="text-2xl font-bold" style={{ color: STATUS_DOT[row.status] }}>{overallProgress}%</span>
-        </div>
-        <div className="h-2.5 rounded-full bg-[#F0F0F0] overflow-hidden">
-          <div className="h-full rounded-full" style={{ width: `${overallProgress}%`, backgroundColor: STATUS_DOT[row.status] }} />
-        </div>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[#6F6F6F]">
-          <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-slate-300" />ทั้งหมด {counts.total}</span>
-          <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: TASK_STATUS_COLOR.done }} />เสร็จแล้ว {counts.done}</span>
-          <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: TASK_STATUS_COLOR.in_progress }} />กำลังทำ {counts.in_progress}</span>
-          <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: TASK_STATUS_COLOR.review }} />รอตรวจ {counts.review}</span>
-          <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: TASK_STATUS_COLOR.blocked }} />ติดปัญหา {counts.blocked}</span>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-4 pt-3 border-t border-slate-50 text-xs">
-          <div>
-            <p className="text-[#6F6F6F] mb-1">ผู้รับผิดชอบหลัก</p>
-            <PeopleCell people={owners} />
+      {/* Project name/status/code live up in the shared Header (AppLayout.tsx's selectedProject
+          branch) so they stay visible once this page's tabs turn sticky. The "รายละเอียดโครงการ" card
+          that used to sit beside these buttons was removed at the owner's request; the description is
+          still edited (and read) in แก้ไขโครงการ. */}
+      {/* Project header card (SYNCZAG mockup 2569-11-26): chips · facts in one row · one primary action +
+          "จัดการโครงการ" for the rest · progress ring on the right. */}
+      <section className="bg-white rounded-2xl border border-line shadow-card px-5 py-5 sm:px-6 grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto] gap-5 items-center">
+        <div className="min-w-0">
+          <span className="block text-[12px] text-ink-3 tabular-nums">{row.code}</span>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            <StatusPill status={row.status} late={isProjectOverdue(row)} />
+            {row.department && <span className="inline-flex items-center rounded-lg bg-soft-2 px-2.5 py-0.5 text-[12px] text-ink-2">{row.department}</span>}
+            {row.priority && <PriorityBadge value={row.priority} />}
           </div>
-          <div>
-            <p className="text-[#6F6F6F] mb-1">ผู้รับผิดชอบร่วม</p>
-            {projectMembers.length > 0 ? <PeopleCell people={projectMembers} /> : <p className="font-medium text-[#272220]">ยังไม่มี</p>}
-          </div>
-          <div>
-            <p className="text-[#6F6F6F] mb-1">แผนก</p>
-            <p className="font-medium text-[#272220]">{row.department ?? 'ยังไม่มี'}</p>
-          </div>
-          <div>
-            <p className="text-[#6F6F6F] mb-1">ความสำคัญ</p>
-            {row.priority ? (
-              <span className={`inline-block px-2 py-0.5 rounded-full font-medium ${PROJECT_PRIORITY_META[row.priority].className}`}>
-                {PROJECT_PRIORITY_META[row.priority].label}
-              </span>
-            ) : <p className="font-medium text-[#272220]">ยังไม่มี</p>}
-          </div>
-          <div>
-            <p className="text-[#6F6F6F] mb-1">วันที่เริ่ม</p>
-            <p className="font-medium text-[#272220]">{row.startDate ?? 'ยังไม่มี'}</p>
-          </div>
-          <div>
-            <p className="text-[#6F6F6F] mb-1">กำหนดส่ง</p>
-            <p className="font-medium text-[#272220]">{row.endDate ?? 'ยังไม่มี'}</p>
-          </div>
-          <div>
-            <p className="text-[#6F6F6F] mb-1">งบประมาณ</p>
-            <p className="font-medium text-[#272220]">{formatBudget(row.budget)}</p>
-          </div>
-        </div>
-
-        {(parentProject || childProjects.length > 0) && (
-          <div className="flex flex-wrap items-start gap-x-6 gap-y-2 pt-3 border-t border-slate-50 text-xs">
-            {parentProject && (
-              <div>
-                <p className="text-[#6F6F6F] mb-1">โครงการหลัก</p>
-                <button
-                  type="button"
-                  onClick={() => onSelectProject(parentProject.id)}
-                  className="font-medium text-[#FF6537] hover:underline cursor-pointer"
-                >
-                  {parentProject.title}
-                </button>
-              </div>
+          <dl className="mt-3.5 flex flex-wrap gap-x-7 gap-y-3 text-[12.5px] text-ink-3">
+            <div><dt>ผู้รับผิดชอบหลัก</dt><dd className="mt-0.5 font-semibold text-ink">{owners.length ? owners.map((o) => displayName(o)).join(', ') : '—'}</dd></div>
+            <div><dt>ระยะเวลา</dt><dd className="mt-0.5 font-semibold text-ink">{row.startDate ?? '—'} – {row.endDate ?? '—'}</dd></div>
+            <div><dt>เหลือเวลา</dt><dd className={`mt-0.5 font-semibold ${(row.daysUntilDue ?? 0) < 0 ? 'text-[#B42318]' : 'text-ink'}`}>{row.status === 'completed' ? 'ปิดโครงการแล้ว' : row.daysUntilDue == null ? '—' : row.daysUntilDue < 0 ? `เลย ${-row.daysUntilDue} วัน` : `อีก ${row.daysUntilDue} วัน`}</dd></div>
+            {row.budget !== null && <div><dt>งบประมาณ</dt><dd className="mt-0.5 font-semibold text-ink">{formatBudget(row.budget)}</dd></div>}
+            <div><dt>ทีม</dt><dd className="mt-1">{projectMembers.length > 0 ? <AvatarStack people={projectMembers} /> : <span className="text-ink-3">ยังไม่มี</span>}</dd></div>
+          </dl>
+          {handoffNotice && (
+            <p role="status" className="mt-3 flex items-center gap-2 rounded-xl bg-[#FFF6E8] border border-[#F5E2BC] px-3.5 py-2 text-[13px] font-medium text-[#86561A] w-fit">
+              {handoffNotice}
+              <button type="button" onClick={() => setHandoffNotice('')} aria-label="ปิดข้อความ" className="hover:opacity-70 cursor-pointer"><X size={14} /></button>
+            </p>
+          )}
+          <div className="mt-4 flex flex-wrap items-center gap-2.5">
+            {addLocked && tab !== 'team' ? (
+              <button type="button" disabled title={LOCK_MSG} className="inline-flex items-center gap-1.5 h-10 px-4 rounded-[10px] border border-line text-ink-3 text-[13.5px] font-semibold cursor-not-allowed"><Lock size={15} /> เพิ่มงาน (รออนุมัติ)</button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => (tab === 'team' ? setIsAddOwnerOpen(true) : openAddTask({ mode: tab === 'meetings' ? 'meeting' : 'task' }))}
+                className="inline-flex items-center gap-1.5 h-10 px-4 rounded-[10px] bg-brand hover:bg-brand-hover active:scale-[.98] text-white text-[13.5px] font-semibold cursor-pointer transition"
+              >
+                {tab === 'team' ? <UserPlus size={16} /> : <Plus size={16} />}
+                {tab === 'team' ? 'เพิ่มสมาชิก' : tab === 'meetings' ? 'นัดประชุม' : 'เพิ่มงาน'}
+              </button>
             )}
-            {childProjects.length > 0 && (
-              <div>
-                <p className="text-[#6F6F6F] mb-1">โครงการย่อย ({childProjects.length})</p>
-                <div className="flex flex-wrap gap-x-3 gap-y-1">
-                  {childProjects.map((cp) => (
-                    <button
-                      key={cp.id}
-                      type="button"
-                      onClick={() => onSelectProject(cp.id)}
-                      className="font-medium text-[#FF6537] hover:underline cursor-pointer"
-                    >
-                      {cp.title}
+            {isHandoffProject && tab !== 'team' && (
+              <button type="button" onClick={openHandoff} disabled={handoffBusy} className="inline-flex items-center gap-1.5 h-10 px-4 rounded-[10px] border border-line-2 bg-white text-ink text-[13.5px] font-semibold hover:bg-soft cursor-pointer disabled:opacity-60">
+                <Send size={15} /> {handoffBusy ? 'กำลังเปิด...' : 'ส่งงาน'}
+              </button>
+            )}
+            <span className="text-[12.5px] text-ink-3 tabular-nums">งานเสร็จ {doneCount}/{counts.total}</span>
+            <div className="relative ml-auto" ref={manageRef}>
+              <button type="button" onClick={() => setManageOpen((v) => !v)} aria-haspopup="menu" aria-expanded={manageOpen}
+                className="inline-flex items-center gap-1.5 h-10 px-4 rounded-[10px] border border-line-2 bg-white text-ink text-[13.5px] font-semibold hover:bg-soft cursor-pointer">
+                <Settings2 size={15} /> จัดการโครงการ
+              </button>
+              {manageOpen && (
+                <div role="menu" className="absolute right-0 top-full mt-2 z-40 w-60 rounded-xl border border-line bg-white shadow-[0_16px_40px_-16px_rgba(11,27,54,.35)] p-1.5">
+                  {[
+                    { icon: UserPlus, label: 'เพิ่มสมาชิก', on: () => setIsAddOwnerOpen(true) },
+                    { icon: Pencil, label: 'แก้ไขโครงการ', on: () => setIsEditProjectOpen(true) },
+                    ...(canAskClose ? [{ icon: CheckCircle2, label: isExecutive ? 'ปิดโครงการ' : 'ส่งปิดโครงการ', on: () => approvalStep('close_request', isExecutive ? 'ปิดโครงการนี้?' : 'ส่งปิดโครงการให้ผู้บริหารอนุมัติ?') }] : []),
+                    ...(isClosed ? [{ icon: RotateCcw, label: isExecutive ? 'เปิดโครงการอีกครั้ง' : 'ขอเปิดโครงการอีกครั้ง', on: () => approvalStep('reopen', isExecutive ? 'เปิดโครงการอีกครั้ง?' : 'ส่งคำขอเปิดโครงการอีกครั้ง?') }] : []),
+                  ].map(({ icon: Icon, label, on }) => (
+                    <button key={label} type="button" role="menuitem" onClick={() => { setManageOpen(false); on(); }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13.5px] text-ink hover:bg-soft cursor-pointer text-left">
+                      <Icon size={16} className="text-ink-3" /> {label}
                     </button>
                   ))}
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
-        )}
-      </div>
+          {(parentProject || childProjects.length > 0) && (
+            <div className="flex flex-wrap items-start gap-x-6 gap-y-2 pt-3 mt-4 border-t border-line text-xs">
+              {parentProject && (
+                <div><p className="text-ink-3 mb-1">โครงการหลัก</p><button type="button" onClick={() => onSelectProject(parentProject.id)} className="font-medium text-brand-ink hover:underline cursor-pointer">{parentProject.title}</button></div>
+              )}
+              {childProjects.length > 0 && (
+                <div><p className="text-ink-3 mb-1">โครงการย่อย ({childProjects.length})</p><div className="flex flex-wrap gap-x-3 gap-y-1">{childProjects.map((cp) => (
+                  <button key={cp.id} type="button" onClick={() => onSelectProject(cp.id)} className="font-medium text-brand-ink hover:underline cursor-pointer">{cp.title}</button>
+                ))}</div></div>
+              )}
+            </div>
+          )}
+        </div>
+        <div className="hidden md:flex flex-col items-center gap-1.5 pr-2">
+          <span className="relative w-[92px] h-[92px]" role="progressbar" aria-valuenow={overallProgress} aria-valuemin={0} aria-valuemax={100} aria-label="ความคืบหน้าโครงการ">
+            <svg viewBox="0 0 92 92" className="w-full h-full -rotate-90"><circle cx="46" cy="46" r="40" fill="none" stroke="var(--color-soft-2)" strokeWidth="7" />
+              <circle cx="46" cy="46" r="40" fill="none" stroke="#0041B8" strokeWidth="7" strokeLinecap="round" strokeDasharray={ringC} strokeDashoffset={ringC - (ringC * overallProgress) / 100} className="sz-ring transition-[stroke-dashoffset] duration-700" style={{ '--c': ringC } as React.CSSProperties} /></svg>
+            <span className="absolute inset-0 grid place-items-center text-[19px] font-semibold tabular-nums text-ink">{overallProgress}%</span>
+          </span>
+          <span className="text-[12px] text-ink-3">ความคืบหน้า</span>
+        </div>
+      </section>
 
       {pendingRequests.length > 0 && (
         <div className="bg-white rounded-2xl border border-amber-200 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] p-5 space-y-3">
@@ -788,47 +577,57 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
       {/* Sticky under the shared Header, same offset trick as every other module's own
           toolbar/filter row — otherwise this tabs+filter row scrolls away with the task list
           underneath it instead of staying put like ProjectBoard/DocVault/etc. already do. */}
-      <div className="sticky -top-4 sm:-top-6 lg:-top-3.75 z-30 bg-[#F6F6F6] pt-1">
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="shrink-0 flex items-center gap-0.5 bg-white border border-slate-200 rounded-xl p-1 w-fit max-w-full overflow-x-auto scrollbar-none">
-          {TABS.map((t) => (
-            <button
-              key={t.value}
-              type="button"
-              onClick={() => setTab(t.value)}
-              className={`px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
-                tab === t.value ? 'bg-[#FF6537] text-white' : 'text-[#6F6F6F] hover:text-[#272220]'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
+      <div className="relative z-30">
+      <div className="flex items-center justify-between gap-2 sm:gap-3 max-sm:flex-nowrap flex-wrap">
+        {/* Phone: the tabs become a dropdown beside the status filter (no sideways scrolling). */}
+        <select
+          aria-label="ส่วนของโครงการ"
+          value={tab}
+          onChange={(e) => setTab(e.target.value as typeof tab)}
+          className="sm:hidden min-w-0 flex-1 h-10 pl-3 pr-1 rounded-xl border border-slate-200 bg-white text-[13px] font-semibold text-[#272220] focus:outline-none focus:border-[#0066FF]"
+        >
+          {TABS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+        </select>
+        <div role="tablist" aria-label="ส่วนของโครงการ" className="hidden sm:flex items-center gap-1 flex-1 min-w-0 border-b border-line overflow-x-auto scrollbar-none">
+          {TABS.map((t) => {
+            const Icon = TAB_ICON[t.value];
+            const active = tab === t.value;
+            return (
+              <button
+                key={t.value}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setTab(t.value)}
+                className={`relative inline-flex items-center gap-1.5 px-3 py-3 text-[13.5px] font-medium cursor-pointer transition-colors whitespace-nowrap focus-visible:outline-none ${
+                  active ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'
+                }`}
+              >
+                <Icon size={15} />
+                {t.label}
+                {active && <motion.span layoutId="detail-tab" className="absolute left-2.5 right-2.5 -bottom-px h-0.5 rounded bg-brand" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
+              </button>
+            );
+          })}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 max-sm:flex-1 max-sm:min-w-0">
           {/* Expanding the workspace covers the page header (and its own "เพิ่มงาน/นัดประชุม"
               button) behind this fixed-position overlay — this is the same action reachable from
               this toolbar instead, so it doesn't just disappear once expanded. */}
           {isWorkspaceExpanded && (
             <button
               type="button"
-              onClick={openAddTask}
-              className="inline-flex items-center gap-1.5 bg-[#FF6537] hover:bg-[#e6572c] text-white text-xs font-bold px-3 h-10 rounded-xl cursor-pointer transition-colors shrink-0"
+              onClick={() => openAddTask({ mode: 'task' })}
+              className="inline-flex items-center gap-1.5 bg-[#0066FF] hover:bg-[#0052d6] text-white text-xs font-bold px-3 h-10 rounded-xl cursor-pointer transition-colors shrink-0"
             >
               <Plus size={15} />
-              เพิ่มงาน/นัดประชุม
+              เพิ่มงาน
             </button>
           )}
-          <Tooltip content={isWorkspaceExpanded ? 'ย่อพื้นที่ทำงาน (Esc)' : 'ขยายพื้นที่ทำงาน'} placement="bottom">
-            <button
-              type="button"
-              onClick={toggleWorkspaceExpanded}
-              className="w-10 h-10 flex items-center justify-center rounded-xl border border-slate-200 bg-white text-[#6F6F6F] hover:text-[#FF6537] hover:border-[#FF6537] cursor-pointer transition-colors shrink-0"
-            >
-              {isWorkspaceExpanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-            </button>
-          </Tooltip>
-          <div className="w-36 shrink-0">
+          {/* The ขยายพื้นที่ทำงาน (maximize) button was removed at the user's request (2569-11-16) — the page
+              is roomy enough without it. The expanded-layout code above stays dormant. */}
+          <div className={`w-36 max-sm:w-full shrink-0 ${tab === 'tasks' || tab === 'phase' || tab === 'meetings' ? 'hidden' : ''}`}>
             <Dropdown<TaskFilter>
               value={taskFilter}
               onChange={setTaskFilter}
@@ -839,546 +638,183 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
       </div>
       </div>
 
+      {/* Switching tabs: a short fade (Motion.tsx). */}
+      <TabFade swapKey={tab}>
       {tab === 'overview' && (
         <>
-        <div className="bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] overflow-hidden">
-          <div className="flex items-center justify-between gap-3 px-5 pt-5 pb-3 flex-wrap">
-            <h4 className="font-bold text-[#272220]">งานทั้งหมดของโครงการ</h4>
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="text-xs text-[#6F6F6F] whitespace-nowrap">เรียงตาม</span>
-              <div className="w-52 shrink-0">
-                <Dropdown<TaskSortKey> value={taskSort} onChange={setTaskSort} options={TASK_SORT_OPTIONS} />
-              </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {/* งานล่าสุด — the newest few tasks only; the full table (sub-tasks, ส่งงาน/ตรวจ/แก้/ลบ) now
+              lives in the "งาน" tab. "ดูงาน" opens the same task detail modal as everywhere else. */}
+          <section className="bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] p-5">
+            <div className="flex items-center justify-between gap-3 mb-3">
+              <h3 className="flex items-center gap-2 font-bold text-[#272220]">
+                <ListChecks size={20} className="text-[#0066FF]" />
+                งานล่าสุด
+              </h3>
+              <button type="button" onClick={() => setTab('tasks')} className="inline-flex items-center gap-1 text-sm font-medium text-[#6F6F6F] hover:text-[#272220] hover:underline underline-offset-2 cursor-pointer">
+                ดูงานทั้งหมด <ArrowRight size={15} />
+              </button>
             </div>
-          </div>
-          {filteredTasks.length === 0 ? (
-            <p className="text-sm text-[#6F6F6F] px-5 pb-5">ไม่มีงานที่ตรงกับตัวกรอง</p>
-          ) : (
-            <div className="overflow-x-auto">
-              {/* No table-fixed / percentage widths here on purpose — every column takes its
-                  natural width (so ผู้รับผิดชอบ/ผู้ตรวจ/dates never get squeezed) except
-                  รายละเอียด, which is the one column capped with a max-width + ellipsis, since
-                  it's the only field with genuinely unbounded free-text length. */}
-              <table className="w-full text-sm border-separate border-spacing-0">
-                <thead>
-                  <tr className="bg-[#F9F9F9] text-[12px] font-semibold text-[#000000] border-b border-[#EDEEEF]">
-                    <th className="px-5 py-2 text-left whitespace-nowrap">ลำดับ</th>
-                    <th className="px-5 py-2 text-left whitespace-nowrap">ชื่องาน</th>
-                    <th className="px-5 py-2 text-left">รายละเอียด</th>
-                    <th className="px-5 py-2 text-left whitespace-nowrap">ผู้รับผิดชอบ</th>
-                    <th className="px-5 py-2 text-left whitespace-nowrap">ผู้ตรวจ</th>
-                    <th className="px-5 py-2 text-left whitespace-nowrap">ผู้สร้าง</th>
-                    <th className="px-5 py-2 text-left whitespace-nowrap">วันที่เริ่ม</th>
-                    <th className="px-5 py-2 text-left whitespace-nowrap">กำหนดส่ง</th>
-                    <th className="px-5 py-2 text-left whitespace-nowrap">ความสำคัญ</th>
-                    <th className="px-5 py-2 text-left whitespace-nowrap">สถานะ</th>
-                    {/* sticky: ตารางนี้มีคอลัมน์เยอะจนต้องเลื่อนแนวนอนดู — คอลัมน์การกระทำล็อคชิดขวาไว้
-                        ไม่ให้ไหลหายไปตอนเลื่อน (ผู้ใช้ขอหลังวาดสเก็ตช์ sticky column มาให้) */}
-                    <th className="px-5 py-2 text-left whitespace-nowrap sticky right-0 z-10 bg-[#F9F9F9]">
-                      <span className="pointer-events-none absolute inset-y-0 left-0 w-px shadow-[-2px_0_2px_rgba(0,0,0,0.4)]" />
-                      การกระทำ
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {topLevelFilteredTasks.map((t, index) => renderOverviewTaskRow(t, 0, index + 1))}
-                </tbody>
-              </table>
+            {latestTasks.length === 0 ? (
+              <p className="text-sm text-[#6F6F6F] py-6 text-center">{taskFilter === 'all' ? 'ยังไม่มีงานในโครงการนี้' : 'ไม่มีงานที่ตรงกับตัวกรอง'}</p>
+            ) : (
+              <ul className="space-y-2">
+                {latestTasks.map((t) => {
+                  const status = resolveTaskDisplayStatus(t.status, t.startDateISO);
+                  const color = TASK_STATUS_COLOR[status];
+                  const Icon = TASK_STATUS_ICON[status];
+                  const assignees = t.assigneeEmployeeIds.map((id) => employeeById.get(id)).filter((e): e is Employee => Boolean(e));
+                  const overdue = status !== 'done' && t.daysUntilDue !== undefined && t.daysUntilDue < 0;
+                  return (
+                    <li key={t.id} className="relative flex items-center gap-3 rounded-xl border border-slate-100 pl-4 pr-3 py-2.5 overflow-hidden">
+                      <span aria-hidden className="absolute left-0 top-0 bottom-0 w-1" style={{ backgroundColor: color }} />
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-[#272220] truncate">{t.title}</p>
+                        <p className={`flex items-center gap-1.5 text-xs ${overdue ? 'text-[#DC2626] font-semibold' : 'text-[#6F6F6F]'}`}>
+                          <CalendarDays size={13} />
+                          {t.dueDate ?? 'ยังไม่กำหนดวันส่ง'}
+                        </p>
+                      </div>
+                      <span className="hidden sm:inline-flex items-center gap-1.5 shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full" style={{ backgroundColor: `${color}14`, color }}>
+                        <Icon size={13} />
+                        {TASK_STATUS_LABEL[status]}
+                      </span>
+                      <span className="hidden md:block w-28 shrink-0"><PeopleCell people={assignees} size={22} /></span>
+                      <button
+                        type="button"
+                        onClick={() => openTask(t)}
+                        className="inline-flex items-center gap-1 h-8 px-3 rounded-full border border-slate-200 bg-white text-xs font-medium text-[#6F6F6F] hover:text-[#272220] hover:border-slate-300 hover:bg-slate-50 cursor-pointer transition-colors shrink-0"
+                      >
+                        ดูงาน <ArrowRight size={13} />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
+          <section className="bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] p-5">
+            <div className="flex items-center justify-between gap-3 mb-3">
+              <h3 className="flex items-center gap-2 font-bold text-[#272220]">
+                <CalendarDays size={20} className="text-[#0066FF]" />
+                นัดประชุมถัดไป
+              </h3>
+              <button type="button" onClick={() => navigate('/calendar')} className="inline-flex items-center gap-1 text-sm font-medium text-[#6F6F6F] hover:text-[#272220] hover:underline underline-offset-2 cursor-pointer">
+                ดูปฏิทิน <ArrowRight size={15} />
+              </button>
             </div>
-          )}
+            {upcomingMeetings.length === 0 ? (
+              <p className="text-sm text-[#6F6F6F] py-6 text-center">ไม่มีนัดประชุมที่กำลังจะถึง</p>
+            ) : (
+              <ul className="space-y-2">
+                {upcomingMeetings.map((meeting) => {
+                  const d = new Date(`${meeting.date}T00:00:00`);
+                  const organizer = meeting.createdBy ? employeeById.get(meeting.createdBy) : undefined;
+                  return (
+                    <li key={meeting.id} className="flex items-center gap-3 rounded-xl border border-slate-100 p-2.5">
+                      <span className="w-14 shrink-0 rounded-xl bg-[#E8F1FF] text-center py-1.5">
+                        <span className="block text-[11px] font-semibold text-[#0041B8]">{THAI_WEEKDAY_SHORT[d.getDay()]}</span>
+                        <span className="block text-xl font-bold leading-tight text-[#0041B8] tabular-nums">{d.getDate()}</span>
+                        <span className="block text-[11px] font-semibold text-[#0041B8]">{THAI_MONTH_SHORT[d.getMonth()]}</span>
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-[#272220] truncate">{meeting.title}</p>
+                        <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[#6F6F6F]">
+                          <span className="inline-flex items-center gap-1"><Clock size={13} />{meeting.startTime} – {meeting.endTime}</span>
+                          {organizer && <span className="inline-flex items-center gap-1"><UserIcon size={13} />{displayName(organizer)}</span>}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setTab('meetings')}
+                        className="inline-flex items-center gap-1 h-8 px-3 rounded-full border border-slate-200 bg-white text-xs font-medium text-[#6F6F6F] hover:text-[#272220] hover:border-slate-300 hover:bg-slate-50 cursor-pointer transition-colors shrink-0"
+                      >
+                        ดูรายละเอียด <ArrowRight size={13} />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
         </div>
 
-        {/* Meetings shown alongside tasks here too — ภาพรวม is meant to be the one tab that
-            covers everything happening in the project, not just its task list. Kept to a compact
-            row-per-meeting list (rather than duplicating the การประชุม tab's full table with its
-            edit/cancel actions) since this tab's job is a quick summary; clicking a row jumps
-            straight to the full table for anyone who wants to act on it. */}
-        <div className="bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] overflow-hidden">
-          <h4 className="font-bold text-[#272220] px-5 pt-5 pb-3">การประชุมของโครงการ</h4>
-          {projectMeetings.length === 0 ? (
-            <p className="text-sm text-[#6F6F6F] px-5 pb-5">ยังไม่มีการนัดประชุมในโครงการนี้</p>
-          ) : (
-            <div className="divide-y divide-[#F4F4F4]">
-              {projectMeetings.map((meeting) => {
-                const isCancelled = meeting.status === 'cancelled';
-                const isPast = isPastMeeting(meeting);
-                const linkedTask = meeting.taskId ? tasks.find((t) => t.id === meeting.taskId) : undefined;
-                return (
-                  <button
-                    key={meeting.id}
-                    type="button"
-                    onClick={() => setTab('meetings')}
-                    className={`w-full flex items-center justify-between gap-3 px-5 py-3 text-left hover:bg-slate-50 cursor-pointer ${isCancelled || isPast ? 'opacity-60' : ''}`}
-                  >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <Users2 size={14} className="text-[#6F6F6F] shrink-0" />
-                      <span className={`truncate text-sm font-medium text-[#272220] ${isCancelled ? 'line-through' : ''}`}>{meeting.title}</span>
-                      {linkedTask && (
-                        <span className="shrink-0 text-[11px] font-medium text-[#6F6F6F] bg-slate-100 px-1.5 py-0.5 rounded-full truncate max-w-40">
-                          งาน: {linkedTask.title}
-                        </span>
-                      )}
-                    </span>
-                    <span className="flex items-center gap-3 shrink-0">
-                      <span className="text-xs text-[#6F6F6F] whitespace-nowrap flex items-center gap-1">
-                        <CalendarClock size={12} />
-                        {formatThaiDateShort(meeting.date)} {meeting.startTime}
-                      </span>
-                      {isCancelled ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 text-red-600 text-[11px] font-medium">
-                          <Ban size={11} /> ยกเลิกแล้ว
-                        </span>
-                      ) : isPast ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[11px] font-medium">
-                          ผ่านไปแล้ว
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-medium">
-                          นัดหมายแล้ว
-                        </span>
-                      )}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        {/* สรุปสถานะงาน was dropped (redesign 2569-11-24): the same counts already sit in the progress card above the tabs. */}
         </>
       )}
 
       {tab === 'tasks' && (
-        <div className="bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] overflow-hidden">
-          {myTasks.length === 0 ? (
-            <div className="p-10 text-center text-sm text-[#6F6F6F]">
-              {taskFilter === 'all' ? 'ยังไม่มีงานที่คุณรับผิดชอบในโครงการนี้' : 'ไม่มีงานที่ตรงกับตัวกรอง'}
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-190 text-sm border-separate border-spacing-0">
-                <thead>
-                  <tr className="bg-[#F9F9F9] text-[12px] font-semibold text-[#000000] border-b border-[#EDEEEF]">
-                    <th className="px-5 py-3">สถานะ</th>
-                    <th className="px-5 py-3">ชื่องาน</th>
-                    <th className="px-5 py-3">ระยะเวลา</th>
-                    <th className="px-5 py-3">ความคืบหน้า</th>
-                    <th className="px-5 py-3">ความสำคัญ</th>
-                    <th className="px-5 py-3 sticky right-0 z-10 bg-[#F9F9F9]">
-                      <span className="pointer-events-none absolute inset-y-0 left-0 w-px shadow-[-2px_0_2px_rgba(0,0,0,0.4)]" />
-                      การกระทำ
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {myTasks.map((t) => {
-                    const isUrgent = t.daysUntilDue !== undefined && t.daysUntilDue <= 2;
-                    const creator = t.creatorEmployeeId ? employeeById.get(t.creatorEmployeeId) : undefined;
-                    const priorityMeta = t.priority ? PRIORITY_OPTIONS.find((p) => p.value === t.priority) : undefined;
-                    const displayStatus = resolveTaskDisplayStatus(t.status, t.startDateISO);
-                    return (
-                      <tr key={t.id} className="group border-b border-[#EDEEEF] last:border-b-0 hover:bg-slate-50 align-top">
-                        <td className="px-5 py-3 whitespace-nowrap">
-                          <div className="flex flex-col gap-1 items-start">
-                            <Tooltip content={displayStatus === 'blocked' ? t.blockedReason : undefined}>
-                              <span
-                                className="text-[11px] font-medium px-2 py-0.5 rounded-full"
-                                style={{ backgroundColor: `${TASK_STATUS_COLOR[displayStatus]}1A`, color: TASK_STATUS_COLOR[displayStatus] }}
-                              >
-                                {TASK_STATUS_LABEL[displayStatus]}
-                              </span>
-                            </Tooltip>
-                            {isUrgent && (
-                              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-red-50 text-[#F50C0C] flex items-center gap-1">
-                                <Clock size={11} />
-                                {t.daysUntilDue! < 0 ? 'เลยกำหนดแล้ว' : `เหลือ ${t.daysUntilDue} วัน`}
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-5 py-3 font-medium text-[#272220] min-w-52 max-w-70">
-                          {t.title}
-                          {t.description && <Tooltip content={t.description}><p className="text-[11px] font-normal text-[#6F6F6F] mt-0.5 truncate">{t.description}</p></Tooltip>}
-                          {creator && <p className="text-[11px] font-normal text-[#6F6F6F] mt-0.5">สร้างโดย: {displayName(creator)}</p>}
-                        </td>
-                        <td className="px-5 py-3 text-[#6F6F6F] whitespace-nowrap">
-                          {t.startDate ? `${t.startDate} — ${t.dueDate ?? 'ยังไม่มี'}` : t.dueDate ?? 'ยังไม่มี'}
-                        </td>
-                        <td className="px-5 py-3">
-                          <div className="flex items-center gap-2 min-w-[120px]">
-                            <div className="flex-1 h-1.5 rounded-full bg-[#F0F0F0] overflow-hidden">
-                              <div className="h-full rounded-full" style={{ width: `${t.progress}%`, backgroundColor: TASK_STATUS_COLOR[displayStatus] }} />
-                            </div>
-                            <span className="text-xs font-medium shrink-0" style={{ color: TASK_STATUS_COLOR[displayStatus] }}>{t.progress}%</span>
-                          </div>
-                        </td>
-                        <td className="px-5 py-3 whitespace-nowrap">
-                          {priorityMeta ? (
-                            <span className={`inline-block px-2.5 py-1 rounded-full text-[11px] font-medium border ${priorityMeta.activeClass}`}>
-                              {priorityMeta.label}
-                            </span>
-                          ) : (
-                            <span className="text-[#6F6F6F]">ยังไม่มี</span>
-                          )}
-                        </td>
-                        <td className="px-5 py-3 whitespace-nowrap sticky right-0 z-10 bg-white group-hover:bg-slate-50">
-                          <span className="pointer-events-none absolute inset-y-0 left-0 w-px shadow-[-2px_0_2px_rgba(0,0,0,0.4)]" />
-                          <div className="flex items-center gap-3">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedTask(t)}
-                              className="inline-flex items-center gap-1.5 text-[#6F6F6F] hover:text-[#FF6537] text-xs font-medium cursor-pointer transition-colors"
-                            >
-                              <Eye size={14} />
-                              ดูรายละเอียด
-                            </button>
-                            <Tooltip content="ความคิดเห็น">
-                              <button
-                                type="button"
-                                onClick={() => setSelectedTask(t)}
-                                aria-label="ความคิดเห็น"
-                                className="relative text-[#6F6F6F] hover:text-[#FF6537] cursor-pointer transition-colors"
-                              >
-                                <MessageSquare size={14} />
-                                {!!t.commentCount && <CommentCountBadge count={t.commentCount} />}
-                              </button>
-                            </Tooltip>
-                            {/* "หัวข้อ" (any task with 1+ subtasks) is a container, not real work —
-                                its status is fully derived from its subtasks, so there's nothing
-                                to "ส่งงาน" on it directly. */}
-                            {(subtasksByParent.get(t.id) ?? []).length === 0 && (t.status === 'todo' || t.status === 'in_progress' || t.status === 'blocked') && (
-                              <button
-                                type="button"
-                                onClick={() => setSubmittingTask(t)}
-                                className="inline-flex items-center gap-1.5 text-[#FF6537] hover:text-[#e6572c] text-xs font-medium cursor-pointer transition-colors"
-                              >
-                                <Send size={13} />
-                                ส่งงาน
-                              </button>
-                            )}
-                            <Tooltip content="แก้ไข">
-                              <button
-                                type="button"
-                                onClick={() => openEditTask(t)}
-                                aria-label="แก้ไข"
-                                className="text-[#6F6F6F] hover:text-[#FF6537] cursor-pointer transition-colors"
-                              >
-                                <Pencil size={13} />
-                              </button>
-                            </Tooltip>
-                            <InlineDeleteConfirm
-                              label="ลบ"
-                              itemLabel={t.title}
-                              disabled={!t.parentTaskId && changeRequests.some((r) => r.entityType === 'project_task' && r.entityId === t.id && r.status === 'pending')}
-                              requiresReason={!isExecutive && !t.parentTaskId && !isOwner(resolveValidIds(t.assigneeEmployeeIds, employees), currentUserId)}
-                              onConfirm={() => onDeleteTask(t.id)}
-                              onRequestReason={() => setDeleteReasonTarget({
-                                label: 'ลบงาน',
-                                itemLabel: t.title,
-                                onConfirm: (reason) => onRequestChange('project_task', t.id, 'delete', undefined, reason),
-                              })}
-                            />
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
+        <div className="space-y-3">
+        {/* งาน = รายการ | ติดตามสถานะ (mockup 2569-11-25: บอร์ด + รายการงาน merged; tracking is view-only) */}
+        <div className="inline-flex p-1 rounded-[10px] bg-soft-2" role="tablist" aria-label="มุมมองงาน">
+          {([['list', 'รายการ'], ['track', 'ติดตามสถานะ']] as const).map(([k, l]) => (
+            <button key={k} type="button" role="tab" aria-selected={taskView === k} onClick={() => setTaskView(k)}
+              className={`relative h-7 px-3 rounded-lg text-[12.5px] font-semibold cursor-pointer ${taskView === k ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
+              {taskView === k && <motion.span layoutId="task-view" className="absolute inset-0 rounded-lg bg-white shadow-[0_1px_2px_rgba(16,24,40,.12)]" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
+              <span className="relative">{l}</span>
+            </button>
+          ))}
+        </div>
+        {taskView === 'track' ? <ProjectTracker tasks={tasks} employees={employees} onOpen={openTask} /> : (
+        <ProjectTasksPanel
+          tasks={tasks}
+          employees={employees}
+          currentUserId={currentUserId}
+          isExecutive={isExecutive}
+          projectGated={projectGated}
+          changeRequests={changeRequests}
+          statusFilter={taskFilter}
+          onStatusFilterChange={setTaskFilter}
+          onView={openTask}
+          onEdit={openEditTask}
+          onAddSubtask={openAddSubtask}
+          onSubmit={openTask}
+          onReview={openTask}
+          onDelete={onDeleteTask}
+          onRequestDelete={setDeleteReasonTarget}
+          onRequestChange={onRequestChange}
+        />
+        )}
         </div>
       )}
 
+      {tab === 'phase' && <ProjectPhaseTab row={row} tasks={tasks} />}
+
       {tab === 'team' && (
-        <div className="bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] p-8 overflow-x-auto">
-          <div className="flex flex-col items-center min-w-fit">
-            {/* Lead row — always shown first regardless of the status filter, since it represents
-                the project's ownership, not a filtered task. Owners are peers with equal authority
-                (not a hierarchy among themselves), so each gets its own box side by side rather
-                than one box picking a single "the" owner. Any owner who's also a task assignee
-                (ownerMatches) shows their real tasks inline instead of appearing twice below. */}
-            {owners.length === 0 ? (
-              <div className="flex flex-col items-center gap-2 bg-white border-2 border-[#FF6537] rounded-2xl px-6 py-4 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)]">
-                <span className="text-[11px] font-bold uppercase tracking-wide text-[#FF6537]">ผู้รับผิดชอบหลัก</span>
-                <p className="text-sm text-[#6F6F6F] py-2">ยังไม่มีผู้รับผิดชอบหลัก</p>
-              </div>
-            ) : (
-              <div className="flex flex-wrap justify-center gap-4">
-                {ownerMatches.map(({ owner, match }) => (
-                  <div key={owner.id} className="flex flex-col items-center gap-2 bg-white border-2 border-[#FF6537] rounded-2xl px-6 py-4 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] w-60">
-                    <span className="text-[11px] font-bold uppercase tracking-wide text-[#FF6537]">ผู้รับผิดชอบหลัก</span>
-                    {owner.avatar ? (
-                      <img src={owner.avatar} alt="" className="w-12 h-12 rounded-full object-cover shrink-0" />
-                    ) : (
-                      <EmployeeAvatar name={displayName(owner)} sizePx={48} />
-                    )}
-                    <div className="text-center">
-                      <p className="font-bold text-[#272220] text-sm">{displayName(owner)}</p>
-                      <p className="text-xs text-[#6F6F6F]">{owner.role}</p>
-                    </div>
-                    {match && match.tasks.length > 0 && (
-                      <div className="w-full pt-3 mt-1 border-t border-slate-50 space-y-2 text-left">
-                        {match.tasks.map((t) => (
-                          <div key={t.id} className="flex items-start gap-1.5">
-                            <span className="w-1.5 h-1.5 rounded-full shrink-0 mt-1.5" style={{ backgroundColor: TASK_STATUS_COLOR[resolveTaskDisplayStatus(t.status, t.startDateISO)] }} />
-                            <div className="min-w-0">
-                              <p className="text-xs text-[#272220] truncate">{t.title}</p>
-                              <p className="text-[11px] text-[#6F6F6F]">
-                                เริ่ม {t.startDate ?? 'ยังไม่มี'} · ส่ง {t.dueDate ?? 'ยังไม่มี'}
-                              </p>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {childMembers.length === 0 ? (
-              <p className="text-sm text-[#6F6F6F] flex items-center gap-2 mt-6">
-                <Users2 size={16} />
-                {teamMembers.length > 0 ? 'สมาชิกที่เหลือคือผู้รับผิดชอบหลักด้านบนแล้ว' : taskFilter === 'all' ? 'ยังไม่มีสมาชิกในทีมของโครงการนี้' : 'ไม่มีสมาชิกที่มีงานตรงกับตัวกรอง'}
-              </p>
-            ) : (
-              <>
-                <div className="w-px h-6 bg-slate-300" />
-                <ForkRow
-                  items={childMembers}
-                  keyOf={({ member }) => member.id}
-                  gapPx={32}
-                  renderItem={({ member, tasks: memberTasks }) => (
-                    <div className="w-60 bg-white border border-slate-100 rounded-2xl shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] p-4 flex flex-col items-center gap-1">
-                      {member.avatar ? (
-                        <img src={member.avatar} alt="" className="w-11 h-11 rounded-full object-cover shrink-0" />
-                      ) : (
-                        <EmployeeAvatar name={member.nickname || member.name} sizePx={44} />
-                      )}
-                      <div className="text-center">
-                        <p className="font-semibold text-[#272220] text-sm truncate max-w-52">{member.nickname || member.name}</p>
-                        <p className="text-xs text-[#6F6F6F]">{member.role}</p>
-                        {row.memberDuties?.[member.id] && (
-                          <Tooltip content={row.memberDuties[member.id]}>
-                            <p className="text-[11px] text-[#FF6537] mt-0.5 truncate max-w-52">
-                              {row.memberDuties[member.id]}
-                            </p>
-                          </Tooltip>
-                        )}
-                      </div>
-
-                      <div className="w-full pt-3 mt-1 border-t border-slate-50 space-y-2">
-                        {memberTasks.map((t) => (
-                          <div key={t.id} className="flex items-start gap-1.5 text-left">
-                            <span className="w-1.5 h-1.5 rounded-full shrink-0 mt-1.5" style={{ backgroundColor: TASK_STATUS_COLOR[resolveTaskDisplayStatus(t.status, t.startDateISO)] }} />
-                            <div className="min-w-0">
-                              <p className="text-xs text-[#272220] truncate">{t.title}</p>
-                              <p className="text-[11px] text-[#6F6F6F]">
-                                เริ่ม {t.startDate ?? 'ยังไม่มี'} · ส่ง {t.dueDate ?? 'ยังไม่มี'}
-                              </p>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                />
-              </>
-            )}
-          </div>
-        </div>
+        <ProjectTeamTab
+          row={row}
+          owners={owners}
+          members={teamMembers.map((t) => t.member).filter((m) => !row.ownerEmployeeIds.includes(m.id))}
+          tasks={filteredTasks}
+          onAssign={(id) => openAddTask({ assignee: id })}
+          onOpenTask={openTask}
+          onGoToTasks={() => setTab('tasks')}
+        />
       )}
 
       {tab === 'meetings' && (
-        <div className="bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] overflow-hidden">
-          <h4 className="font-bold text-[#272220] px-5 pt-5 pb-3">การประชุมของโครงการ</h4>
-          {projectMeetings.length === 0 ? (
-            <p className="text-sm text-[#6F6F6F] px-5 pb-5">ยังไม่มีการนัดประชุมในโครงการนี้</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm border-collapse table-fixed">
-                <thead>
-                  <tr className="bg-[#F9F9F9] text-[12px] font-semibold text-[#000000] border-b border-[#EDEEEF]">
-                    <th className="px-5 py-2 w-[22%]">ชื่อการประชุม</th>
-                    <th className="px-5 py-2 w-[18%]">รายละเอียด</th>
-                    <th className="px-5 py-2 w-[16%]">วัน-เวลา</th>
-                    <th className="px-5 py-2 w-[12%]">สถานที่</th>
-                    <th className="px-5 py-2 w-[12%]">ผู้เข้าร่วม</th>
-                    <th className="px-5 py-2 w-[10%]">สถานะ</th>
-                    <th className="px-5 py-2 w-[10%]">การกระทำ</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {projectMeetings.map((meeting) => {
-                    const attendees = meeting.attendeeIds.map((id) => employeeById.get(id)).filter((e): e is Employee => Boolean(e));
-                    const isCancelled = meeting.status === 'cancelled';
-                    const isPast = isPastMeeting(meeting);
-                    return (
-                      <tr key={meeting.id} className={`border-b border-[#EDEEEF] last:border-b-0 hover:bg-slate-50 align-top ${isCancelled || isPast ? 'opacity-60' : ''}`}>
-                        <td className="px-5 py-3 font-medium text-[#272220]">
-                          <span className="flex items-center gap-2 min-w-0">
-                            <Users2 size={14} className="text-[#6F6F6F] shrink-0" />
-                            <span className={`truncate ${isCancelled ? 'line-through' : ''}`}>{meeting.title}</span>
-                          </span>
-                        </td>
-                        <td className="px-5 py-3 text-[#6F6F6F] truncate"><Tooltip content={meeting.description}><span className="block truncate">{meeting.description || 'ยังไม่มี'}</span></Tooltip></td>
-                        <td className="px-5 py-3 text-[#6F6F6F] whitespace-nowrap">
-                          <span className="flex items-center gap-1.5">
-                            <CalendarClock size={13} className="shrink-0" />
-                            {formatThaiDateShort(meeting.date)} {meeting.startTime}{meeting.endTime ? ` - ${meeting.endTime}` : ''}
-                          </span>
-                        </td>
-                        <td className="px-5 py-3 text-[#6F6F6F]">
-                          {/* Pre-split meetings may still have a URL sitting in location alone —
-                              still link-ify that legacy case instead of regressing to plain text. */}
-                          {meeting.location && !meeting.meetingLink && isUrl(meeting.location) ? (
-                            <a
-                              href={meeting.location}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              className="block truncate text-[#FF6537] hover:underline"
-                            >
-                              {meeting.location}
-                            </a>
-                          ) : (
-                            <Tooltip content={meeting.location}><span className="block truncate">{meeting.location || (meeting.meetingLink ? '' : 'ยังไม่มี')}</span></Tooltip>
-                          )}
-                          {meeting.locationLink && (
-                            <a
-                              href={meeting.locationLink}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              className="block truncate text-[#FF6537] hover:underline text-[11px] mt-0.5"
-                            >
-                              เปิดแผนที่
-                            </a>
-                          )}
-                          {meeting.meetingLink && (
-                            <a
-                              href={meeting.meetingLink}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              className="block truncate text-[#FF6537] hover:underline text-[11px] mt-0.5"
-                            >
-                              {meeting.meetingLink}
-                            </a>
-                          )}
-                        </td>
-                        <td className="px-5 py-3 text-[#6F6F6F] truncate"><Tooltip content={attendees.map((e) => displayName(e)).join(', ')}><span className="block truncate">
-                          {attendees.length > 0 ? attendees.map((e) => displayName(e)).join(', ') : 'ยังไม่มี'}
-                        </span></Tooltip></td>
-                        <td className="px-5 py-3 whitespace-nowrap">
-                          {isCancelled ? (
-                            <Tooltip content={meeting.cancellationReason ? (() => {
-                              const canceller = meeting.cancelledBy ? employeeById.get(meeting.cancelledBy) : undefined;
-                              return `เหตุผล: ${meeting.cancellationReason}${canceller ? ` (ยกเลิกโดย ${displayName(canceller)})` : ''}`;
-                            })() : undefined}>
-                              <span
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 text-red-600 text-[11px] font-medium"
-                              >
-                                <Ban size={11} /> ยกเลิกแล้ว
-                              </span>
-                            </Tooltip>
-                          ) : isPast ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[11px] font-medium">
-                              ผ่านไปแล้ว
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-medium">
-                              นัดหมายแล้ว
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-5 py-3 whitespace-nowrap">
-                          {!isCancelled && !isPast && (
-                            <div className="flex items-center gap-3">
-                              <Tooltip content="แก้ไขสถานที่/ลิงก์">
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingMeeting(meeting)}
-                                  aria-label="แก้ไขสถานที่/ลิงก์"
-                                  className="text-[#6F6F6F] hover:text-[#FF6537] cursor-pointer transition-colors"
-                                >
-                                  <Pencil size={14} />
-                                </button>
-                              </Tooltip>
-                              <Tooltip content="ยกเลิกประชุม">
-                                <button
-                                  type="button"
-                                  onClick={() => setCancellingMeeting(meeting)}
-                                  aria-label="ยกเลิกประชุม"
-                                  className="text-[#6F6F6F] hover:text-red-600 cursor-pointer transition-colors"
-                                >
-                                  <Ban size={14} />
-                                </button>
-                              </Tooltip>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+        <ProjectMeetingsTab
+          meetings={projectMeetings}
+          employees={employees}
+          projectTitle={row.title}
+          tasks={tasks}
+          onEdit={setEditingMeeting}
+          onCancel={setCancellingMeeting}
+          onCreate={() => openAddTask({ mode: 'meeting' })}
+        />
       )}
 
-      {tab === 'timeline' && <ProjectGantt tasks={filteredTasks} employees={employees} />}
+      {tab === 'timeline' && (
+        <>
+          <div className="sm:hidden"><ProjectTimelineMobile tasks={filteredTasks} employees={employees} onOpenTask={openTask} /></div>
+          <div className="hidden sm:block"><ProjectTimeline tasks={filteredTasks} employees={employees} onOpenTask={openTask} /></div>
+        </>
+      )}
+      </TabFade>
       </motion.div>
 
-      <AddTaskModal
-        isOpen={isAddTaskOpen}
-        onClose={closeTaskModal}
-        onSave={onAddTask}
-        onUpdateTask={onUpdateTask}
-        onAddMeeting={onAddMeeting}
-        onCreateFolder={onCreateFolder}
-        documents={documents}
-        onAddDocument={onAddDocument}
-        currentUserName={employeeById.get(currentUserId) ? displayName(employeeById.get(currentUserId)!) : 'ผู้ใช้งานปัจจุบัน'}
-        tasks={tasks}
-        projectId={row.id}
-        projectDocFolderId={row.docFolderId}
-        projectStartDate={row.startDateISO}
-        projectEndDate={row.endDateISO}
-        projectMemberIds={[...row.ownerEmployeeIds, ...(row.memberEmployeeIds ?? [])]}
-        employees={employees}
-        currentUserId={currentUserId}
-        isExecutive={isExecutive}
-        editingTask={editingTask}
-        parentTask={addingSubtaskFor}
-        changeRequests={changeRequests}
-        onRequestChange={onRequestChange}
-      />
-
-      <TaskDetailModal task={selectedTask} employees={employees} documents={documents} onClose={() => setSelectedTask(null)} />
-
-      <SubmitTaskModal
-        task={submittingTask}
-        employees={employees}
-        documents={documents}
-        projectDocFolderId={row.docFolderId}
-        projectMemberIds={[...row.ownerEmployeeIds, ...(row.memberEmployeeIds ?? [])]}
-        currentUserId={currentUserId}
-        currentUserName={employeeById.get(currentUserId) ? displayName(employeeById.get(currentUserId)!) : 'ผู้ใช้งานปัจจุบัน'}
-        onAddDocument={onAddDocument}
-        onSubmit={onUpdateTask}
-        onClose={() => setSubmittingTask(null)}
-      />
-
-      <ReviewTaskModal
-        task={reviewingTask}
-        employees={employees}
-        documents={documents}
-        onReview={onUpdateTask}
-        onClose={() => setReviewingTask(null)}
-      />
-
+      {taskModal}
       <DeleteRequestModal target={deleteReasonTarget} onClose={() => setDeleteReasonTarget(null)} />
 
       <EditProjectModal
