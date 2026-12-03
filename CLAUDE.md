@@ -221,7 +221,8 @@ images/                    ← โลโก้, favicon, ไอคอน sidebar
 > บันทึกใหม่: เขียนสั้นๆ ต่อท้ายหัวข้อ 12.6 (1–3 บรรทัดต่อเรื่อง) รายละเอียดยาวไปไว้ใน `docs/redesign-log.md`
 
 ### 12.1 กติกาการทำงานใน branch นี้
-- โฟลเดอร์ `WongWorkpath-redesign` = branch `redesign` · **ห้าม push/merge เข้า `main`** · **ยังไม่ commit จนกว่าผู้ใช้สั่ง** · commit แรก `6e2000b` (1 ธ.ค.) · commit ที่ 2 = งาน 3 ธ.ค. (ระยะเวลาการทำงาน, ลบแม่แบบเดิม, แบ่ง bundle, ทดสอบรอบใหญ่) — ยังไม่ push · **ยังไม่ push `redesign` ขึ้น GitHub — ผู้ใช้จะ push ทีเดียวตอนทำเสร็จหมด** (ตอน push: ปิด Vercel Preview ของ branch นี้ใน `vercel.json` ก่อน)
+- ✅ **ขึ้นระบบจริงแล้ว 3 ธ.ค. 2569 ~15:45** (push `redesign:main` = `dec2d69`, สำรอง DB `before-redesign-deploy-2569-12-03`) · ต่อจากนี้ push `main` = ขึ้นจริงทันทีตามหัวข้อ 1 · โฟลเดอร์ `C:/Users/User/WongWorkpath` (worktree ที่เปิด `main` อยู่) ยังไม่ได้ pull — ต้อง `git pull` ก่อนใช้
+- โฟลเดอร์ `WongWorkpath-redesign` = branch `redesign` · **ยังไม่ commit จนกว่าผู้ใช้สั่ง** · commit แรก `6e2000b` (1 ธ.ค.) · commit ที่ 2 = งาน 3 ธ.ค. (ระยะเวลาการทำงาน, ลบแม่แบบเดิม, แบ่ง bundle, ทดสอบรอบใหญ่) — ยังไม่ push · **ยังไม่ push `redesign` ขึ้น GitHub — ผู้ใช้จะ push ทีเดียวตอนทำเสร็จหมด** (ตอน push: ปิด Vercel Preview ของ branch นี้ใน `vercel.json` ก่อน)
 - ผู้ใช้: ปอย (developer, บัญชี `poy` superadmin) · พี่เลี้ยง = เน็ต · ผู้บริหาร = ตอง · บัญชีทดลองของผู้ใช้: `EMP-000` (พนักงาน), `test` (ผู้บริหาร — ลบ/ลดเมื่อลองเสร็จ)
 - **หลังบ้านทำกับ Claude ทีละขั้น** · แก้ DB ต้องได้ OK จากผู้ใช้ก่อนทุกครั้ง + สำรองตารางที่แตะไว้ใน `C:\Users\User\WongWorkpath-backups\` (ไฟล์สำรองมีข้อมูลลับ ห้ามแชร์)
 - รัน migration **ทีละไฟล์** ด้วยสคริปต์ `tsx` (ข้าม errno 1050/1060/1061) ไม่ใช้ `server:migrate` ทั้งชุด · **ห้ามมี `;` ในคอมเมนต์ไฟล์ SQL** (ตัวรันตัดคำสั่งด้วย `;`)
@@ -271,7 +272,7 @@ images/                    ← โลโก้, favicon, ไอคอน sidebar
   - 059 `project_task.accepted_at` — หัวหน้ารับหัวข้อจากผู้บริหาร (คอลัมน์แทนสถานะใหม่ เว็บ `main` ไม่เห็น)
   - 060 `project_phase` + `project_requirement` + `project_task.phase_no` — Phase ของโครงการ
   - 061 `meeting.visibility` + `notes` `notes_links` `notes_file_ids` `notes_updated_by/at` `notes_sent_at` — ประชุมส่วนตัว + บันทึกการประชุม · ⚠️ เว็บ `main` (โค้ดเก่า) ไม่กรองนัดส่วนตัว — นัดส่วนตัวที่สร้างจากเครื่องนี้จะเห็นบนเว็บจริงจนกว่าจะ deploy
-- ⚠️ backend บน VPS ยังเป็นโค้ด `main` เก่า → ของใหม่ทั้งหมดใช้ได้แค่บนเครื่องนี้จนกว่าจะ merge + deploy
+- ✅ backend บน VPS + หน้าเว็บ Vercel เป็นโค้ดรีดีไซน์แล้ว (3 ธ.ค.) · migration 052–062 อยู่ใน DB ครบ
 
 ### 12.5 งานที่ยังเหลือ
 - **หลังบ้าน:** ข้อ 7 LINE (ต้องมี LINE OA + Messaging API) + ตัวตั้งเวลาฝั่งเซิร์ฟเวอร์
@@ -301,6 +302,11 @@ images/                    ← โลโก้, favicon, ไอคอน sidebar
 - 3 ธ.ค. 2569: **นาฬิกาดองยุติธรรมขึ้น** — เริ่มนับไม่ก่อน: โครงการอนุมัติ (`project.approvedAt` จาก `project_approval_log` ส่งมากับ `/api/projects` ทุกจุด) และวันเริ่มที่ตั้งไว้ (09:00) · โครงการยังรออนุมัติ = ไม่นับดอง · `clockStart()` ใน `workDuration.ts` · ทดสอบ 17/17 · SQL เช็คกับ DB แบบอ่านอย่างเดียวแล้ว
 
 - 3 ธ.ค. 2569: **แจ้งเตือนผ่าน LINE ✅ (ยังไม่ commit · ใช้จริงได้หลังขึ้นระบบ)** — ผู้ใช้มี Messaging API + LINE Login + LIFF ใต้ provider เดียวกัน · migration **062** ลง DB แล้ว (สำรอง `before-062-2569-12-03`): `employee.line_user_id` (unique) `line_linked_at` `line_muted_topics` · 7 หัวข้อ (ผู้ใช้เลือก): ได้งานใหม่ / ถูกส่งกลับ / รอตรวจ(=มีคนส่งงาน) / ได้รับอนุมัติ / ประชุม / ใกล้ถึงวันส่ง / คอมเมนต์ · `server/lib/line.ts` (จับคู่หัวข้อจาก title แล้ว category, ส่งแบบไม่รอผล) เสียบทุกจุดที่ INSERT notification · คอมเมนต์ในงานแจ้งคนทำ/ผู้ตรวจ/คนสร้าง (ใหม่) · `server/routes/line.ts` (status, login-url, callback สาธารณะ + state ลงลายเซ็น 10 นาที, unlink, topics, test) · ตั้งค่า → แจ้งเตือนทาง LINE (`settings/LineSettings.tsx`, กลับจาก LINE เปิดส่วนนี้เอง) · ตัวเตือนใกล้ครบกำหนดฝั่งเซิร์ฟเวอร์ `server/lib/deadlineScheduler.ts` (id เดียวกับหน้าเว็บ ไม่ซ้ำ, จ.–ศ. 08–19 น., ทุก 10 นาที, **เฉพาะ `DEADLINE_SCHEDULER=on` บน VPS**) · env ใหม่ดูเช็คลิสต์ขึ้นระบบ · ทดสอบ API 21/21 + หน้าตั้งค่า (mock) ผ่าน ลบ E2E หมด · **ส่ง LINE จริงได้แล้ว ✅** (ผู้ใช้ได้รับ 2 ข้อความ) — ผูก `poy` กับ `LINE_TEST_USER_ID` ใน `.env` โดยตรง · การผูกผ่าน LINE Login ยังทดสอบไม่ได้จนกว่าขึ้นระบบ (callback ต้องเป็น HTTPS)
+
+- 3 ธ.ค. 2569: **ขึ้นระบบจริง ✅** หน้าเว็บ ~30 วิ · backend ~90 วิ (502 สั้นๆ ระหว่าง build) · เช็คหลังขึ้น: 30 หน้า 4 บทบาทบนเว็บจริงไม่มี error (บัญชี E2E ลบแล้ว) · **LINE บนเว็บจริงยังปิด** (`/api/line/status` available=false) จนกว่าจะเพิ่มค่า LINE + `DEADLINE_SCHEDULER=on` ใน `.env` บน VPS และตั้ง LINE Login callback/Linked OA (ดูเช็คลิสต์)
+
+- 3 ธ.ค. 2569: **แจ้งเตือน LINE เป็นการ์ด Flex** (`buildNotificationFlex` ใน `server/lib/line.ts`): แถบหัวสีตามหัวข้อ — แดง=เลย/ใกล้กำหนด · ส้ม=ถูกส่งกลับ · น้ำเงินโลโก้=รอตรวจ · น้ำเงินเข้ม=งานใหม่ · ฟ้าอมเขียว=ประชุม · เขียวอมฟ้า=อนุมัติ · เทา=คอมเมนต์ · ปุ่ม "เปิดดู" → `/notifications/<id>`
+- 3 ธ.ค. 2569: **ล็อกอินอัตโนมัติจาก rich menu (LIFF)** — LIFF ID `2012959175-JJGhiVzA` (อยู่ใน LINE Login channel เดียวกัน, ไม่ใช่ความลับ) · หน้า `/liff?to=/path` (`src/pages/LiffPage.tsx`, โหลด LIFF SDK จาก CDN) · `POST /api/auth/line-liff` (ตรวจ ID token กับ LINE → ล็อกอินคนที่เชื่อม LINE นั้น, rate limit, audit `LOGIN_LINE`) · ยังไม่เชื่อม = กรอกรหัสครั้งเดียว → `POST /api/line/link-liff` · กันลิงก์ออกนอกเว็บ · ใช้ได้ทุกบทบาท · ต้องตั้ง LIFF Endpoint = `https://workpath.wonghiran.com/liff` + scope openid · สคริปต์ตั้งค่า LINE บน VPS `scripts/vps/setup-line-env.sh` (VPS ตั้งแล้ว ทดสอบเว็บจริงผ่าน 5/5)
 
 ### คำถามที่ยังค้างถามผู้ใช้
 - ~~รายงาน~~ → ตอบแล้ว 1 ธ.ค.: พนักงาน = ของตัวเอง · หัวหน้า/ผู้แทนฝ่าย = แท็บ "ทั้งฝ่าย" (`MyReport`) · ผู้บริหาร = ทั้งบริษัท

@@ -3,7 +3,7 @@ import type { RowDataPacket } from 'mysql2';
 import { pool } from '../db.ts';
 import { nowBangkokDateTime } from '../lib/datetime.ts';
 import { signLineState, verifyLineState } from '../lib/auth.ts';
-import { LINE_TOPICS, isLineTopic, lineConfigured, parseMutedTopics, pushLineText, webBase } from '../lib/line.ts';
+import { LINE_TOPICS, isLineTopic, lineConfigured, parseMutedTopics, pushLineText, verifyLineIdToken, webBase } from '../lib/line.ts';
 
 // เชื่อม LINE (Settings → การแจ้งเตือน): LINE Login gives us the person's LINE user id (bot_prompt=aggressive also
 // offers to add the company OA as a friend, which the bot needs to reach them). Everything is the caller's own.
@@ -60,6 +60,22 @@ lineRouter.put('/topics', async (req, res) => {
     res.json({ mutedTopics: muted });
   } catch (err) {
     console.error('PUT /api/line/topics failed:', err);
+    res.status(500).json(SERVER_ERROR);
+  }
+});
+
+// First time from the rich menu: the person signed in with their password inside LIFF — link the LINE account the LIFF
+// page vouches for, so next time the rich menu signs them in straight away.
+lineRouter.post('/link-liff', async (req, res) => {
+  const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken : '';
+  try {
+    const lineUserId = await verifyLineIdToken(idToken);
+    if (!lineUserId) return res.status(401).json({ message: 'ยืนยันตัวตนกับ LINE ไม่สำเร็จ' });
+    await pool.query('UPDATE employee SET line_user_id = NULL, line_linked_at = NULL WHERE line_user_id = ? AND id <> ?', [lineUserId, req.actorId]);
+    await pool.query('UPDATE employee SET line_user_id = ?, line_linked_at = ? WHERE id = ?', [lineUserId, nowBangkokDateTime(), req.actorId]);
+    res.json({ linked: true });
+  } catch (err) {
+    console.error('POST /api/line/link-liff failed:', err);
     res.status(500).json(SERVER_ERROR);
   }
 });

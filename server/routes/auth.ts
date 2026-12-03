@@ -8,6 +8,7 @@ import { nowBangkokDateTime, bangkokDateTimeFrom } from '../lib/datetime.ts';
 import { requireAuth, signSessionToken, signResetToken, verifyResetToken } from '../lib/auth.ts';
 import { createFailureLimiter } from '../lib/rateLimit.ts';
 import { EMPLOYEE_SELECT, toEmployeeDto, type EmployeeRow } from '../lib/employeeDto.ts';
+import { verifyLineIdToken } from '../lib/line.ts';
 
 export const authRouter = Router();
 
@@ -114,6 +115,38 @@ authRouter.post('/login', async (req, res) => {
     });
   } catch (err) {
     console.error('POST /api/auth/login failed:', err);
+    return res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
+  }
+});
+
+// เข้าสู่ระบบผ่าน LINE (rich menu → LIFF, 3 ธ.ค. 2569): the LIFF page sends the LINE ID token; LINE confirms it, and
+// whoever linked that LINE account (ตั้งค่า → แจ้งเตือนทาง LINE, or once inside LIFF) is signed in — no password.
+// Only an active, linked account · unlinking LINE stops it at once · every sign-in goes to the audit log.
+const liffByIpLimiter = createFailureLimiter(LOGIN_WINDOW_MS, 30);
+authRouter.post('/line-liff', async (req, res) => {
+  const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken : '';
+  const ip = req.ip ?? 'unknown';
+  const lockedFor = liffByIpLimiter.lockedForSeconds(ip);
+  if (lockedFor > 0) return res.status(429).json({ message: `ลองหลายครั้งเกินไป กรุณารอ ${Math.ceil(lockedFor / 60)} นาที` });
+  try {
+    const lineUserId = await verifyLineIdToken(idToken);
+    if (!lineUserId) { liffByIpLimiter.recordFailure(ip); return res.status(401).json({ message: 'ยืนยันตัวตนกับ LINE ไม่สำเร็จ กรุณาลองใหม่' }); }
+    const [rows] = await pool.query<LoginRow[]>(
+      `SELECT l.id, l.employee_id, l.username, l.password_hash, l.is_active FROM employee e JOIN login l ON l.employee_id = e.id
+        WHERE e.line_user_id = ? LIMIT 1`, [lineUserId]);
+    const row = rows[0];
+    if (!row || !row.employee_id) return res.status(404).json({ notLinked: true, message: 'LINE นี้ยังไม่ได้เชื่อมกับบัญชี Workpath' });
+    if (!row.is_active) return res.status(403).json({ message: 'บัญชีนี้ถูกปิดใช้งานแล้ว' });
+    const [employeeRows] = await pool.query<EmployeeRow[]>(`${EMPLOYEE_SELECT} WHERE e.id = ? LIMIT 1`, [row.employee_id]);
+    if (!employeeRows[0]) return res.status(404).json({ notLinked: true, message: 'LINE นี้ยังไม่ได้เชื่อมกับบัญชี Workpath' });
+    const now = nowBangkokDateTime();
+    await pool.query('UPDATE login SET last_login_at = ? WHERE id = ?', [now, row.id]);
+    const [[who]] = await pool.query<RowDataPacket[]>('SELECT name, nickname, role, department FROM employee WHERE id = ?', [row.employee_id]);
+    await pool.query('INSERT INTO audit_log (id, timestamp, user_name, role, department, action, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [`log_${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`, now, who?.nickname || who?.name || '-', who?.role || '-', who?.department || '', 'LOGIN_LINE', 'เข้าสู่ระบบผ่าน LINE (rich menu)', now]);
+    return res.status(200).json({ id: row.id, username: row.username, employeeId: row.employee_id, token: signSessionToken(row.employee_id), employee: toEmployeeDto(employeeRows[0]) });
+  } catch (err) {
+    console.error('POST /api/auth/line-liff failed:', err);
     return res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
   }
 });

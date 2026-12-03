@@ -20,6 +20,8 @@ function homeRouteFor(currentUser: Pick<Employee, 'accountType'> | null): string
 // (AppLayout wraps the routed page in a Suspense boundary for the brief loading state.)
 // The login page only downloads for someone who isn't signed in yet (2569-12-03).
 const LoginPage = lazy(() => import('./pages/LoginPage'));
+// Opened from the LINE OA rich menu (LIFF) — signs in with LINE, then goes to ?to=.
+const LiffPage = lazy(() => import('./pages/LiffPage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const TasksPage = lazy(() => import('./pages/TasksPage'));
 const CalendarPage = lazy(() => import('./pages/CalendarPage'));
@@ -57,6 +59,7 @@ function AppRoutes() {
 
   return (
     <Routes>
+      <Route path="/liff" element={<Suspense fallback={null}><LiffPage /></Suspense>} />
       <Route path="/login" element={currentUser ? <Navigate to={homeRouteFor(currentUser)} replace /> : <Suspense fallback={null}><LoginPage /></Suspense>} />
 
       <Route element={<ProtectedLayoutRoute />}>

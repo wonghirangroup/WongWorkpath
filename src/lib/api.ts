@@ -1116,3 +1116,19 @@ export const fetchLineLoginUrl = () => lineCall<{ url: string }>('GET', '/login-
 export const unlinkLine = () => lineCall<{ linked: false }>('DELETE', '/link', undefined, 'ยกเลิกการเชื่อมไม่สำเร็จ');
 export const saveLineMutedTopics = (mutedTopics: LineTopic[]) => lineCall<{ mutedTopics: LineTopic[] }>('PUT', '/topics', { mutedTopics }, 'บันทึกไม่สำเร็จ');
 export const sendLineTest = () => lineCall<{ sent: true }>('POST', '/test', {}, 'ส่งข้อความทดสอบไม่สำเร็จ');
+
+// ─── เข้าสู่ระบบผ่าน LINE (rich menu → LIFF, 3 ธ.ค. 2569) ────────────────────────────────────────
+/** Passwordless sign-in with the LIFF ID token · 404 + notLinked when that LINE account isn't linked to anyone yet. */
+export async function liffLoginRequest(idToken: string): Promise<{ ok: true; result: LoginResult } | { ok: false; notLinked: boolean; message: string }> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}/api/auth/line-liff`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken }) });
+  } catch {
+    return { ok: false, notLinked: false, message: 'ไม่สามารถเชื่อมต่อระบบได้ กรุณาลองใหม่อีกครั้ง' };
+  }
+  const data = await res.json().catch(() => ({}));
+  if (res.ok) return { ok: true, result: data as LoginResult };
+  return { ok: false, notLinked: !!data.notLinked, message: data.message ?? 'เข้าสู่ระบบผ่าน LINE ไม่สำเร็จ' };
+}
+/** Signed in (with the password, once) inside LIFF → link this LINE account to me. */
+export const linkLineFromLiff = (idToken: string) => lineCall<{ linked: true }>('POST', '/link-liff', { idToken }, 'เชื่อม LINE ไม่สำเร็จ');
