@@ -1,4 +1,4 @@
-import { Bell, CheckCheck, ChevronDown, ChevronRight, Download, Layers, LogOut, Menu, X, Settings, Crown, Search } from 'lucide-react';
+import { Bell, CheckCheck, ChevronDown, ChevronRight, Download, Layers, LogOut, Menu, X, Settings, Crown } from 'lucide-react';
 import CommandSearch, { useCommandSearchHotkey } from './CommandSearch';
 import { ReactNode, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -116,13 +116,7 @@ export default function Header({ title, subtitle, isMobileMenuOpen, onToggleMobi
       {/* Action icons & Notifications pane */}
       <div className="flex items-center gap-2 sm:gap-5 relative shrink-0 ml-auto">
 
-        {/* ค้นหา (Ctrl K) — a short box on wide screens, an icon on small ones. */}
-        <button type="button" onClick={openSearch} aria-label="ค้นหา (Ctrl K)"
-          className="hidden xl:inline-flex items-center gap-2 h-10 w-64 pl-3 pr-2 rounded-xl border border-line-2 bg-white/80 text-[13px] text-[#767676] hover:border-brand cursor-pointer">
-          <Search size={16} className="text-ink-3" /><span className="flex-1 text-left">ค้นหางาน โครงการ คน…</span>
-          <kbd className="text-[11px] text-ink-3 border border-line-2 rounded-md px-1.5">Ctrl K</kbd>
-        </button>
-        <button type="button" onClick={openSearch} aria-label="ค้นหา" className="xl:hidden p-1.5 hover:bg-blue-50 rounded-xl cursor-pointer"><Search size={22} className="text-[#272220]" /></button>
+        {/* ค้นหา: the box/icon in the header was removed (ผู้ใช้ขอ 3 ธ.ค. — it sat on every page) · Ctrl K still opens it. */}
         <CommandSearch open={searchOpen} onClose={() => setSearchOpen(false)} />
 
         {/* Current Date in Thai */}

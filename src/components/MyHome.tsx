@@ -20,6 +20,7 @@ import {
 import EmployeeAvatar from './EmployeeAvatar';
 import { EASE_OUT } from './Motion';
 import SidePanel from './ui/SidePanel';
+import { fetchLineStatus } from '../lib/api';
 import ExecutiveHome from './ExecutiveHome';
 import { HeroBanner, StartRow, TaskRow, WeekCard, dueText, shortDate } from './home/HomeParts';
 import ChangeRequestQueue from './approvals/ChangeRequestQueue';
@@ -396,6 +397,9 @@ function EmployeeHome() {
   const recent = useMemo(() => [...notifications].sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 5), [notifications]);
   const [lineHidden, setLineHidden] = useState(() => { try { return localStorage.getItem(LINE_BANNER_KEY) === '1'; } catch { return false; } });
   const hideLine = () => { setLineHidden(true); try { localStorage.setItem(LINE_BANNER_KEY, '1'); } catch { /* per-device convenience only */ } };
+  // Only for someone who hasn't linked LINE yet (and only once LINE is switched on) — null = still checking, show nothing.
+  const [lineNeeded, setLineNeeded] = useState<boolean | null>(null);
+  useEffect(() => { fetchLineStatus().then((st) => setLineNeeded(st.available && !st.linked)).catch(() => setLineNeeded(false)); }, []);
 
   const stats = [
     { filter: 'due_soon' as const, label: 'ใกล้ / เลยกำหนด', n: counts.dueSoon, dot: TONE.late.dot },
@@ -415,6 +419,20 @@ function EmployeeHome() {
         line={<>วันนี้มีงานต้องทำ <b className="tabular-nums">{actions.length}</b> งาน · ประชุม <b className="tabular-nums">{todaysMeetings.length}</b> นัด</>}
         button={{ label: 'ดูสิ่งที่ต้องทำ', onClick: scrollToTodo }}
       />
+
+      {!lineHidden && lineNeeded && (
+        <section className={`${CARD} px-4 py-3.5 flex flex-col sm:flex-row sm:items-center gap-3`}>
+          <span className="w-11 h-11 rounded-xl bg-[#06C755] text-white text-[11px] font-bold flex items-center justify-center shrink-0">LINE</span>
+          <span className="min-w-0 flex-1">
+            <b className="block text-[14px] text-ink">รับแจ้งเตือนงานทาง LINE</b>
+            <small className="block text-[12.5px] text-ink-3">ประชุมและงานสำคัญ แจ้งเข้า LINE ทันที</small>
+          </span>
+          <span className="flex gap-2 shrink-0">
+            <button type="button" onClick={hideLine} className={BTN}>ไว้ทีหลัง</button>
+            <button type="button" onClick={() => navigate('/settings', { state: { tab: 'line' } })} className="inline-flex items-center justify-center h-9 px-3.5 rounded-[10px] bg-[#06C755] hover:bg-[#05B34C] text-white text-[13px] font-semibold cursor-pointer transition-colors">เชื่อมต่อ LINE</button>
+          </span>
+        </section>
+      )}
 
       {/* Summary cards — the one place stat cards are clickable: they open the side panel (CLAUDE.md §9.2) */}
       <section className="grid grid-cols-2 xl:grid-cols-4 gap-3">
@@ -522,19 +540,6 @@ function EmployeeHome() {
         </aside>
       </div>
 
-      {!lineHidden && (
-        <section className={`${CARD} px-4 py-3.5 flex flex-col sm:flex-row sm:items-center gap-3`}>
-          <span className="w-11 h-11 rounded-xl bg-[#06C755] text-white text-[11px] font-bold flex items-center justify-center shrink-0">LINE</span>
-          <span className="min-w-0 flex-1">
-            <b className="block text-[14px] text-ink">รับแจ้งเตือนงานทาง LINE</b>
-            <small className="block text-[12.5px] text-ink-3">ประชุมและงานสำคัญ แจ้งเข้า LINE ทันที</small>
-          </span>
-          <span className="flex gap-2 shrink-0">
-            <button type="button" onClick={hideLine} className={BTN}>ไว้ทีหลัง</button>
-            <button type="button" onClick={() => navigate('/settings', { state: { tab: 'line' } })} className="inline-flex items-center justify-center h-9 px-3.5 rounded-[10px] bg-[#06C755] hover:bg-[#05B34C] text-white text-[13px] font-semibold cursor-pointer transition-colors">เชื่อมต่อ LINE</button>
-          </span>
-        </section>
-      )}
 
       <AllDrawer
         state={drawer}

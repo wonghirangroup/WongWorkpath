@@ -749,14 +749,13 @@ export default function SettingsView({ currentUser, changeRequests, onUpdateEmpl
                 const { label } = NOTIFICATION_CATEGORY_META[categoryId];
                 const CatIcon = CATEGORY_ICON[categoryId];
                 return (
-                  <li key={categoryId} className="flex items-center justify-between gap-4 py-4">
-                    <div className="flex items-start gap-3 min-w-0">
-                      <span className="w-10 h-10 rounded-xl bg-[#E8F1FF] text-[#0041B8] flex items-center justify-center shrink-0">
-                        <CatIcon size={19} />
+                  <li key={categoryId} className="flex items-center justify-between gap-4 py-3">
+                    {/* Compact rows, label centred on the icon (ผู้ใช้ขอ 3 ธ.ค. — same rhythm as แจ้งเตือนทาง LINE). */}
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="w-8 h-8 rounded-lg bg-[#E8F1FF] text-[#0041B8] flex items-center justify-center shrink-0">
+                        <CatIcon size={16} />
                       </span>
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-[#272220]">{label}</p>
-                      </div>
+                      <p className="text-sm font-semibold text-ink truncate">{label}</p>
                     </div>
                     <ToggleSwitch
                       checked={!mutedCategories.includes(categoryId)}
