@@ -1,26 +1,47 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { Check, RotateCcw } from 'lucide-react';
 import { Employee } from '../../types';
 import { ProjectTaskItem } from './types';
 import { daysUntil, isOverdue, needsRevision } from '../../lib/myWork';
 import { useTaskKeys } from '../../lib/useTaskKeys';
-import { displayName } from './CreateProjectModal';
+import { useAppData } from '../../context/AppDataContext';
+import { fetchTimingEvents, TimingEvent } from '../../lib/api';
+import { buildStints, clockStart, formatSpan, nowClock, Stint, WORK_DAY_MS } from '../../lib/workDuration';
+import { isApprovalGated } from '../../lib/projectApproval';
+import { displayName } from '../../lib/people';
 import EmployeeAvatar from '../EmployeeAvatar';
 import { TONE } from '../ui/wp';
 
 // ติดตามสถานะ (mockup 2569-11-25): view only — nothing to drag. Each task is a row with a parcel-tracking line
-// ยังไม่เริ่ม → กำลังทำ → รอตรวจ → เสร็จ (ต้องแก้ไข sits on กำลังทำ, in yellow). "ตามคน" = what each person
+// ยังไม่เริ่ม → กำลังทำ → รอตรวจ → เสร็จ (ต้องแก้ไข sits on กำลังทำ). "ตามคน" = what each person
 // is on right now. Status only changes through the buttons inside the task popup.
+// ระยะเวลาการทำงาน (mockup v101, ผู้ใช้โอเค 2569-12-03): under each step, how long the task sat there — passed steps just
+// the number, the current one "ดอง / ทำ / แก้ / รอ + เวลา", เสร็จ "รวม X". Dots: passed = green ✓ · now = blue ·
+// ต้องแก้ไข = light orange · ดอง/รอตรวจ over 5 working days = red (no amber level — it would read as ต้องแก้ไข).
 
 const STEPS = ['ยังไม่เริ่ม', 'กำลังทำ', 'รอตรวจ', 'เสร็จ'] as const;
 const stepOf = (t: ProjectTaskItem) => (t.status === 'done' ? 3 : t.status === 'review' ? 2 : t.status === 'todo' ? 0 : 1);
+const STUCK_MS = 5 * WORK_DAY_MS;
 
 function Avatar({ e, size = 22 }: { e: Employee; size?: number }) {
   return e.avatar ? <img src={e.avatar} alt="" className="rounded-full object-cover shrink-0" style={{ width: size, height: size }} /> : <EmployeeAvatar name={e.name} sizePx={size} />;
 }
 
-function Track({ t }: { t: ProjectTaskItem }) {
+/** The text under step i — null when there is nothing to say (no history yet, or a step not reached). */
+function stepTime(s: Stint | undefined, i: number, at: number, back: boolean): { text: string; now: boolean; stuck: boolean } | null {
+  if (!s || i > at) return null;
+  if (at === 3) {
+    if (i === 3) return { text: `รวม ${formatSpan(s.totalMs)}`, now: false, stuck: false };
+  } else if (i === at) {
+    const stuck = (i === 0 || i === 2) && s.phaseMs > STUCK_MS;
+    return { text: `${i === 0 ? 'ดอง' : i === 1 ? (back ? 'แก้' : 'ทำ') : 'รอ'} ${formatSpan(s.phaseMs)}`, now: true, stuck };
+  }
+  const v = i === 0 ? s.waitMs : i === 1 ? s.workMs : s.reviewMs;
+  return v > 0 ? { text: formatSpan(v), now: false, stuck: false } : null;
+}
+
+function Track({ t, s }: { t: ProjectTaskItem; s?: Stint }) {
   const at = stepOf(t);
   const back = needsRevision(t);
   return (
@@ -28,17 +49,26 @@ function Track({ t }: { t: ProjectTaskItem }) {
       {STEPS.map((label, i) => {
         const done = i < at || (i === 3 && at === 3);
         const now = i === at && at !== 3;
-        const tone = now && back ? TONE.revise : null;
+        const time = stepTime(s, i, at, back);
+        const tone = now && back ? TONE.revise : now && time?.stuck ? TONE.late : null;
+        const finished = i === 3 && at === 3;
         return (
           <li key={label} className="flex-1 relative flex flex-col items-center min-w-0">
-            {i > 0 && <span aria-hidden className={`absolute top-[7px] h-0.5 rounded-full ${i <= at ? 'bg-ink' : 'bg-line'}`} style={{ left: 'calc(-50% + 9px)', right: 'calc(50% + 9px)' }} />}
+            {i > 0 && <span aria-hidden className="absolute top-[7px] h-0.5 rounded-full" style={{ left: 'calc(-50% + 9px)', right: 'calc(50% + 9px)', backgroundColor: i <= at ? TONE.done.dot : 'var(--color-line)' }} />}
             <span className={`relative z-1 w-4 h-4 rounded-full flex items-center justify-center ${
-              done ? 'bg-ink text-white' : now ? (tone ? '' : 'bg-brand shadow-[0_0_0_3px_var(--color-brand-soft)]') : 'bg-white border-[1.5px] border-line-2'
-            }`} style={tone ? { backgroundColor: tone.dot, boxShadow: `0 0 0 3px ${tone.bg}` } : undefined}>
+              done ? 'text-white' : now ? (tone ? '' : 'bg-brand shadow-[0_0_0_3px_var(--color-brand-soft)]') : 'bg-white border-[1.5px] border-line-2'
+            }`} style={done ? { backgroundColor: TONE.done.dot } : tone ? { backgroundColor: tone.dot, boxShadow: `0 0 0 3px ${tone.bg}` } : undefined}>
               {done && <Check size={10} strokeWidth={3.5} />}
               {now && back && <RotateCcw size={9} className="text-white" />}
             </span>
-            <span className={`mt-1 text-[11px] leading-tight truncate max-w-full ${now ? 'font-semibold text-ink' : 'text-ink-3'}`}>{now && back ? 'ต้องแก้ไข' : label}</span>
+            <span className={`mt-1 text-[11px] leading-tight truncate max-w-full ${now || finished ? 'font-semibold' : ''} ${now && !tone ? 'text-ink' : !now && !finished ? 'text-ink-3' : ''}`}
+              style={finished ? { color: TONE.done.fg } : tone ? { color: tone.fg } : undefined}>{now && back ? 'ต้องแก้ไข' : label}</span>
+            {time && (
+              <span className={`mt-0.5 text-[11px] leading-tight tabular-nums truncate max-w-full ${time.now || finished ? 'font-medium' : 'text-ink-3'} ${time.stuck ? 'px-1.5 rounded-md' : ''}`}
+                style={time.stuck ? { color: TONE.late.fg, backgroundColor: TONE.late.bg } : back && time.now ? { color: TONE.revise.fg } : finished ? { color: TONE.done.fg } : time.now ? { color: TONE.work.fg } : undefined}>
+                {time.text}
+              </span>
+            )}
           </li>
         );
       })}
@@ -55,7 +85,31 @@ interface Props {
 export default function ProjectTracker({ tasks, employees, onOpen }: Props) {
   const [by, setBy] = useState<'task' | 'person'>('task');
   const keys = useTaskKeys();
+  const { projects } = useAppData();
   const byId = useMemo(() => new Map(employees.map((e) => [e.id, e])), [employees]);
+  // ระยะเวลาการทำงาน: the clock-moving steps of every task, reloaded whenever a task here changes step.
+  const [timing, setTiming] = useState<TimingEvent[] | null>(null);
+  const stepKey = tasks.map((t) => `${t.id}:${t.status}:${t.reviewStage ?? ''}:${t.assigneeEmployeeIds.join('+')}`).join();
+  useEffect(() => {
+    let live = true;
+    fetchTimingEvents().then((e) => { if (live) setTiming(e); }).catch(() => { /* times are extra — the tracker still works without them */ });
+    return () => { live = false; };
+  }, [stepKey]);
+  // The current doer's stretch of each task (a new doer's clock starts over).
+  const stintOf = useMemo(() => {
+    const m = new Map<string, Stint>();
+    if (!timing) return m;
+    const grouped = new Map<string, TimingEvent[]>();
+    for (const ev of timing) { const g = grouped.get(ev.taskId); if (g) g.push(ev); else grouped.set(ev.taskId, [ev]); }
+    for (const t of tasks) {
+      const evs = grouped.get(t.id); if (!evs) continue;
+      const p = projects.find((x) => x.id === t.projectId);
+      const stints = buildStints(evs, t.assigneeEmployeeIds, t.status === 'done', nowClock(), clockStart(t, p, isApprovalGated(p?.status)));
+      const last = stints[stints.length - 1];
+      if (last && last.doers.length) m.set(t.id, last);
+    }
+    return m;
+  }, [timing, tasks, projects]);
   const top = tasks.filter((t) => !t.parentTaskId);
   // Open work first (needs fixing → overdue → nearest due), finished last.
   const rows = [...top].sort((a, b) =>
@@ -87,7 +141,7 @@ export default function ProjectTracker({ tasks, employees, onOpen }: Props) {
             </button>
           ))}
         </div>
-        <span className="text-[12px] text-ink-3">เปลี่ยนสถานะได้จากปุ่มในงาน</span>
+        <span className="text-[11.5px] text-ink-3">ตัวเลขใต้ขั้น = อยู่ในขั้นนั้นนานเท่าไร (เวลางาน จ.–ศ. 9:00–18:00) · <b className="font-medium" style={{ color: TONE.late.fg }}>แดง</b> = เกิน 5 วัน</span>
       </div>
 
       {by === 'task' ? (
@@ -103,7 +157,7 @@ export default function ProjectTracker({ tasks, employees, onOpen }: Props) {
                       <b className="block text-[13.5px] font-semibold text-ink truncate">{t.title}</b>
                       <small className="block text-[11.5px] text-ink-3 tabular-nums">{keys.get(t.id)}</small>
                     </span>
-                    <Track t={t} />
+                    <Track t={t} s={stintOf.get(t.id)} />
                     <span className="flex items-center gap-2 min-w-0 text-[12.5px]">{a ? <><Avatar e={a} /><span className="truncate text-ink">{displayName(a)}</span></> : <span className="text-ink-3">ยังไม่มีคนทำ</span>}</span>
                     <span className="text-[12.5px] md:text-right tabular-nums">{due(t)}</span>
                   </button>
@@ -127,11 +181,14 @@ export default function ProjectTracker({ tasks, employees, onOpen }: Props) {
                   <ul className="mt-2.5 space-y-1">
                     {list.slice(0, 4).map((t) => {
                       const tone = t.status === 'review' ? TONE.review : needsRevision(t) ? TONE.revise : t.status === 'todo' ? TONE.draft : TONE.work;
+                      const s = stintOf.get(t.id);
+                      const stuck = !!s && (t.status === 'todo' || t.status === 'review') && s.phaseMs > STUCK_MS;
                       return (
                         <li key={t.id}>
                           <button type="button" onClick={() => onOpen(t)} className="w-full flex items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[13px] hover:bg-soft cursor-pointer">
                             <i className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: tone.dot }} />
-                            <span className={`truncate ${t === now ? 'font-semibold text-ink' : 'text-ink-2'}`}>{t.title}</span>
+                            <span className={`min-w-0 flex-1 truncate ${t === now ? 'font-semibold text-ink' : 'text-ink-2'}`}>{t.title}</span>
+                            {s && <span className={`shrink-0 text-[11px] tabular-nums ${stuck ? 'font-medium' : 'text-ink-3'}`} style={stuck ? { color: TONE.late.fg } : undefined}>{t.status === 'todo' ? 'ดอง ' : ''}{formatSpan(s.phaseMs)}</span>}
                           </button>
                         </li>
                       );

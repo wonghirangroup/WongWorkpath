@@ -8,7 +8,7 @@ import { workflowStep } from '../../lib/taskWorkflow';
 import { useAppData } from '../../context/AppDataContext';
 import { Employee } from '../../types';
 import { ProjectRow, ProjectTaskItem } from './types';
-import { displayName } from './CreateProjectModal';
+import { displayName } from '../../lib/people';
 import EmployeeAvatar from '../EmployeeAvatar';
 import CommentCountBadge from '../CommentCountBadge';
 import PageFooter from '../PageFooter';

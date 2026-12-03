@@ -4,7 +4,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, Folder, Play, Users } from 'luc
 import { Employee } from '../types';
 import { useAppData } from '../context/AppDataContext';
 import { ProjectRow, ProjectTaskItem } from './projectBoard/types';
-import { displayName } from './projectBoard/CreateProjectModal';
+import { displayName } from '../lib/people';
 import EmployeeAvatar from './EmployeeAvatar';
 import Tooltip from './Tooltip';
 import MiniCalendarPopover from './MiniCalendarPopover';

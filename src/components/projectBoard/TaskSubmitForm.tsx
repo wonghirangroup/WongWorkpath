@@ -2,7 +2,7 @@ import { useEffect, useState, FormEvent } from 'react';
 import { Paperclip, Link2, Trash2 } from 'lucide-react';
 import { Employee, LinkedDoc } from '../../types';
 import { ProjectTaskItem } from './types';
-import { readFileAsDataUrl, MAX_FILE_BYTES, formatFileSize, getItemVisual, suggestLinkName } from '../DocVault';
+import { readFileAsDataUrl, MAX_FILE_BYTES, formatFileSize, getItemVisual, suggestLinkName } from '../../lib/docFiles';
 import { nowTimestamp } from '../../lib/datetime';
 import PeoplePicker from '../ui/PeoplePicker';
 

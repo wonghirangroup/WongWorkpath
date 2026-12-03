@@ -6,7 +6,7 @@ import {
 import { Employee } from '../../types';
 import { ProjectTaskItem, ProjectTaskStatus } from './types';
 import { TASK_STATUS_COLOR, TASK_STATUS_ICON, TASK_STATUS_LABEL, TASK_SUMMARY_ORDER, resolveTaskDisplayStatus } from './statusMeta';
-import { displayName } from './CreateProjectModal';
+import { displayName } from '../../lib/people';
 import { ChangeRequest } from '../../lib/api';
 import { DeleteRequestTarget } from './DeleteRequestModal';
 import Dropdown from '../Dropdown';

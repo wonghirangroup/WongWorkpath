@@ -3,11 +3,11 @@ import { consumeAddTask } from '../../lib/createIntent';
 import { motion } from 'motion/react';
 import { TabFade } from '../Motion';
 import { useNavigate } from 'react-router-dom';
-import { Settings2, CheckCircle2, RotateCcw, Clock, Lock, Send, X, ListChecks, Users2, Plus, Pencil, ArrowRight, BarChart3, Building2, CalendarDays, Flag, Gauge, LayoutGrid, Target, User as UserIcon, UserPlus, Wallet, type LucideIcon } from 'lucide-react';
+import { Settings2, CheckCircle2, RotateCcw, Clock, Lock, X, ListChecks, Users2, Plus, Pencil, ArrowRight, BarChart3, Building2, CalendarDays, Flag, Gauge, LayoutGrid, Target, User as UserIcon, UserPlus, Wallet, type LucideIcon } from 'lucide-react';
 import { Employee, Meeting, LinkedDoc } from '../../types';
 import { ProjectRow, ProjectTaskItem, ProjectTaskStatus, CustomProjectStatus, CustomProjectType } from './types';
 import { STATUS_DOT, TASK_STATUS_LABEL, TASK_STATUS_COLOR, TASK_SUMMARY_ORDER, TASK_STATUS_ICON, resolveTaskDisplayStatus } from './statusMeta';
-import { displayName } from './CreateProjectModal';
+import { displayName } from '../../lib/people';
 import { isPastMeeting } from '../../lib/datetime';
 import { ChangeRequest } from '../../lib/api';
 import { isOwner, resolveValidIds } from '../../lib/ownership';
@@ -25,7 +25,7 @@ import ProjectTasksPanel from './ProjectTasksPanel';
 import ProjectTracker from './ProjectTracker';
 import ProjectPhaseTab from './ProjectPhaseTab';
 import { NOT_READY } from '../ui/wp';
-import { isApprovalGated, submitBlockedByApproval } from '../../lib/projectApproval';
+import { isApprovalGated } from '../../lib/projectApproval';
 import ScheduleMeetingModal from './ScheduleMeetingModal';
 import CancelMeetingModal from './CancelMeetingModal';
 import ProjectTeamTab from './ProjectTeamTab';
@@ -34,7 +34,6 @@ import ProjectTimeline from './ProjectTimeline';
 import { openTaskPopup, setTaskPopupActions } from '../../lib/taskPopup';
 import { useConfirm } from '../../context/ConfirmContext';
 import ProjectTimelineMobile from './ProjectTimelineMobile';
-import { useProjectTemplate } from '../../lib/projectTemplates';
 import PeopleCell from './PeopleCell';
 import PendingRequestCard from './PendingRequestCard';
 import DeleteRequestModal, { DeleteRequestTarget } from './DeleteRequestModal';
@@ -167,49 +166,8 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
   const [isAddOwnerOpen, setIsAddOwnerOpen] = useState(false);
   const [taskFilter, setTaskFilter] = useState<TaskFilter>('all');
   const { handleProjectApproval } = useAppData();
-  // Template the project was created from (preview store until the backend keeps it).
-  const projectTemplate = useProjectTemplate(row.id);
-  // งานส่งต่อ project: the whole project is one route carried by its main task (same title as the
-  // project, oldest first). "ส่งงาน" opens that route in a popup, creating the main task the first time.
-  const isHandoffProject = projectTemplate?.workflow === 'handoff';
-  const [handoffBusy, setHandoffBusy] = useState(false);
+  // Short notice above the tabs (project requests, delete-request clash, …).
   const [handoffNotice, setHandoffNotice] = useState('');
-  const openHandoff = async () => {
-    if (handoffBusy) return;
-    const main = tasks.filter((t) => !t.parentTaskId && t.title.trim() === row.title.trim()).at(-1);
-    if (main) { openTaskPopup(main.id); return; }
-    // Not approved yet → nothing can be sent, and creating the main task now would let the server
-    // auto-promote a ร่าง project to กำลังดำเนินการ (its "first task" rule), skipping the approval.
-    if (submitBlockedByApproval(row.status)) {
-      setHandoffNotice('โครงการนี้ยังไม่ได้รับอนุมัติ — ส่งงานได้หลังผู้บริหารอนุมัติโครงการ');
-      return;
-    }
-    setHandoffNotice('');
-    setHandoffBusy(true);
-    try {
-      const created = await onAddTask({
-        projectId: row.id,
-        title: row.title,
-        description: 'งานหลักของโครงการ (งานส่งต่อ) — ส่งงานผ่านปุ่ม "ส่งงาน" ที่หน้าโครงการ',
-        status: 'todo',
-        assigneeEmployeeIds: row.ownerEmployeeIds.length ? row.ownerEmployeeIds : [currentUserId],
-        reviewerEmployeeIds: [],
-        creatorEmployeeId: currentUserId,
-        // The API takes yyyy-mm-dd here (ProjectRow.startDate/endDate are Thai display text).
-        startDate: row.startDateISO ?? null,
-        startDateISO: row.startDateISO ?? null,
-        dueDate: row.endDateISO ?? null,
-        dueDateISO: row.endDateISO ?? null,
-        progress: 0,
-        checklist: [],
-      });
-      openTaskPopup(created.id);
-    } catch (err) {
-      setHandoffNotice(err instanceof Error && err.message ? `เปิดหน้าส่งงานไม่สำเร็จ: ${err.message}` : 'เปิดหน้าส่งงานไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
-    } finally {
-      setHandoffBusy(false);
-    }
-  };
   // อนุมัติโครงการ: until ผู้บริหาร approves, tasks can be planned but not started or submitted.
   const projectGated = isApprovalGated(row.status);
   // Planning stays open while the project waits for approval (the server keeps those tasks at ยังไม่เริ่ม).
@@ -400,7 +358,6 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
     <AddTaskModal
       initialMode={addPreset.mode}
       defaultAssigneeIds={addPreset.assignee ? [addPreset.assignee] : undefined}
-      defaultWorkflowTemplate={projectTemplate?.workflow === 'single' ? 'single_submit' : ''}
       isOpen={isAddTaskOpen}
       onClose={closeTaskModal}
       onSave={onAddTask}
@@ -485,11 +442,6 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
               >
                 {tab === 'team' ? <UserPlus size={16} /> : <Plus size={16} />}
                 {tab === 'team' ? 'เพิ่มสมาชิก' : tab === 'meetings' ? 'นัดประชุม' : 'เพิ่มงาน'}
-              </button>
-            )}
-            {isHandoffProject && tab !== 'team' && (
-              <button type="button" onClick={openHandoff} disabled={handoffBusy} className="inline-flex items-center gap-1.5 h-10 px-4 rounded-[10px] border border-line-2 bg-white text-ink text-[13.5px] font-semibold hover:bg-soft cursor-pointer disabled:opacity-60">
-                <Send size={15} /> {handoffBusy ? 'กำลังเปิด...' : 'ส่งงาน'}
               </button>
             )}
             <span className="text-[12.5px] text-ink-3 tabular-nums">งานเสร็จ {doneCount}/{counts.total}</span>

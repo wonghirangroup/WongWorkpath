@@ -1,6 +1,4 @@
 import { useState, useEffect, useId, useLayoutEffect, useRef, FormEvent, KeyboardEvent, ReactNode } from 'react';
-import { Globe, Lock } from 'lucide-react';
-import { NOT_READY } from '../ui/wp';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { X, Folder, Pencil, Plus, Search, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Circle, FolderOpen, Info, Layers, Rocket, Users } from 'lucide-react';
@@ -38,9 +36,8 @@ export const STATUS_OPTIONS: ProjectStatus[] = ['draft', 'pending_review', 'in_p
 // array for task priority).
 export type Priority = ProjectPriority;
 
-export function displayName(emp: Employee): string {
-  return emp.nickname || emp.name;
-}
+import { displayName } from '../../lib/people';
+export { displayName };
 
 // Shared avatar + name + role row so both the single- and multi-select dropdowns show the same
 // profile-picture-and-position detail, not just a bare name.
@@ -608,21 +605,8 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
                     <p className="text-[13px] text-ink-3">
                       แผนก <b className="font-semibold text-ink">{wizard.division}</b> · รูปแบบ <b className="font-semibold text-ink">{wizard.templateName}</b> · รหัส <span className="tabular-nums text-ink-2">{getNextCodePreview(abbreviation.trim().toUpperCase(), isCustomTypeSelected ? (customTypeAbbrev.trim().toUpperCase() || null) : type)}</span>
                     </p>
-                    {/* ใครเห็นโครงการนี้ (mockup 2569-11-25): public is today's behaviour; private needs server-side
-                        filtering (requirement 1ก) — shown but not open yet. */}
-                    <div>
-                      <span className="block text-[#272220] font-bold text-[11px] mb-1">ใครเห็นโครงการนี้</span>
-                      <div role="radiogroup" aria-label="ใครเห็นโครงการนี้" className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <span role="radio" aria-checked="true" className="flex items-center gap-3 rounded-xl border border-brand bg-brand-soft shadow-[inset_0_0_0_1px_var(--color-brand)] px-3.5 py-2.5">
-                          <Globe size={18} className="text-brand shrink-0" />
-                          <span className="min-w-0"><b className="block text-[13.5px] font-semibold text-ink">สาธารณะ</b><small className="block text-[12px] text-ink-3">ทุกคนในบริษัทเห็น</small></span>
-                        </span>
-                        <span role="radio" aria-checked="false" aria-disabled="true" title={NOT_READY} className="flex items-center gap-3 rounded-xl border border-line px-3.5 py-2.5 opacity-60 cursor-not-allowed">
-                          <Lock size={18} className="text-ink-3 shrink-0" />
-                          <span className="min-w-0"><b className="block text-[13.5px] font-semibold text-ink">ส่วนตัว</b><small className="block text-[12px] text-ink-3">{NOT_READY}</small></span>
-                        </span>
-                      </div>
-                    </div>
+                    {/* No ใครเห็นโครงการนี้ choice: every project is seen company-wide — only a งานเดี่ยว can be ส่วนตัว
+                        (ผู้ใช้ตัดสิน 2569-12-01). */}
                   </>
                 )}
                 {step === 'form' && (

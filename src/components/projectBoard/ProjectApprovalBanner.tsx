@@ -5,7 +5,7 @@ import { ProjectRow } from './types';
 import { ApiError, ProjectApprovalLog, ProjectApprovalStep, fetchProjectApprovals } from '../../lib/api';
 import { canSubmitProjectApproval, isApprovalGated } from '../../lib/projectApproval';
 import { formatThaiDateTimeShort } from '../../lib/datetime';
-import { displayName } from './CreateProjectModal';
+import { displayName } from '../../lib/people';
 import { useConfirm } from '../../context/ConfirmContext';
 
 interface ProjectApprovalBannerProps {

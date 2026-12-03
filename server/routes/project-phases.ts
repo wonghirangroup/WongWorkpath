@@ -40,7 +40,7 @@ async function notifyTeam(p: { id: string; owners: string[]; members: string[] }
   for (const target of new Set([...p.owners, ...p.members].filter((x) => x && x !== me))) {
     await pool.query(
       `INSERT INTO notification (id, target_employee_id, title, message, type, category, link_type, link_id, is_read, created_at)
-       VALUES (?, ?, ?, ?, 'info', 'project', 'project', ?, FALSE, ?)`,
+       VALUES (?, ?, ?, ?, 'info', 'assignment', 'project', ?, FALSE, ?)`,
       [newId('notif'), target, title, message, p.id, now]);
   }
 }
@@ -126,7 +126,7 @@ projectPhasesRouter.post('/:id/phases/start', async (req, res) => {
         await conn.query(
           `INSERT INTO project_task (id, project_id, title, status, creator_employee_id, progress, visibility, created_at, updated_at)
            VALUES (?, ?, ?, 'todo', ?, 0, 'public', ?, ?)`, [tid, p.id, String(q.text).slice(0, 255), me, now, now]);
-        await conn.query('INSERT INTO task_event (id, task_id, actor_id, kind, note, data, created_at) VALUES (?, ?, ?, ?, NULL, NULL, ?)', [newId('TEV'), tid, me, 'created', now]);
+        await conn.query('INSERT INTO task_event (id, task_id, actor_id, kind, note, data, created_at) VALUES (?, ?, ?, ?, NULL, ?, ?)', [newId('TEV'), tid, me, 'created', JSON.stringify({ ids: [] }), now]);
       }
       if (picked.length) await conn.query('UPDATE project_requirement SET used_phase_no = ? WHERE id IN (?)', [st.current, picked.map((q) => q.id)]);
     });

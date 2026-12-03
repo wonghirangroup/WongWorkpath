@@ -8,7 +8,7 @@ import {
   AuditLog,
 } from '../types';
 import { DEFAULT_ORG_DIVISIONS, OrgDivisionData } from '../data/orgStructure';
-import { ApiError, fetchCurrentUser, getAuthToken, clearAuthToken, setSessionExpiredHandler, fetchEmployees, createEmployee, updateEmployeeRemote, changeSelfPassword, deleteEmployeeRemote, fetchCredentials, createCredential, updateCredentialRemote, deleteCredentialRemote, fetchProjects, createProject, updateProjectRemote, deleteProjectRemote, CreateProjectPayload, fetchMeetings, createMeeting, updateMeetingRemote, fetchProjectTasks, createProjectTask, updateProjectTaskRemote, deleteProjectTaskRemote, fetchProjectCustomStatuses, createProjectCustomStatus, deleteProjectCustomStatusRemote, fetchNotifications, createNotification, markNotificationRead, markAllNotificationsRead, CreateNotificationPayload, fetchChangeRequests, createChangeRequest, decideChangeRequest, ChangeRequest, fetchDocuments, createDocument, updateDocumentRemote, deleteDocumentRemote, fetchOrgStructure, addOrgDivision, renameOrgDivision, deleteOrgDivision, addOrgSection, renameOrgSection, deleteOrgSection, fetchAuditLogs, createAuditLog, fetchProjectCustomTypes, createProjectCustomType, deleteProjectCustomTypeRemote, fetchDeadlineReminders, setDeadlineReminderRemote, submitProjectApproval, withdrawProjectApproval, approveProject, rejectProject, workflowReviewPass, workflowExecutiveDecide, taskActionRemote, saveMeetingNotesRemote, sendMeetingNotesRemote, TaskActionName, TaskActionBody, setDivisionHeadsRemote, handoverEmployeeRemote, projectApprovalStep, fetchProjectRequests, ProjectApprovalStep, ProjectApprovalLog, setEmployeeActiveRemote, HandoverSummary } from '../lib/api';
+import { ApiError, fetchCurrentUser, getAuthToken, clearAuthToken, setSessionExpiredHandler, fetchEmployees, createEmployee, updateEmployeeRemote, changeSelfPassword, deleteEmployeeRemote, fetchCredentials, createCredential, updateCredentialRemote, deleteCredentialRemote, fetchProjects, createProject, updateProjectRemote, deleteProjectRemote, CreateProjectPayload, fetchMeetings, createMeeting, updateMeetingRemote, fetchProjectTasks, createProjectTask, updateProjectTaskRemote, deleteProjectTaskRemote, fetchProjectCustomStatuses, createProjectCustomStatus, deleteProjectCustomStatusRemote, fetchNotifications, createNotification, markNotificationRead, markAllNotificationsRead, CreateNotificationPayload, fetchChangeRequests, createChangeRequest, decideChangeRequest, ChangeRequest, fetchDocuments, createDocument, updateDocumentRemote, deleteDocumentRemote, fetchOrgStructure, addOrgDivision, renameOrgDivision, deleteOrgDivision, addOrgSection, renameOrgSection, deleteOrgSection, fetchAuditLogs, createAuditLog, fetchProjectCustomTypes, createProjectCustomType, deleteProjectCustomTypeRemote, fetchDeadlineReminders, setDeadlineReminderRemote, submitProjectApproval, withdrawProjectApproval, approveProject, rejectProject, taskActionRemote, saveMeetingNotesRemote, sendMeetingNotesRemote, TaskActionName, TaskActionBody, setDivisionHeadsRemote, handoverEmployeeRemote, projectApprovalStep, fetchProjectRequests, ProjectApprovalStep, ProjectApprovalLog, setEmployeeActiveRemote, HandoverSummary } from '../lib/api';
 import { nowTimestamp, formatThaiDateShort } from '../lib/datetime';
 import {
   ReminderMap,
@@ -134,7 +134,6 @@ interface AppDataContextValue {
   handleUpdateProjectTask: (id: string, updates: Partial<ProjectTaskItem>) => Promise<void>;
   // Template workflow steps that need the server (lib/taskWorkflow.ts) — review_pass hands a
   // templated task to the executives; executive_* decides it. ⚠️ 404 until the backend exists.
-  handleTaskWorkflow: (taskId: string, action: 'review_pass' | 'executive_approve' | 'executive_reject', note?: string) => Promise<void>;
   handleTaskAction: (taskId: string, action: TaskActionName, body?: TaskActionBody) => Promise<ProjectTaskItem>;
   /** Phase (sql/060): reload tasks after a phase closes/starts (tasks were filed away or created on the server). */
   reloadProjectTasks: () => Promise<void>;
@@ -1097,16 +1096,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     handleLogAudit('REACTIVATE_EMPLOYEE', `เปิดใช้งานบัญชีอีกครั้ง: "${updated.name}"`);
   };
 
-  const handleTaskWorkflow = async (taskId: string, action: 'review_pass' | 'executive_approve' | 'executive_reject', note?: string) => {
-    const updated = action === 'review_pass'
-      ? await workflowReviewPass(taskId, note)
-      : await workflowExecutiveDecide(taskId, action === 'executive_approve' ? 'approve' : 'reject', note);
-    setProjectTasks((prev) => {
-      const next = prev.map((t) => (t.id === taskId ? updated : t));
-      return updated.parentTaskId ? recomputeAncestorTaskStatuses(next, updated.parentTaskId) : next;
-    });
-  };
-
   // handleUpdateProjectTask above — this is purely a local patch, called by TaskDetailModal right
   // after its own comment-thread state changes, so every row showing this task's comment badge
   // (table rows, not just the open modal) updates immediately without a full task re-fetch.
@@ -1607,7 +1596,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     handleDeleteCustomProjectType,
     handleAddProjectTask,
     handleUpdateProjectTask,
-    handleTaskWorkflow,
     handleTaskAction,
     reloadProjectTasks,
     handleSetDivisionHeads,

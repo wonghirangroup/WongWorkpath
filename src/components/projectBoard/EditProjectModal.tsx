@@ -10,12 +10,8 @@ import { Employee } from '../../types';
 import { ProjectRow, CustomProjectStatus, CustomProjectType } from './types';
 import { STATUS_LABEL, PROJECT_TYPE_META, PROJECT_TYPE_OPTIONS } from './statusMeta';
 import { isApprovalGated, selectableProjectStatuses } from '../../lib/projectApproval';
-import {
-  Priority,
-  STATUS_OPTIONS,
-  getUniqueTitle,
-  displayName,
-} from './CreateProjectModal';
+import { displayName } from '../../lib/people';
+import { Priority, STATUS_OPTIONS, getUniqueTitle } from './CreateProjectModal';
 import PriorityPicker from './PriorityPicker';
 import { ApiError, ChangeRequest } from '../../lib/api';
 import { formatThousands } from '../../lib/numberFormat';

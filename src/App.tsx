@@ -1,11 +1,10 @@
-import { lazy } from 'react';
+import { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { AppDataProvider, useAppData } from './context/AppDataContext';
 import { ConfirmProvider } from './context/ConfirmContext';
 import { canAccessNavItem } from './lib/permissions';
 import { Employee } from './types';
 import AppLayout from './components/layout/AppLayout';
-import LoginPage from './pages/LoginPage';
 
 // Where an account lands after login, and where every guard/catch-all route below falls back to.
 // Normally "/dashboard" (see its own route's comment), but admin/superadmin can't reach it at all
@@ -19,6 +18,8 @@ function homeRouteFor(currentUser: Pick<Employee, 'accountType'> | null): string
 // Each page is its own chunk, fetched the first time it's opened — the login screen and the first
 // page after it no longer have to download the Gantt, Drive, vault and every other module up front.
 // (AppLayout wraps the routed page in a Suspense boundary for the brief loading state.)
+// The login page only downloads for someone who isn't signed in yet (2569-12-03).
+const LoginPage = lazy(() => import('./pages/LoginPage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const TasksPage = lazy(() => import('./pages/TasksPage'));
 const CalendarPage = lazy(() => import('./pages/CalendarPage'));
@@ -56,7 +57,7 @@ function AppRoutes() {
 
   return (
     <Routes>
-      <Route path="/login" element={currentUser ? <Navigate to={homeRouteFor(currentUser)} replace /> : <LoginPage />} />
+      <Route path="/login" element={currentUser ? <Navigate to={homeRouteFor(currentUser)} replace /> : <Suspense fallback={null}><LoginPage /></Suspense>} />
 
       <Route element={<ProtectedLayoutRoute />}>
         {/* dashboard is everyone's fallback EXCEPT admin/superadmin (see homeRouteFor) — guarded

@@ -7,7 +7,7 @@ import {
 import { useAppData } from '../context/AppDataContext';
 import { ProjectRow } from './projectBoard/types';
 import { STATUS_LABEL, STATUS_PILL } from './projectBoard/statusMeta';
-import { displayName } from './projectBoard/CreateProjectModal';
+import { displayName } from '../lib/people';
 import { daysUntil, todayISO } from '../lib/myWork';
 import { buildReport } from '../lib/reportModel';
 import { issueStamp, printReportSheet } from './reports/ReportSheet';

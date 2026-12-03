@@ -17,7 +17,7 @@ export const SORT_OPTIONS: { value: SortBy; label: string }[] = [
 
 // Statuses that don't get their own tab in the redesign's tab row — reachable from here instead.
 export const OTHER_FILTERS: { value: string; label: string }[] = [
-  { value: 'near_deadline', label: 'ใกล้ครบกำหนด (≤ 2 วัน)' },
+  { value: 'near_deadline', label: 'ใกล้ครบกำหนด (≤ 3 วัน)' },
   { value: 'on_hold', label: STATUS_LABEL.on_hold },
   { value: 'cancelled', label: STATUS_LABEL.cancelled },
   { value: 'idea', label: STATUS_LABEL.idea },

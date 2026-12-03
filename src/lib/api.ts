@@ -1088,36 +1088,16 @@ export async function taskActionRemote(taskId: string, action: TaskActionName, b
   if (!res.ok) throw new ApiError(data.message ?? 'บันทึกไม่สำเร็จ', res.status);
   return data as ProjectTaskItem;
 }
-export interface TaskEvent { id: string; actorId?: string; kind: string; note?: string; data?: { from?: string; to?: string; divisions?: string[]; count?: number }; at: string }
+export interface TaskEvent { id: string; actorId?: string; kind: string; note?: string; data?: { from?: string; to?: string; divisions?: string[]; count?: number; ids?: string[]; prevIds?: string[] }; at: string }
+/** ระยะเวลาการทำงาน: clock-moving steps of every task I can see, oldest first (หน้ารายงาน). */
+export interface TimingEvent { taskId: string; kind: string; at: string; data?: { ids?: string[]; prevIds?: string[] } }
+export async function fetchTimingEvents(): Promise<TimingEvent[]> {
+  const res = await authFetch(`${API_BASE_URL}/api/project-tasks/timing`);
+  if (!res.ok) throw new ApiError('โหลดระยะเวลาการทำงานไม่สำเร็จ', res.status);
+  return res.json();
+}
 export async function fetchTaskEvents(taskId: string): Promise<TaskEvent[]> {
   const res = await authFetch(`${API_BASE_URL}/api/project-tasks/${encodeURIComponent(taskId)}/events`);
   if (!res.ok) throw new ApiError('โหลดประวัติงานไม่สำเร็จ', res.status);
   return res.json();
-}
-
-// ─── Task submission workflow (templates) — ⚠️ backend not built yet ─────────────────────────────
-// See docs/handoff/task-workflow-backend.md. Each call returns the updated task; until the server
-// has these routes they answer 404 and the page shows "ยังไม่เปิดใช้งาน" for that step.
-async function workflowRequest(taskId: string, action: string, body: object, fallback: string): Promise<ProjectTaskItem> {
-  let res: Response;
-  try {
-    res = await authFetch(`${API_BASE_URL}/api/project-tasks/${encodeURIComponent(taskId)}/workflow/${action}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-  } catch {
-    throw new ApiError('ไม่สามารถเชื่อมต่อระบบได้ กรุณาลองใหม่อีกครั้ง', 0);
-  }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(data.message ?? fallback, res.status);
-  return data as ProjectTaskItem;
-}
-// Step 2 → 3: a reviewer passes a templated task on to the executives.
-export function workflowReviewPass(taskId: string, note?: string): Promise<ProjectTaskItem> {
-  return workflowRequest(taskId, 'review-pass', { note }, 'ส่งต่อผู้บริหารไม่สำเร็จ');
-}
-// Step 3: an executive approves (→ done) or sends it back (→ step 1 with a reason).
-export function workflowExecutiveDecide(taskId: string, decision: 'approve' | 'reject', note?: string): Promise<ProjectTaskItem> {
-  return workflowRequest(taskId, `executive-${decision}`, { note }, decision === 'approve' ? 'อนุมัติงานไม่สำเร็จ' : 'ส่งกลับให้แก้ไขไม่สำเร็จ');
 }

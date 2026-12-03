@@ -10,7 +10,7 @@ import { useAppData } from '../context/AppDataContext';
 import { ApiError } from '../lib/api';
 import { Employee } from '../types';
 import { ProjectPriority } from './projectBoard/types';
-import { displayName } from './projectBoard/CreateProjectModal';
+import { displayName } from '../lib/people';
 import { isApprovalGated } from '../lib/projectApproval';
 import PriorityPicker from './projectBoard/PriorityPicker';
 import EmployeeAvatar from './EmployeeAvatar';

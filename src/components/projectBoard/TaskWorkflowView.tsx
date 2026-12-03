@@ -4,12 +4,12 @@ import { AlertTriangle, Check, CheckCircle2, Download, ExternalLink, ListTree, P
 import { useAppData } from '../../context/AppDataContext';
 import { Employee, LinkedDoc } from '../../types';
 import { ApiError, fetchTaskEvents, TaskEvent } from '../../lib/api';
-import { displayName } from './CreateProjectModal';
-import { getItemVisual } from '../DocVault';
+import { displayName } from '../../lib/people';
+import { getItemVisual } from '../../lib/docFiles';
 import TaskSubmitForm from './TaskSubmitForm';
+import TaskDuration from './TaskDuration';
 import { ProjectTaskItem } from './types';
-import { WORKFLOW_ACTION_LABEL, WORKFLOW_TEMPLATES, effectiveTemplateId, flowPosition, flowSteps, handoffPhases, workflowStep } from '../../lib/taskWorkflow';
-import { taskTemplateFor, useProjectTemplate } from '../../lib/projectTemplates';
+import { flowPosition, flowSteps, workflowStep } from '../../lib/taskWorkflow';
 import { submitBlockedByApproval } from '../../lib/projectApproval';
 import { BTN, BTN_PRI } from '../ui/wp';
 
@@ -22,13 +22,11 @@ import { BTN, BTN_PRI } from '../ui/wp';
 /** Where a task is on its route and who it waits for — shared by the popup header and the body. */
 export function useTaskFlow(task: ProjectTaskItem | undefined) {
   const { projects, employees, currentUser } = useAppData();
-  const projectTpl = useProjectTemplate(task?.projectId);
   if (!task) return null;
   const me = currentUser?.id ?? '';
   const project = projects.find((p) => p.id === task.projectId);
-  const tplId = effectiveTemplateId(task, taskTemplateFor(projectTpl), project?.title);
-  const steps = flowSteps(task, tplId);
-  const pos = flowPosition(task, tplId);
+  const steps = flowSteps(task);
+  const pos = flowPosition(task);
   const finished = pos >= steps.length;
   const current = finished ? null : steps[pos];
   const { revising } = workflowStep(task);
@@ -41,10 +39,10 @@ export function useTaskFlow(task: ProjectTaskItem | undefined) {
   const approver = assigner?.accountType === 'executive' ? assigner : undefined;
   const canAct = current ? (current.kind === 'exec' ? isExecutive && (!approver || approver.id === me) : current.people.includes(me)) : false;
   const actor = current ? (current.kind === 'exec' ? (approver ? displayName(approver) : 'ผู้บริหาร') : names(current.people) || (current.kind === 'review' ? 'ผู้ตรวจ' : 'ผู้รับผิดชอบ')) : '';
-  const noReviewer = !tplId && (task.reviewerEmployeeIds ?? []).length === 0;
+  const noReviewer = (task.reviewerEmployeeIds ?? []).length === 0;
   const verb = current ? (current.kind === 'submit' ? (noReviewer ? 'ทำให้เสร็จ' : revising ? 'แก้ไขและส่งใหม่' : task.status === 'todo' ? 'เริ่มทำ' : 'ส่งงาน') : current.kind === 'review' ? 'ตรวจ' : 'อนุมัติ') : '';
   const waiting = finished ? 'งานเสร็จแล้ว' : canAct ? `รอคุณ${verb}` : `รอ${actor}${verb}`;
-  return { project, tplId, tpl: tplId ? WORKFLOW_TEMPLATES[tplId] : null, steps, pos, finished, current, revising, canAct, actor, waiting, names, byId, isExecutive, me };
+  return { project, steps, pos, finished, current, revising, canAct, actor, waiting, names, byId, isExecutive, me };
 }
 
 function openDoc(doc: LinkedDoc) {
@@ -78,7 +76,7 @@ function FileList({ docs }: { docs: LinkedDoc[] }) {
 /** ประวัติงาน — every round of ส่ง / ตรวจ / อนุมัติ, newest first. */
 const EVENT_LABEL: Record<string, string> = {
   created: 'สร้างงาน', start: 'เริ่มทำ', submit: 'ส่งงาน', passed: 'ตรวจผ่าน', passed_to_exec: 'ตรวจผ่าน · ส่งต่อผู้บริหาร',
-  approve: 'อนุมัติ', closed_self: 'ปิดงาน', send_back: 'ส่งกลับให้แก้ไข', reopen: 'เปิดงานใหม่', flag: 'ตั้งเป็นงานสำคัญ', unflag: 'เอาออกจากงานสำคัญ',
+  assigned: 'เปลี่ยนคนทำ', approve: 'อนุมัติ', closed_self: 'ปิดงาน', send_back: 'ส่งกลับให้แก้ไข', reopen: 'เปิดงานใหม่', flag: 'ตั้งเป็นงานสำคัญ', unflag: 'เอาออกจากงานสำคัญ',
   cancelled: 'ลบงาน', reassigned: 'เปลี่ยนคนทำ', extension_requested: 'ขอเลื่อนกำหนดส่ง', extension_approved: 'อนุมัติเลื่อนกำหนดส่ง',
   extension_rejected: 'ไม่อนุมัติเลื่อนกำหนดส่ง', give_back_requested: 'ขอคืนงาน', give_back_rejected: 'ไม่อนุมัติคืนงาน',
   made_public: 'เปลี่ยนเป็นสาธารณะ', moved_to_project: 'ย้ายเข้าโครงการ',
@@ -96,9 +94,11 @@ export function TaskHistory({ task }: { task: ProjectTaskItem }) {
     let live = true;
     fetchTaskEvents(task.id).then((e) => { if (live) setEvents(e); }).catch(() => { if (live) setEvents(null); });
     return () => { live = false; };
-  }, [task.id, task.status, task.reviewStage, task.isImportant, task.relayLeg, task.relayLegs?.length, task.acceptedAt]);
+  }, [task.id, task.status, task.reviewStage, task.isImportant, task.relayLeg, task.relayLegs?.length, task.acceptedAt, task.assigneeEmployeeIds.join()]);
   if (events && events.length > 0) {
     return (
+      <>
+      <TaskDuration task={task} events={events} />
       <ol className="space-y-2.5">
         {events.map((ev) => {
           const who = employees.find((e) => e.id === ev.actorId);
@@ -116,28 +116,10 @@ export function TaskHistory({ task }: { task: ProjectTaskItem }) {
           );
         })}
       </ol>
+      </>
     );
   }
-  const history = task.workflowHistory ?? [];
-  if (history.length === 0) return <p className="text-[12.5px] text-ink-3">ยังไม่มีประวัติ</p>;
-  return (
-    <ol className="space-y-2.5">
-      {history.map((ev, i) => {
-        const who = employees.find((e) => e.id === ev.actorId);
-        const bad = ev.action.endsWith('reject');
-        return (
-          <li key={i} className="flex gap-2.5">
-            <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${bad ? 'bg-[#E0566F]' : ev.action === 'submit' ? 'bg-brand' : 'bg-[#00A99D]'}`} />
-            <div className="min-w-0">
-              <p className="text-[13px] text-ink"><b className="font-semibold">{who ? displayName(who) : 'ไม่ทราบ'}</b> {WORKFLOW_ACTION_LABEL[ev.action]}</p>
-              <p className="text-[11.5px] text-ink-3 tabular-nums">{ev.at}</p>
-              {ev.note && <p className="text-[12.5px] text-ink-2 mt-0.5 whitespace-pre-wrap">{ev.note}</p>}
-            </div>
-          </li>
-        );
-      })}
-    </ol>
-  );
+  return <p className="text-[12.5px] text-ink-3">ยังไม่มีประวัติ</p>;
 }
 
 interface TaskWorkflowViewProps {
@@ -148,7 +130,7 @@ interface TaskWorkflowViewProps {
 }
 
 export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }: TaskWorkflowViewProps) {
-  const { projectTasks, employees, documents, currentUser, handleUpdateProjectTask, handleAddDocument, handleTaskWorkflow, handleTaskAction } = useAppData();
+  const { projectTasks, employees, documents, currentUser, handleAddDocument, handleTaskAction } = useAppData();
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -158,10 +140,7 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
   useEffect(() => { setRejecting(false); setNote(''); setError(''); }, [taskId, task?.status]);
   if (!task || !flow) return null;
 
-  const { project, tpl, tplId, steps, pos, finished, current, revising, canAct, actor, names, isExecutive, me } = flow;
-  const isHandoff = tplId === 'handoff';
-  const phases = isHandoff ? handoffPhases(task) : [];
-  const cp = Math.min(task.currentPhase ?? 0, Math.max(0, phases.length - 1));
+  const { project, steps, pos, finished, current, revising, canAct, actor, names, isExecutive, me } = flow;
   const reviewers = task.reviewerEmployeeIds ?? [];
   const submissionDocs = (task.submissionFileIds ?? []).map((id) => documents.find((d) => d.id === id)).filter((d): d is LinkedDoc => !!d);
   const executives = employees.filter((e) => e.accountType === 'executive');
@@ -184,24 +163,16 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
       setBusy(false);
     }
   };
-  const nextAfterReview = isHandoff ? names(phases[cp + 1]?.assigneeIds) || 'คนถัดไป' : '';
-  // Pass: a plain task ends here; a templated one goes on to the executive (or the next phase).
-  // 🚩 (ordinary task): the reviewer's pass goes on to the executive — unless the reviewer is one.
-  const toExec = !tpl && task.isImportant && !isExecutive;
-  const passLabel = isHandoff ? `ตรวจผ่าน · ส่งต่อ${nextAfterReview}` : tpl || toExec ? 'ตรวจผ่าน · ส่งต่อผู้บริหาร' : 'ตรวจผ่าน · งานเสร็จ';
+  // Pass: the task ends here · 🚩 งานสำคัญ goes on to the executive — unless the reviewer is one.
+  const toExec = task.isImportant && !isExecutive;
+  const passLabel = toExec ? 'ตรวจผ่าน · ส่งต่อผู้บริหาร' : 'ตรวจผ่าน · งานเสร็จ';
   const act = (a: 'start' | 'pass' | 'approve' | 'send_back' | 'close_self', n?: string) => handleTaskAction(task.id, a, n ? { note: n } : {}).then(() => undefined);
-  const pass = () => run(
-    () => (tpl ? handleTaskWorkflow(task.id, 'review_pass', note.trim() || undefined) : act('pass')),
-    isHandoff ? `ตรวจผ่าน · ส่งต่อ${nextAfterReview}แล้ว` : tpl || toExec ? 'ตรวจผ่าน · ส่งต่อผู้บริหารแล้ว' : 'ตรวจผ่าน · งานเสร็จแล้ว',
-  );
-  const sendBack = () => run(
-    () => (tpl ? (current?.kind === 'exec' ? handleTaskWorkflow(task.id, 'executive_reject', note.trim()) : handleUpdateProjectTask(task.id, { status: 'in_progress', reviewNote: note.trim() })) : act('send_back', note.trim())),
-    'ส่งกลับให้แก้ไขแล้ว',
-  );
-  const approve = () => run(() => (tpl ? handleTaskWorkflow(task.id, 'executive_approve', note.trim() || undefined) : act('approve')), 'อนุมัติแล้ว · งานเสร็จ');
+  const pass = () => run(() => act('pass'), toExec ? 'ตรวจผ่าน · ส่งต่อผู้บริหารแล้ว' : 'ตรวจผ่าน · งานเสร็จแล้ว');
+  const sendBack = () => run(() => act('send_back', note.trim()), 'ส่งกลับให้แก้ไขแล้ว');
+  const approve = () => run(() => act('approve'), 'อนุมัติแล้ว · งานเสร็จ');
   const start = () => run(() => act('start'), 'เริ่มทำแล้ว');
   const closeSelf = () => run(() => act('close_self'), 'ปิดงานแล้ว');
-  const noReviewer = !tpl && reviewers.length === 0;
+  const noReviewer = reviewers.length === 0;
   // A topic an executive handed down (not a subtask) — รับงาน / แตกงาน.
   const topicFromExec = Boolean(task.fromExecutiveId) && !task.parentTaskId;
 
@@ -309,13 +280,13 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
             currentUserId={me}
             currentUserName={currentUser ? displayName(currentUser) : 'ผู้ใช้งานปัจจุบัน'}
             onAddDocument={handleAddDocument}
-            onSubmit={tpl ? handleUpdateProjectTask : (id, u) => handleTaskAction(id, 'submit', { note: u.submissionNote, fileIds: u.submissionFileIds, reviewerIds: u.reviewerEmployeeIds }).then(() => undefined)}
+            onSubmit={(id, u) => handleTaskAction(id, 'submit', { note: u.submissionNote, fileIds: u.submissionFileIds, reviewerIds: u.reviewerEmployeeIds }).then(() => undefined)}
             onBusyChange={setBusy}
             onDone={() => onNotice(`ส่งงานแล้ว · รอ${to || 'ผู้ตรวจ'}ตรวจ`)}
           />
         </div>
       );
-      footLeft = to ? <>ส่งให้ <b className="font-semibold text-ink">{to}</b>{(tpl && !isHandoff) || task.isImportant ? ' → ผู้บริหาร' : ''}</> : null;
+      footLeft = to ? <>ส่งให้ <b className="font-semibold text-ink">{to}</b>{task.isImportant ? ' → ผู้บริหาร' : ''}</> : null;
       footBtns = <button type="submit" form={formId} className={BTN_PRI} disabled={busy}><Send size={15} /> {busy ? 'กำลังส่ง…' : revising ? 'แก้ไขและส่งใหม่' : 'ส่งงาน'}</button>;
     }
   } else if (current.kind === 'review') {

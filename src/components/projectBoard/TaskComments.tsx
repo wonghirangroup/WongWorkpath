@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Send, Trash2 } from 'lucide-react';
 import { Employee, TaskComment } from '../../types';
-import { displayName } from './CreateProjectModal';
+import { displayName } from '../../lib/people';
 import { getAvatarColor } from '../../lib/avatarColor';
 import { useAppData } from '../../context/AppDataContext';
 import { formatRelativeTimeTh } from '../../lib/datetime';

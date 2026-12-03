@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import { useAppData } from '../context/AppDataContext';
-import { displayName } from './projectBoard/CreateProjectModal';
+import { displayName } from '../lib/people';
 import { isProjectOverdue } from './projectBoard/ProjectOverview';
 import { needsRevision, todayISO, daysUntil } from '../lib/myWork';
 import { buildApprovalQueue } from '../lib/approvalQueue';

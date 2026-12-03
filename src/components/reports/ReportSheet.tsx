@@ -1,4 +1,3 @@
-import { renderToStaticMarkup } from 'react-dom/server';
 import type { Employee } from '../../types';
 import type { ReportModel } from '../../lib/reportModel';
 import reportCss from './report.css?raw';
@@ -45,8 +44,10 @@ export function issueStamp(now = new Date()) {
   };
 }
 
-/** Prints the same sheet (static, no buttons) from a hidden frame → the browser's "บันทึกเป็น PDF". */
-export function printReportSheet(props: Omit<Props, 'onOpenProject'>) {
+/** Prints the same sheet (static, no buttons) from a hidden frame → the browser's "บันทึกเป็น PDF".
+ *  react-dom/server (~500 KB) is fetched only here, when someone actually exports (2569-12-03). */
+export async function printReportSheet(props: Omit<Props, 'onOpenProject'>) {
+  const { renderToStaticMarkup } = await import('react-dom/server');
   const logo = props.logoSrc ? new URL(props.logoSrc, window.location.href).href : undefined;
   const body = renderToStaticMarkup(<ReportSheet {...props} logoSrc={logo} />);
   const doc = `<!doctype html><html lang="th"><head><meta charset="utf-8"><title>รายงานภาพรวมองค์กร ${props.meta.docNo}</title>`

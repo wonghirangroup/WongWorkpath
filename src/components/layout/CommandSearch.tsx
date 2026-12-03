@@ -7,7 +7,7 @@ import { useAppData } from '../../context/AppDataContext';
 import { canAccessNavItem } from '../../lib/permissions';
 import { openTaskPopup } from '../../lib/taskPopup';
 import { useTaskKeys } from '../../lib/useTaskKeys';
-import { displayName } from '../projectBoard/CreateProjectModal';
+import { displayName } from '../../lib/people';
 import EmployeeAvatar from '../EmployeeAvatar';
 import { NAV_ITEMS } from './Sidebar';
 

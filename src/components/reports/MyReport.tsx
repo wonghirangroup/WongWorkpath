@@ -1,11 +1,11 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, ChevronRight, Clock, RotateCcw } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
 import { inReview, isOpen, isOverdue, needsRevision, todayISO } from '../../lib/myWork';
 import { useTaskKeys } from '../../lib/useTaskKeys';
 import { openTaskPopup } from '../../lib/taskPopup';
-import { displayName } from '../projectBoard/CreateProjectModal';
+import { displayName } from '../../lib/people';
 import EmployeeAvatar from '../EmployeeAvatar';
 import { CARD, CARD_H, CARD_TITLE, LINK, TONE } from '../ui/wp';
 
@@ -19,7 +19,11 @@ const MONTH = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.',
 const shortDate = (iso: string) => { const d = new Date(`${iso}T00:00:00`); return `${d.getDate()} ${MONTH[d.getMonth()]}`; };
 
 export default function MyReport() {
-  const { currentUser, projectTasks, projects, employees } = useAppData();
+  const { currentUser, projectTasks, projects, employees, orgDivisions } = useAppData();
+  // หัวหน้าฝ่าย / ผู้แทน also see their whole ฝ่าย (ผู้ใช้ตัดสิน 2569-12-01: พนักงาน = ของตัวเอง · หัวหน้า = ทั้งฝ่าย ·
+  // ผู้บริหาร = ทั้งบริษัท on ReportsPage). 'me' = my own work, otherwise a ฝ่าย name.
+  const myDivisions = orgDivisions.filter((d) => currentUser && (d.headEmployeeId === currentUser.id || d.deputyEmployeeId === currentUser.id));
+  const [scope, setScope] = useState<string>('me');
   const navigate = useNavigate();
   const keys = useTaskKeys();
   const me = currentUser?.id ?? '';
@@ -27,7 +31,12 @@ export default function MyReport() {
   const byId = useMemo(() => new Map(employees.map((e) => [e.id, e])), [employees]);
   const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
 
-  const mine = useMemo(() => projectTasks.filter((t) => t.assigneeEmployeeIds.includes(me)), [projectTasks, me]);
+  const divisionView = scope !== 'me' && myDivisions.some((d) => d.name === scope);
+  const people = useMemo(
+    () => new Set(divisionView ? employees.filter((e) => e.division === scope && e.isActive !== false).map((e) => e.id) : [me]),
+    [divisionView, employees, scope, me],
+  );
+  const mine = useMemo(() => projectTasks.filter((t) => t.assigneeEmployeeIds.some((id) => people.has(id))), [projectTasks, people]);
   const done = mine.filter((t) => t.status === 'done').length;
   const openT = mine.filter(isOpen);
   const late = mine.filter(isOverdue).length;
@@ -39,7 +48,7 @@ export default function MyReport() {
     // No "on time %": the DB has no completion date, so a done task past its due date may still have been on time.
     { Icon: Clock, label: 'รอตรวจ', v: String(waitingMine), unit: 'งาน', note: waitingMine ? 'ส่งแล้ว รอผลตรวจ' : 'ไม่มีงานรอผลตรวจ', c: TONE.review },
     { Icon: AlertTriangle, label: 'งานค้าง', v: String(openT.length), unit: 'งาน', note: late ? `เลยกำหนด ${late} งาน` : 'ไม่มีงานเลยกำหนด', c: TONE.late, bad: late > 0 },
-    { Icon: RotateCcw, label: 'ถูกส่งกลับแก้ไข', v: String(revise), unit: 'งาน', note: revise ? 'รอคุณแก้ไขและส่งใหม่' : 'ไม่มีงานค้างแก้', c: TONE.revise, bad: revise > 0 },
+    { Icon: RotateCcw, label: 'ถูกส่งกลับแก้ไข', v: String(revise), unit: 'งาน', note: revise ? (divisionView ? 'รอแก้ไขและส่งใหม่' : 'รอคุณแก้ไขและส่งใหม่') : 'ไม่มีงานค้างแก้', c: TONE.revise, bad: revise > 0 },
   ];
 
   // Open work by due week: overdue first, then the next five weeks.
@@ -90,6 +99,14 @@ export default function MyReport() {
 
   return (
     <div className="space-y-3.5">
+      {myDivisions.length > 0 && (
+        <div role="tablist" aria-label="ดูรายงานของ" className="inline-flex gap-1 p-1 rounded-[11px] bg-soft border border-line">
+          {[{ v: 'me', l: 'ของฉัน' }, ...myDivisions.map((d) => ({ v: d.name, l: `ทั้งฝ่าย ${d.name}` }))].map((o) => (
+            <button key={o.v} type="button" role="tab" aria-selected={scope === o.v} onClick={() => setScope(o.v)}
+              className={`h-8 px-3 rounded-lg text-[13px] font-semibold transition-colors ${scope === o.v ? 'bg-white text-brand-ink shadow-[0_1px_3px_rgba(11,27,54,.12)]' : 'text-ink-2 hover:text-ink cursor-pointer'}`}>{o.l}</button>
+          ))}
+        </div>
+      )}
       <section className="grid grid-cols-2 xl:grid-cols-4 gap-3">
         {kpi.map(({ Icon, label, v, unit, note, c, bad }) => (
           <div key={label} className={`${CARD} px-4 py-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 items-center`}>
@@ -100,6 +117,7 @@ export default function MyReport() {
           </div>
         ))}
       </section>
+
 
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] gap-3.5 items-stretch">
         <div className="min-w-0 flex flex-col gap-3.5">
@@ -151,7 +169,7 @@ export default function MyReport() {
 
         <div className="min-w-0 flex flex-col gap-3.5">
           <section className={CARD}>
-            <div className={CARD_H}><h2 className={CARD_TITLE}>งานของฉันตอนนี้</h2><span className="text-[12px] text-ink-3 tabular-nums">{openT.length} งาน</span></div>
+            <div className={CARD_H}><h2 className={CARD_TITLE}>{divisionView ? 'งานของฝ่ายตอนนี้' : 'งานของฉันตอนนี้'}</h2><span className="text-[12px] text-ink-3 tabular-nums">{openT.length} งาน</span></div>
             <div className="px-[18px] pb-4 flex items-center gap-5">
               <svg viewBox="0 0 120 120" className="w-[132px] h-[132px] shrink-0" role="img" aria-label="สัดส่วนสถานะงาน">
                 <circle cx="60" cy="60" r="46" fill="none" stroke="var(--color-soft-2)" strokeWidth="14" />

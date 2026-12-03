@@ -3,14 +3,15 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useRef, useState } from 'react';
 import { X, Clock, MapPin, Link2, Ban, Pencil, ArrowUpRight, ListChecks, Folder, Paperclip, Send, NotebookPen, Lock, Check, FileText } from 'lucide-react';
 import { Employee, Meeting } from '../../types';
-import { displayName, formatThaiDateShort } from './CreateProjectModal';
+import { displayName } from '../../lib/people';
+import { formatThaiDateShort } from '../../lib/datetime';
 import { isUrl } from '../../lib/url';
 import { useEscapeToClose } from '../../lib/useEscapeToClose';
 import EmployeeAvatar from '../EmployeeAvatar';
 import { BTN, BTN_PRI } from '../ui/wp';
 import { useAppData } from '../../context/AppDataContext';
 import { ApiError } from '../../lib/api';
-import { readFileAsDataUrl, MAX_FILE_BYTES, formatFileSize } from '../DocVault';
+import { readFileAsDataUrl, MAX_FILE_BYTES, formatFileSize } from '../../lib/docFiles';
 import { nowTimestamp, formatThaiDateTimeShort } from '../../lib/datetime';
 
 // บันทึกการประชุม (server sql/061): summary + links + files (into Drive) — written by the creator or any attendee,

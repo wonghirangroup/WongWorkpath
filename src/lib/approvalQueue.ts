@@ -9,16 +9,14 @@ export type ApprovalItem =
   // request: open = a new project waiting for approval · close / reopen = the owner asks to close / reopen it.
   | { kind: 'project'; id: string; project: ProjectRow; request: 'open' | 'close' | 'reopen'; at?: string; by?: string; note?: string };
 
-const lastSubmit = (t: ProjectTaskItem) => [...(t.workflowHistory ?? [])].reverse().find((h) => h.action === 'submit')?.at;
-
 // executiveIds: who is an executive — a task an executive assigned waits only on THAT executive (แบบ ข, 30 พ.ย.).
 export function buildApprovalQueue(projectTasks: ProjectTaskItem[], projects: ProjectRow[], me: string, executiveIds: string[] = [], requests: ProjectApprovalLog[] = []): ApprovalItem[] {
   type TaskItem = Extract<ApprovalItem, { kind: 'task' }>;
   const tasks = projectTasks.flatMap((t): TaskItem[] => {
     const { step } = workflowStep(t);
     const assigner = t.creatorEmployeeId && executiveIds.includes(t.creatorEmployeeId) ? t.creatorEmployeeId : null;
-    if (step === 3) return !assigner || assigner === me ? [{ kind: 'task', id: t.id, task: t, stage: 'final', at: lastSubmit(t) }] : [];
-    if (step === 2 && (t.reviewerEmployeeIds ?? []).includes(me)) return [{ kind: 'task', id: t.id, task: t, stage: 'review', at: lastSubmit(t) }];
+    if (step === 3) return !assigner || assigner === me ? [{ kind: 'task', id: t.id, task: t, stage: 'final' }] : [];
+    if (step === 2 && (t.reviewerEmployeeIds ?? []).includes(me)) return [{ kind: 'task', id: t.id, task: t, stage: 'review' }];
     return [];
   });
   tasks.sort((a, b) => (a.at ?? '9999').localeCompare(b.at ?? '9999'));

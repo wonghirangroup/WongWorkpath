@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { Employee, Meeting } from '../../types';
 import { isPastMeeting } from '../../lib/datetime';
-import { displayName } from './CreateProjectModal';
+import { displayName } from '../../lib/people';
 import MeetingDetailModal from './MeetingDetailModal';
 
 // โครงการ → แท็บ "การประชุม": สรุป (วันนี้ / กำลังจะมาถึง / ผ่านไปแล้ว), การประชุมถัดไป, then the

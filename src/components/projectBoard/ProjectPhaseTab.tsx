@@ -6,7 +6,7 @@ import { useAppData } from '../../context/AppDataContext';
 import { ApiError, ProjectPhaseState, addProjectRequirement, closeProjectPhase, deleteProjectRequirement, fetchProjectPhases, startProjectPhase } from '../../lib/api';
 import { formatThaiDateShort } from '../../lib/datetime';
 import { isApprovalGated } from '../../lib/projectApproval';
-import { displayName } from './CreateProjectModal';
+import { displayName } from '../../lib/people';
 import { openTaskPopup } from '../../lib/taskPopup';
 
 // Phase (ข้อ 5, server sql/060) — a project runs in phases inside the same project:

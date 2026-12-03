@@ -7,7 +7,7 @@ import {
 import { Employee } from '../../types';
 import { ProjectRow, ProjectTaskItem } from './types';
 import { TASK_STATUS_COLOR, TASK_STATUS_LABEL, resolveTaskDisplayStatus } from './statusMeta';
-import { displayName } from './CreateProjectModal';
+import { displayName } from '../../lib/people';
 import EmployeeAvatar from '../EmployeeAvatar';
 import { useEscapeToClose } from '../../lib/useEscapeToClose';
 

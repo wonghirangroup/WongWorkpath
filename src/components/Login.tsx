@@ -76,20 +76,6 @@ function AnimatedEyeIcon({ shown }: { shown: boolean }) {
   );
 }
 
-function LoadingDots() {
-  return (
-    <div className="flex items-center gap-1.5">
-      {[0, 1, 2].map((i) => (
-        <span
-          key={i}
-          className="w-2 h-2 rounded-full bg-white/70 animate-bounce"
-          style={{ animationDelay: `${i * 0.15}s` }}
-        />
-      ))}
-    </div>
-  );
-}
-
 interface LoginProps {
   onLogin: (employee: Employee) => void;
 }
@@ -387,10 +373,13 @@ export default function Login({ onLogin }: LoginProps) {
         inert={introPhase !== 'form'}
       >
       <div className="sz-auth relative flex flex-col justify-center px-6 py-8 sm:px-12 sm:py-11">
+        {/* Form views: the lockup sits on the form's left edge. The signing-in view has its own centred lockup. */}
+        {view !== 'loading' && (
         <div className="flex items-center gap-3 mb-5">
           <BrandMark className="sz-bob w-[46px] h-[46px] drop-shadow-[0_0_14px_rgba(0,140,255,.55)]" alt="SYNCZAG" />
           <Wordmark className="text-[22px]" />
         </div>
+        )}
       <div className="w-full">
         {view === 'login' && (
         <motion.form
@@ -726,9 +715,22 @@ export default function Login({ onLogin }: LoginProps) {
         )}
 
         {view === 'loading' && (
-        <div className="flex flex-col items-center gap-3" id="login-loading">
-          <p className="text-sm text-ink-3">รอสักครู่...</p>
-          <LoadingDots />
+        <div className="flex flex-col items-center text-center" id="login-loading" role="status" aria-live="polite">
+          <div className="sz-sync sz-rise">
+            <svg className="sz-sync-ring" viewBox="0 0 96 96" aria-hidden="true">
+              <defs>
+                <linearGradient id="sz-sync-grad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#0066FF" />
+                  <stop offset="100%" stopColor="#00B3B3" />
+                </linearGradient>
+              </defs>
+              <circle cx="48" cy="48" r="44" fill="none" stroke="#E6ECF4" strokeWidth="3" />
+              <circle cx="48" cy="48" r="44" fill="none" stroke="url(#sz-sync-grad)" strokeWidth="3" strokeLinecap="round" strokeDasharray="96 180" />
+            </svg>
+            <BrandMark className="sz-bob w-[50px] h-[50px] drop-shadow-[0_0_14px_rgba(0,140,255,.45)]" alt="" />
+          </div>
+          <Wordmark className="sz-rise mt-5 text-[24px] [animation-delay:.08s]" />
+          <p className="sz-rise mt-2 text-[13px] text-ink-3 [animation-delay:.16s]">รอสักครู่...</p>
         </div>
         )}
       </div>

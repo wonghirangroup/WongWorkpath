@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useAppData } from '../../context/AppDataContext';
 import { isOwner, resolveValidIds } from '../../lib/ownership';
-import { displayName } from '../projectBoard/CreateProjectModal';
+import { displayName } from '../../lib/people';
 import PendingRequestCard from '../projectBoard/PendingRequestCard';
 import { CARD, CARD_H, CARD_SUB, CARD_TITLE } from '../ui/wp';
 

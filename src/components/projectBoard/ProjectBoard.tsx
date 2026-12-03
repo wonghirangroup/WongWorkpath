@@ -18,7 +18,7 @@ import { buildCsv, downloadCsv } from '../../lib/csv';
 import { useEscapeToClose } from '../../lib/useEscapeToClose';
 import { ProjectRow } from './types';
 import { STATUS_LABEL, PROJECT_PRIORITY_META, PROJECT_TYPE_META, TASK_STATUS_LABEL } from './statusMeta';
-import { displayName } from './CreateProjectModal';
+import { displayName } from '../../lib/people';
 import ProjectOverview, { OVERVIEW_ITEMS, OverviewKey, matchesOverview } from './ProjectOverview';
 import ProjectFilterMenu, { OTHER_FILTERS, SortBy } from './ProjectFilterMenu';
 import ProjectTable from './ProjectTable';
@@ -47,7 +47,8 @@ const PRIVATE_TASKS = 'private_tasks';
 
 function matchesFilter(p: ProjectRow, filter: string): boolean {
   if (OVERVIEW_KEYS.has(filter)) return matchesOverview(p, filter as OverviewKey);
-  if (filter === 'near_deadline') return p.daysUntilDue !== undefined && p.daysUntilDue >= 0 && p.daysUntilDue <= 2;
+  // ใกล้ครบกำหนด (โครงการ) = within 3 days of its end date (ผู้ใช้ตัดสิน 2569-12-01 · งานยังใช้ DUE_SOON_DAYS ของตัวเอง).
+  if (filter === 'near_deadline') return p.daysUntilDue !== undefined && p.daysUntilDue >= 0 && p.daysUntilDue <= 3;
   return p.status === filter;
 }
 

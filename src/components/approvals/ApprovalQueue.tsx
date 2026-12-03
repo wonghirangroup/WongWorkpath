@@ -6,8 +6,7 @@ import { useAppData } from '../../context/AppDataContext';
 import { useConfirm } from '../../context/ConfirmContext';
 import { ApiError } from '../../lib/api';
 import { Employee } from '../../types';
-import { displayName } from '../projectBoard/CreateProjectModal';
-import { currentPhaseIndex, currentSubmitters, phasesOf, templateOf } from '../../lib/taskWorkflow';
+import { displayName } from '../../lib/people';
 import { ApprovalItem, buildApprovalQueue, recordDecision } from '../../lib/approvalQueue';
 import EmployeeAvatar from '../EmployeeAvatar';
 import { openTaskPopup } from '../../lib/taskPopup';
@@ -54,7 +53,7 @@ interface Props {
 }
 
 export default function ApprovalQueue({ limit, title = 'รายการรอคุณพิจารณา' }: Props) {
-  const { currentUser, projects, projectTasks, employees, setTaskSelectedProjectId, handleProjectApproval, handleTaskWorkflow, handleUpdateProjectTask, handleTaskAction, projectRequests } = useAppData();
+  const { currentUser, projects, projectTasks, employees, setTaskSelectedProjectId, handleProjectApproval, handleTaskAction, projectRequests } = useAppData();
   const navigate = useNavigate();
   const confirm = useConfirm();
   const me = currentUser?.id ?? '';
@@ -114,11 +113,11 @@ export default function ApprovalQueue({ limit, title = 'รายการรอ
     }
     const t = q.task;
     if (q.stage === 'final') {
-      return run(q.id, () => (templateOf(t) ? handleTaskWorkflow(t.id, 'executive_approve') : handleTaskAction(t.id, 'approve').then(() => undefined)), 'อนุมัติงาน', { tone: 'ok', text: `อนุมัติงาน "${t.title}" แล้ว` });
+      return run(q.id, () => handleTaskAction(t.id, 'approve').then(() => undefined), 'อนุมัติงาน', { tone: 'ok', text: `อนุมัติงาน "${t.title}" แล้ว` });
     }
     return run(
       q.id,
-      () => (templateOf(t) ? handleTaskWorkflow(t.id, 'review_pass') : handleTaskAction(t.id, 'pass').then(() => undefined)),
+      () => handleTaskAction(t.id, 'pass').then(() => undefined),
       'ตรวจงาน',
       { tone: 'ok', text: `ตรวจผ่านงาน "${t.title}" แล้ว` }
     );
@@ -134,7 +133,7 @@ export default function ApprovalQueue({ limit, title = 'รายการรอ
     const t = q.task;
     return run(
       q.id,
-      () => (templateOf(t) ? (q.stage === 'final' ? handleTaskWorkflow(t.id, 'executive_reject', why) : handleUpdateProjectTask(t.id, { status: 'in_progress', reviewNote: why })) : handleTaskAction(t.id, 'send_back', { note: why }).then(() => undefined)),
+      () => handleTaskAction(t.id, 'send_back', { note: why }).then(() => undefined),
       'อนุมัติงาน',
       { tone: 'warn', text: `ส่งงาน "${t.title}" กลับไปแก้ไขแล้ว ระบบแจ้งผู้ส่งงานพร้อมเหตุผล` }
     );
@@ -180,9 +179,7 @@ export default function ApprovalQueue({ limit, title = 'รายการรอ
               {shown.map((q) => {
                 const isTask = q.kind === 'task';
                 const project = isTask ? projectById.get(q.task.projectId) : q.project;
-                const phases = isTask ? phasesOf(q.task) : [];
-                const phase = isTask && phases.length ? `Phase ${currentPhaseIndex(q.task) + 1}: ${phases[currentPhaseIndex(q.task)]?.name ?? ''}` : null;
-                const who = isTask ? pick(currentSubmitters(q.task)) : pick(q.project.ownerEmployeeIds);
+                const who = isTask ? pick(q.task.assigneeEmployeeIds) : pick(q.project.ownerEmployeeIds);
                 const tone = isTask ? (q.stage === 'final' ? TONE.review : TONE.work) : TONE.draft;
                 const badge = isTask ? (q.stage === 'final' ? 'รออนุมัติขั้นสุดท้าย' : 'รอคุณตรวจ') : q.request === 'close' ? 'ขอปิดโครงการ' : q.request === 'reopen' ? 'ขอเปิดอีกครั้ง' : 'ขออนุมัติโครงการ';
                 const isRejecting = rejecting === q.id;
@@ -197,7 +194,7 @@ export default function ApprovalQueue({ limit, title = 'รายการรอ
                           {project && <span className="text-[12px] text-ink-3 truncate max-w-72">{project.code} · {isTask ? project.title : (project.department || 'โครงการ')}</span>}
                         </div>
                         <button type="button" onClick={() => openItem(q)} className="text-left text-[14px] font-semibold text-ink hover:underline underline-offset-2 cursor-pointer">
-                          {nameOf(q)}{phase && <span className="ml-1.5 text-xs font-medium text-ink-3">({phase})</span>}
+                          {nameOf(q)}
                         </button>
                         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                           <span className="inline-flex items-center gap-1 text-xs text-ink-3 min-w-0">{isTask ? 'ส่งโดย' : 'ผู้รับผิดชอบ'} <People people={who} /></span>

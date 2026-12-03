@@ -43,6 +43,8 @@ import {
   Briefcase
 } from 'lucide-react';
 import PageFooter from './PageFooter';
+import { MAX_FILE_BYTES, formatFileSize, getFileExtension, getItemVisual, readFileAsDataUrl, suggestLinkName } from '../lib/docFiles';
+export { MAX_FILE_BYTES, formatFileSize, getFileExtension, getItemVisual, readFileAsDataUrl, suggestLinkName };
 import EmployeeAvatar from './EmployeeAvatar';
 import { formatThaiDateTimeShort } from '../lib/datetime';
 
@@ -123,16 +125,6 @@ function resolveDocOwnership(
   return null;
 }
 
-// 3MB raw-file cap — base64 inflates ~33% on top of that, and everything shares one
-// browser-wide localStorage budget (~5-10MB) with tasks/credentials/audit logs etc.
-export const MAX_FILE_BYTES = 3 * 1024 * 1024;
-
-export function formatFileSize(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 // Same silent auto-rename convention as CredentialVault's getUniqueLabel (and the project
 // module's getUniqueTitle) — a collision within the same folder never blocks the save, it just
 // gets a numeric suffix appended and the user is told so.
@@ -144,29 +136,6 @@ function getUniqueDocName(desiredName: string, existingNames: string[]): string 
   let suffix = 2;
   while (lowerExisting.includes(`${trimmed}${suffix}`.toLowerCase())) suffix++;
   return `${trimmed}${suffix}`;
-}
-
-// Suggests a starting name from a pasted URL so the field isn't blank — still editable.
-export function suggestLinkName(url: string): string {
-  try {
-    const { hostname, pathname } = new URL(url);
-    if (hostname.includes('docs.google.com') && pathname.includes('/spreadsheets')) return 'ชีตข้อมูล Google Sheets';
-    if (hostname.includes('docs.google.com') && pathname.includes('/presentation')) return 'งานนำเสนอ Google Slides';
-    if (hostname.includes('docs.google.com') && pathname.includes('/document')) return 'เอกสาร Google Docs';
-    if (hostname.includes('figma.com')) return 'ไฟล์ Figma';
-    return hostname.replace(/^www\./, '');
-  } catch {
-    return '';
-  }
-}
-
-export function readFileAsDataUrl(file: globalThis.File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
 }
 
 // Formats "2026-06-22 11:15" as the Thai short date "22/6/2569" (Buddhist Era year)
@@ -284,39 +253,6 @@ function DocCardMenu({ onOpenFolder, onEdit, onOpenFile, onOpenLink, onCopyLink,
       )}
     </div>
   );
-}
-
-export function getFileExtension(name: string): string {
-  const match = name.match(/\.([a-zA-Z0-9]+)$/);
-  return match ? match[1].toLowerCase() : '';
-}
-
-// Small icon + accent color per item, shared by grid cards and list rows — for files, matches
-// the actual extension/mime type (PDF, image, Word, Excel, ...) rather than one generic icon,
-// so the card gives a real hint of what's inside before you open it. Exported (and typed against
-// just the fields it reads, not the full LinkedDoc) so SubmitTaskModal/ReviewTaskModal's compact
-// attachment cards can reuse the exact same icon logic — including for a picked-but-not-yet-
-// uploaded browser File, adapted to this minimal shape rather than a real LinkedDoc.
-export function getItemVisual(doc: Pick<LinkedDoc, 'kind' | 'name'> & Partial<Pick<LinkedDoc, 'fileMimeType'>>) {
-  if (doc.kind === 'folder') return { Icon: Folder, color: 'text-[#0066FF]', fill: true, isPdf: false, isImage: false };
-  if (doc.kind === 'link') return { Icon: Link2, color: 'text-emerald-600', fill: false, isPdf: false, isImage: false };
-
-  const mime = doc.fileMimeType || '';
-  const ext = getFileExtension(doc.name);
-  const isPdf = mime === 'application/pdf' || ext === 'pdf';
-  const isImage = mime.startsWith('image/') || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext);
-  const isWord = mime.includes('word') || ['doc', 'docx'].includes(ext);
-  const isExcel = mime.includes('sheet') || mime.includes('excel') || ['xls', 'xlsx', 'csv'].includes(ext);
-  const isPpt = mime.includes('presentation') || ['ppt', 'pptx'].includes(ext);
-  const isArchive = mime.includes('zip') || mime.includes('compressed') || ['zip', 'rar', '7z'].includes(ext);
-
-  if (isPdf) return { Icon: FileText, color: 'text-red-500', fill: false, isPdf: true, isImage: false };
-  if (isImage) return { Icon: ImageIcon, color: 'text-purple-500', fill: false, isPdf: false, isImage: true };
-  if (isWord) return { Icon: FileText, color: 'text-blue-600', fill: false, isPdf: false, isImage: false };
-  if (isExcel) return { Icon: FileSpreadsheet, color: 'text-emerald-600', fill: false, isPdf: false, isImage: false };
-  if (isPpt) return { Icon: Monitor, color: 'text-orange-500', fill: false, isPdf: false, isImage: false };
-  if (isArchive) return { Icon: Archive, color: 'text-amber-600', fill: false, isPdf: false, isImage: false };
-  return { Icon: FileIcon, color: 'text-blue-500', fill: false, isPdf: false, isImage: false };
 }
 
 export default function DocVault({

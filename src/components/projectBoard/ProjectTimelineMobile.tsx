@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { BarChart3, ChevronRight } from 'lucide-react';
 import { Employee } from '../../types';
 import { ProjectTaskItem } from './types';
-import { displayName } from './CreateProjectModal';
+import { displayName } from '../../lib/people';
 import { COMPANY_STATUS_META, CompanyStatus, taskStatus } from '../CompanyTimeline';
 
 // แผนงาน (Gantt) on a phone (user request 2569-11-19), same idea as ภาพรวมทั้งบริษัท there: a bar

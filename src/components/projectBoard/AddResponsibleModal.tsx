@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { CheckCircle2, Info, X } from 'lucide-react';
 import { Employee } from '../../types';
-import { displayName } from './CreateProjectModal';
+import { displayName } from '../../lib/people';
 import PeoplePicker from '../ui/PeoplePicker';
 import { BTN, BTN_PRI } from '../ui/wp';
 import { ApiError, ChangeRequest } from '../../lib/api';

@@ -4,7 +4,7 @@ import { BarChart3, Calendar as CalendarIcon, ChevronLeft, ChevronRight, CircleD
 import { Employee } from '../../types';
 import { ProjectTaskItem } from './types';
 import { TASK_STATUS_LABEL, resolveTaskDisplayStatus } from './statusMeta';
-import { displayName } from './CreateProjectModal';
+import { displayName } from '../../lib/people';
 import EmployeeAvatar from '../EmployeeAvatar';
 
 // โครงการ → แท็บ "Gantt": the project's tasks on a timeline, same look as the calendar's

@@ -92,6 +92,7 @@ interface ProjectRowDb extends RowDataPacket {
   parent_project_id: string | null;
   template_id: string | null;
   created_at: string;
+  approved_at?: string | null;
 }
 
 // Same JSON-array-as-TEXT convention as employee.restricted_menu_ids — filters out anything that
@@ -116,6 +117,9 @@ function sanitizeMemberDuties(raw: unknown): Record<string, string> {
 // (see projectBoard/types.ts) so ProjectTable/ProjectCard/ProjectDetail need no changes at all.
 // startDateISO/endDateISO are the raw yyyy-mm-dd values alongside — the display fields are
 // already Thai-formatted text and can't be fed back into an <input type="date"> for editing.
+// Latest approval of the project (project_approval_log, sql/056) — null for one never approved (e.g. created by an executive).
+const APPROVED_AT_SQL = "(SELECT MAX(l.created_at) FROM project_approval_log l WHERE l.project_id = project.id AND l.action = 'approved') AS approved_at";
+
 function toProjectRow(r: ProjectRowDb) {
   return {
     id: r.id,
@@ -144,6 +148,8 @@ function toProjectRow(r: ProjectRowDb) {
     parentProjectId: r.parent_project_id ?? undefined,
     // แม่แบบการส่งงานที่ใช้ตอนสร้าง (sql/055) — null = ไม่ได้เลือก
     templateId: r.template_id ?? undefined,
+    // ระยะเวลาการทำงาน: when an executive last approved it (sql/056) — the ดอง clock of its tasks starts no earlier.
+    approvedAt: r.approved_at ?? undefined,
   };
 }
 
@@ -162,7 +168,7 @@ projectsRouter.get('/', async (_req, res) => {
   try {
     const [rows] = await pool.query<ProjectRowDb[]>(
       `SELECT id, code, title, description, department, type, abbreviation, priority, budget, owner_employee_ids,
-              member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, created_at
+              member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, created_at, ${APPROVED_AT_SQL}
        FROM project ORDER BY created_at DESC`
     );
     res.json(rows.map(toProjectRow));
@@ -248,7 +254,7 @@ projectsRouter.post('/', async (req, res) => {
 
     const [[row]] = await pool.query<ProjectRowDb[]>(
       `SELECT id, code, title, description, department, type, abbreviation, priority, budget, owner_employee_ids,
-              member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, created_at
+              member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, created_at, ${APPROVED_AT_SQL}
        FROM project WHERE id = ?`,
       [id]
     );
@@ -326,7 +332,7 @@ export async function applyProjectFields(id: string, p: any) {
 
   const [[row]] = await pool.query<ProjectRowDb[]>(
     `SELECT id, code, title, description, department, type, abbreviation, priority, budget, owner_employee_ids,
-            member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, created_at
+            member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, created_at, ${APPROVED_AT_SQL}
      FROM project WHERE id = ?`,
     [id]
   );
@@ -399,7 +405,7 @@ export async function deleteProjectCascade(projectId: string): Promise<void> {
 export async function fetchProjectRow(id: string) {
   const [[row]] = await pool.query<ProjectRowDb[]>(
     `SELECT id, code, title, description, department, type, abbreviation, priority, budget, owner_employee_ids,
-            member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, created_at
+            member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, created_at, ${APPROVED_AT_SQL}
      FROM project WHERE id = ?`,
     [id]
   );

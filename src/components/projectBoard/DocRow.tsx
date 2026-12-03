@@ -1,6 +1,6 @@
 import { Download, ExternalLink } from 'lucide-react';
 import { LinkedDoc } from '../../types';
-import { getItemVisual } from '../DocVault';
+import { getItemVisual } from '../../lib/docFiles';
 
 // One clickable file/link row (a link opens in a new tab, a real file downloads).
 export function DocRow({ doc }: { doc: LinkedDoc }) {

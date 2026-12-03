@@ -1,5 +1,5 @@
 import { Employee } from '../../types';
-import { displayName } from './CreateProjectModal';
+import { displayName } from '../../lib/people';
 import EmployeeAvatar from '../EmployeeAvatar';
 import Tooltip from '../Tooltip';
 

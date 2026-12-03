@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   X, Users, Settings, Home, BarChart3, Plus, FolderKanban, CalendarDays, FileText, CheckCircle2, Send, ListOrdered,
   ChevronsLeft, ChevronRight, LogOut, LayoutDashboard, Network, ScrollText, type LucideIcon,
 } from 'lucide-react';
 import { motion } from 'motion/react';
-import NewProjectWizard from '../projectBoard/NewProjectWizard';
+// Loaded when first opened, not with every page (2569-12-03).
+const NewProjectWizard = lazy(() => import('../projectBoard/NewProjectWizard'));
 import CreateChooser from './CreateChooser';
 import { useAppData } from '../../context/AppDataContext';
 import { canAccessNavItem, canManageEmployees } from '../../lib/permissions';
@@ -49,6 +50,8 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
   const { pathname } = useLocation();
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardUsed, setWizardUsed] = useState(false);
+  if (wizardOpen && !wizardUsed) setWizardUsed(true);
   const [chooserOpen, setChooserOpen] = useState(false);
   const isExec = currentUser?.accountType === 'executive';
 
@@ -256,7 +259,7 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
       )}
 
       <CreateChooser open={chooserOpen} onClose={() => setChooserOpen(false)} onProject={() => setWizardOpen(true)} />
-      <NewProjectWizard isOpen={wizardOpen} onClose={() => setWizardOpen(false)} />
+      {wizardUsed && <Suspense fallback={null}><NewProjectWizard isOpen={wizardOpen} onClose={() => setWizardOpen(false)} /></Suspense>}
       <LogoutConfirmModal
         open={showLogoutConfirm}
         onCancel={() => setShowLogoutConfirm(false)}

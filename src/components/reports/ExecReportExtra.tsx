@@ -4,7 +4,7 @@ import { ChevronRight } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
 import { isOpen, isOverdue, needsRevision } from '../../lib/myWork';
 import { buildApprovalQueue, getDecisions, subscribeDecisions } from '../../lib/approvalQueue';
-import { displayName } from '../projectBoard/CreateProjectModal';
+import { displayName } from '../../lib/people';
 import EmployeeAvatar from '../EmployeeAvatar';
 import { BTN_SM, CARD, CARD_H, CARD_SUB, CARD_TITLE, PILL, TONE } from '../ui/wp';
 

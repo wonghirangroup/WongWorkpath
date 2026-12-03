@@ -4,12 +4,13 @@ import { AnimatePresence, motion } from 'motion/react';
 import { X, Folder, ListChecks, Users2, Paperclip, Link2, Trash2, Flag, ChevronRight } from 'lucide-react';
 import { Employee, LinkedDoc, Meeting } from '../../types';
 import { ProjectRow, ProjectTaskItem, ProjectTaskStatus } from './types';
-import { EmployeeMultiSelect, displayName, formatThaiDateShort, Priority } from './CreateProjectModal';
+import { displayName } from '../../lib/people';
+import { EmployeeMultiSelect, Priority, formatThaiDateShort } from './CreateProjectModal';
 import { TASK_STATUS_LABEL, TASK_STATUS_COLOR, resolveTaskDisplayStatus } from './statusMeta';
 import PriorityPicker from './PriorityPicker';
 import { ApiError, ChangeRequest } from '../../lib/api';
 import { isOwner, resolveValidIds } from '../../lib/ownership';
-import { readFileAsDataUrl, MAX_FILE_BYTES, formatFileSize, getItemVisual, suggestLinkName } from '../DocVault';
+import { readFileAsDataUrl, MAX_FILE_BYTES, formatFileSize, getItemVisual, suggestLinkName } from '../../lib/docFiles';
 import { nowTimestamp } from '../../lib/datetime';
 import Dropdown from '../Dropdown';
 import EmployeeAvatar from '../EmployeeAvatar';
@@ -18,7 +19,6 @@ import ThaiDatePicker from '../ThaiDatePicker';
 import { useEscapeToClose } from '../../lib/useEscapeToClose';
 import { useConfirm } from '../../context/ConfirmContext';
 import { useAppData } from '../../context/AppDataContext';
-import { WORKFLOW_TEMPLATES, WorkflowTemplateId, TaskPhase } from '../../lib/taskWorkflow';
 import DeadlineReminderField, { useSavedReminder } from '../DeadlineReminderField';
 import {
   DEFAULT_DEADLINE_REMINDER_DAYS,
@@ -95,7 +95,6 @@ interface AddTaskModalProps {
   // Pre-fill ผู้รับผิดชอบ for a new task (ProjectDetail's ทีม tab "มอบหมายงาน").
   defaultAssigneeIds?: string[];
   // The project's own template (สร้างโครงการใหม่ → เทมเพลต) — new tasks start on the matching submission type.
-  defaultWorkflowTemplate?: '' | WorkflowTemplateId;
   // งานเดี่ยว (2569-11-30): a task outside any project — no project picker, สาธารณะ/ส่วนตัว, reviewer optional.
   standalone?: boolean;
   defaultPrivate?: boolean;
@@ -117,7 +116,7 @@ interface AddTaskModalProps {
 // branches of handleSubmit await the call and show an inline error instead of closing blind. The
 // "create a folder" option also writes to the shared document store via onCreateFolder, same as
 // CreateProjectModal's own folder step.
-export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, onUpdateTask, onCreateFolder, documents, onAddDocument, currentUserName, tasks, projectId, projectDocFolderId, projectStartDate, projectEndDate, projects, projectMemberIds, employees, currentUserId, isExecutive, editingTask, parentTask, changeRequests, onRequestChange, initialMode, defaultAssigneeIds, defaultWorkflowTemplate, standalone = false, defaultPrivate = false }: AddTaskModalProps) {
+export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, onUpdateTask, onCreateFolder, documents, onAddDocument, currentUserName, tasks, projectId, projectDocFolderId, projectStartDate, projectEndDate, projects, projectMemberIds, employees, currentUserId, isExecutive, editingTask, parentTask, changeRequests, onRequestChange, initialMode, defaultAssigneeIds, standalone = false, defaultPrivate = false }: AddTaskModalProps) {
   const needsProjectPicker = !projectId && !standalone;
   const [isPrivate, setIsPrivate] = useState(defaultPrivate);
   const [mode, setMode] = useState<ModalMode>('task');
@@ -136,9 +135,6 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   const [relayNext, setRelayNext] = useState<string[]>([]); // ส่งต่อแผนก: ฝ่าย names after the doer's own
   const [reviewerMissing, setReviewerMissing] = useState(false);
   // Submission workflow (lib/taskWorkflow.ts) — '' = the normal ส่งงาน → ผู้ตรวจ loop.
-  const [workflowTemplate, setWorkflowTemplate] = useState<'' | WorkflowTemplateId>('');
-  const emptyPhases = (): TaskPhase[] => [{ name: '', assigneeIds: [], dueDateISO: null }, { name: '', assigneeIds: [], dueDateISO: null }];
-  const [phases, setPhases] = useState<TaskPhase[]>(emptyPhases);
   const [startDate, setStartDate] = useState('');
   const [dueDate, setDueDate] = useState('');
   // Time of day the task is due — "HH:MM", only collected (and only shown) when the task starts and
@@ -216,8 +212,6 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
       setBlockedReason(editingTask.blockedReason ?? '');
       setAssigneeIds(editingTask.assigneeEmployeeIds);
       setReviewerIds(editingTask.reviewerEmployeeIds ?? []);
-      setWorkflowTemplate(editingTask.workflowTemplate ?? '');
-      setPhases(editingTask.phases?.length ? editingTask.phases : emptyPhases());
       setStartDate(editingTask.startDateISO ?? '');
       setDueDate(editingTask.dueDateISO ?? '');
       setDueTime(editingTask.dueTime?.slice(0, 5) ?? '');
@@ -229,8 +223,6 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
       setBlockedReason('');
       setAssigneeIds(defaultAssigneeIds ?? []);
       setReviewerIds([]);
-      setWorkflowTemplate(defaultWorkflowTemplate ?? '');
-      setPhases(emptyPhases());
       setStartDate('');
       setDueDate('');
       setDueTime('');
@@ -338,9 +330,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   const reasonValid = canEditDirectly || reason.trim() !== '';
   const blockedReasonValid = !blocked || blockedReason.trim() !== '';
 
-  // handoff template: at least 2 phases, each named and with someone to do it.
-  const phasesValid = workflowTemplate !== 'handoff' || (phases.length >= 2 && phases.every((p) => p.name.trim() && p.assigneeIds.length > 0));
-  const isFormValid = (standalone || effectiveProjectId !== '') && !pendingRequest && reasonValid && blockedReasonValid && (mode !== 'meeting' ? phasesValid : true) && (mode !== 'meeting'
+  const isFormValid = (standalone || effectiveProjectId !== '') && !pendingRequest && reasonValid && blockedReasonValid && (mode !== 'meeting'
     ? titleValid && taskDateOrderValid && taskStartInRange && taskDueInRange
     : titleValid && meetingDate.trim() !== '' && meetingStartTime.trim() !== '' && meetingTimeOrderValid && meetingDateInRange);
 
@@ -399,12 +389,8 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
           title: title.trim(),
           description: description.trim() || undefined,
           priority: priority ?? undefined,
-          // handoff: everyone across the phases is on the task; the phase decides who submits when.
-          assigneeEmployeeIds: workflowTemplate === 'handoff' ? Array.from(new Set(phases.flatMap((p) => p.assigneeIds))) : assigneeIds,
+          assigneeEmployeeIds: assigneeIds,
           reviewerEmployeeIds: reviewerIds,
-          // ⚠️ Not stored by the server yet — see docs/handoff/task-workflow-backend.md.
-          workflowTemplate: workflowTemplate || null,
-          ...(workflowTemplate === 'handoff' ? { phases: phases.map((p) => ({ ...p, name: p.name.trim() })) } : {}),
           startDate: startDate || null,
           dueDate: dueDate || null,
           dueTime: isSameDayTask ? (dueTime || null) : null,
@@ -422,7 +408,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
         } else {
           // Several people picked = one task each, so each person submits and is reviewed on their own
           // (same as มอบหมายงาน). Nobody picked = the creator's own task. handoff keeps its one shared task.
-          const perPerson: string[][] = workflowTemplate === 'handoff' || doerIds.length <= 1 ? [taskFields.assigneeEmployeeIds.length ? taskFields.assigneeEmployeeIds : doerIds] : doerIds.map((id) => [id]);
+          const perPerson: string[][] = doerIds.length <= 1 ? [taskFields.assigneeEmployeeIds.length ? taskFields.assigneeEmployeeIds : doerIds] : doerIds.map((id) => [id]);
           const many = perPerson.length > 1;
           let createdCount = 0;
           const failedPeople: string[] = [];
@@ -827,7 +813,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                         {/* ผู้รับผิดชอบ | ผู้ตรวจ — two short boxes side by side; each opens its list over the form. */}
                         <PeoplePicker
                           id="at-assignees"
-                          label={<>ผู้รับผิดชอบ{!isEditing && assigneeIds.length > 1 && workflowTemplate !== 'handoff' && <span className="font-normal text-ink-3"> · คนละ 1 งาน</span>}</>}
+                          label={<>ผู้รับผิดชอบ{!isEditing && assigneeIds.length > 1 && <span className="font-normal text-ink-3"> · คนละ 1 งาน</span>}</>}
                           people={[...selectableEmployees(assigneeIds)].sort((a, b) => Number(b.id === currentUserId) - Number(a.id === currentUserId))}
                           value={assigneeIds}
                           onChange={setAssigneeIds}
@@ -897,13 +883,6 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                             </div>
                           );
                         })()}
-
-                        {/* The submission route is set once per PROJECT (สร้างโครงการ → เลือก Template), not per task
-                            — the user found choosing it again here redundant (2569-11-16). Shown for reference only. */}
-                        {!standalone && <p className="sm:col-span-2 flex flex-wrap items-center gap-x-1.5 rounded-lg bg-[#F8FAFC] border border-slate-200 px-3 py-2 text-[12px] text-[#515151]">
-                          <span className="font-bold text-[#272220]">งานในโครงการนี้ส่งแบบ:</span>
-                          {workflowTemplate ? `${WORKFLOW_TEMPLATES[workflowTemplate].short} — ${WORKFLOW_TEMPLATES[workflowTemplate].steps.join(' → ')}` : 'ปกติ — ส่งงาน → ผู้ตรวจงาน'}
-                        </p>}
 
                         <div className="sm:col-span-2"><PriorityPicker value={priority} onChange={setPriority} hint="กำหนดความเร่งด่วนของงาน" optional /></div>
 

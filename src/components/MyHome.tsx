@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { createPortal } from 'react-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle, BarChart3, Calendar as CalendarIcon, CheckCircle2, ChevronRight, ClipboardList, Clock,
@@ -9,10 +8,10 @@ import {
 import { useAppData } from '../context/AppDataContext';
 import { Employee, Meeting } from '../types';
 import { ProjectRow, ProjectTaskItem } from './projectBoard/types';
-import { displayName } from './projectBoard/CreateProjectModal';
+import { displayName } from '../lib/people';
 import { isResponsibleForProject } from '../lib/ownership';
 import { formatRelativeTimeTh } from '../lib/datetime';
-import { currentPhaseIndex, phasesOf, workflowStep } from '../lib/taskWorkflow';
+import { workflowStep } from '../lib/taskWorkflow';
 import { useEscapeToClose } from '../lib/useEscapeToClose';
 import {
   DUE_SOON_DAYS, MyWorkFilter, daysUntil, inReview, isApproved, isDueSoon, isOpen, isOverdue,
@@ -20,6 +19,7 @@ import {
 } from '../lib/myWork';
 import EmployeeAvatar from './EmployeeAvatar';
 import { EASE_OUT } from './Motion';
+import SidePanel from './ui/SidePanel';
 import ExecutiveHome from './ExecutiveHome';
 import { HeroBanner, StartRow, TaskRow, WeekCard, dueText, shortDate } from './home/HomeParts';
 import ChangeRequestQueue from './approvals/ChangeRequestQueue';
@@ -41,7 +41,6 @@ const MONTH = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.',
 const dateLong = (iso: string) => { const d = new Date(`${iso}T00:00:00`); return `${WEEKDAY[d.getDay()]} ${d.getDate()} ${MONTH[d.getMonth()]} ${d.getFullYear() + 543}`; };
 const PROJECT_TINTS = ['#2563EB', '#16A34A', '#9333EA', '#0E7490', '#DB2777', '#4F46E5'];
 const tintOf = (id: string) => { let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0; return PROJECT_TINTS[h % PROJECT_TINTS.length]; };
-const phaseLabel = (t: ProjectTaskItem) => { const ph = phasesOf(t); if (!ph.length) return null; const i = currentPhaseIndex(t); return `Phase ${i + 1} : ${ph[i]?.name ?? ''}`; };
 
 function StatusPill({ t }: { t: ProjectTaskItem }) {
   const base = 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold whitespace-nowrap';
@@ -71,27 +70,6 @@ function DueText({ t }: { t: ProjectTaskItem }) {
 // Secondary links stay gray (CLAUDE.md §9.3).
 const linkBtn = LINK;
 
-function SidePanel({ open, onClose, labelledBy, className, children }: { open: boolean; onClose: () => void; labelledBy: string; className: string; children: ReactNode }) {
-  const reduce = useReducedMotion();
-  return createPortal(
-    <AnimatePresence>
-      {open && (
-        <motion.div key="side-panel" className="fixed inset-0 z-50 flex justify-end">
-          <motion.div className="absolute inset-0 bg-black/30" onClick={onClose}
-            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.22 }} />
-          <motion.aside role="dialog" aria-modal="true" aria-labelledby={labelledBy} className={className}
-            initial={reduce ? { opacity: 0 } : { opacity: 0, x: 48 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={reduce ? { opacity: 0 } : { opacity: 0, x: 48, transition: { duration: 0.2, ease: 'easeIn' } }}
-            transition={{ duration: 0.34, ease: EASE_OUT }}>
-            {children}
-          </motion.aside>
-        </motion.div>
-      )}
-    </AnimatePresence>,
-    document.body
-  );
-}
 // Staggered "rise in" for cards/columns — capped so a long list doesn't keep animating.
 const rise = (i: number, reduce: boolean | null) => (reduce ? {} : {
   initial: { opacity: 0, y: 10 },
@@ -239,7 +217,6 @@ function AllDrawer({ state, onClose, tasks, projects, projectById, roleOf, remai
               ) : view === 'grid' ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5">
                   {shownTasks.map((t, i) => {
-                    const phase = phaseLabel(t);
                     // The card wears its STATUS colour — the same one as its status pill — so each card
                     // is one colour that means something. Variety comes from the content (progress, people).
                     const c = statusTheme(t);
@@ -256,7 +233,6 @@ function AllDrawer({ state, onClose, tasks, projects, projectById, roleOf, remai
                           <StatusPill t={t} />
                         </div>
                         <p className="mt-3 text-[15px] font-bold text-[#272220] leading-snug line-clamp-2" title={t.title}>{t.title}</p>
-                        {phase && <span className="mt-1.5 self-start px-1.5 rounded bg-blue-50 text-xs text-[#1D4ED8] font-semibold">{phase}</span>}
 
                         <div className="mt-3 flex items-center gap-2.5">
                           <span className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label="ความคืบหน้า">
@@ -287,7 +263,6 @@ function AllDrawer({ state, onClose, tasks, projects, projectById, roleOf, remai
               ) : (
                 <div className="space-y-2">
                   {shownTasks.map((t) => {
-                    const phase = phaseLabel(t);
                     return (
                       <div key={t.id} className="bg-white rounded-xl border border-slate-200 px-4 py-3 flex items-center gap-3">
                         <FileText size={18} className="shrink-0 text-[#515151]" />
@@ -295,7 +270,7 @@ function AllDrawer({ state, onClose, tasks, projects, projectById, roleOf, remai
                           <p className="text-sm font-bold text-[#272220] truncate">{t.title}</p>
                           <p className="flex items-center gap-1.5 text-xs text-[#515151] min-w-0">
                             <Folder size={12} className="text-slate-500 shrink-0" /><span className="truncate">{projectTitle(t)}</span>
-                            {phase && <span className="shrink-0 px-1.5 rounded bg-blue-50 text-[#1D4ED8] font-semibold">{phase}</span>}
+                            
                           </p>
                         </div>
                         <span className="hidden sm:inline-flex items-center gap-1 text-xs shrink-0"><CalendarIcon size={13} className="text-[#6F6F6F]" /><DueText t={t} /></span>

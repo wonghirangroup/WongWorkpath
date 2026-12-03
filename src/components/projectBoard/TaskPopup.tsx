@@ -12,7 +12,7 @@ import { useEscapeToClose } from '../../lib/useEscapeToClose';
 import { useConfirm } from '../../context/ConfirmContext';
 import { openStandaloneTask } from './StandaloneTaskHost';
 import { isOwner, resolveValidIds } from '../../lib/ownership';
-import { displayName } from './CreateProjectModal';
+import { displayName } from '../../lib/people';
 import { TASK_STATUS_COLOR, resolveTaskDisplayStatus } from './statusMeta';
 import TaskWorkflowView, { TaskHistory, useTaskFlow } from './TaskWorkflowView';
 import TaskComments from './TaskComments';

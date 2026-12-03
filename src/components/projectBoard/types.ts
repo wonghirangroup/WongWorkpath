@@ -68,6 +68,7 @@ export interface ProjectRow {
   // must itself be type 'P', so a sub-project chain can never nest more than one level deep.
   parentProjectId?: string;
   templateId?: string; // แม่แบบการส่งงานที่ใช้ตอนสร้าง (server sql/055)
+  approvedAt?: string; // ผู้บริหารอนุมัติล่าสุดเมื่อ (project_approval_log) — ระยะเวลาการทำงานเริ่มนับดองไม่ก่อนนี้
 }
 
 // A single work item inside a project's "งาน" tab — a self-contained mock task list scoped to
@@ -125,15 +126,6 @@ export interface ProjectTaskItem {
   // calls handleTaskCommentCountChange(taskId, 0) locally so the row badge updates immediately
   // without waiting for this task to be re-fetched from a normal update elsewhere.
   commentCount?: number;
-  // Submission workflow template (lib/taskWorkflow.ts) — absent = the original ส่งงาน → ผู้ตรวจ loop.
-  // ⚠️ Not stored by the server yet (docs/handoff/task-workflow-backend.md), so real tasks load without it.
-  workflowTemplate?: import('../../lib/taskWorkflow').WorkflowTemplateId | null;
-  // handoff template only: the phases set up at creation, and which one (0-based) is running now
-  // (server advances it when ผู้บริหาร approves a phase). assigneeEmployeeIds = everyone across phases.
-  phases?: import('../../lib/taskWorkflow').TaskPhase[];
-  currentPhase?: number;
-  // Set by the server while a templated task waits on ผู้บริหาร (status stays 'review').
-  approvalStage?: 'executive' | null;
   // วงจรงาน ขั้น 1 (server migration 052): 🚩 = after the reviewer passes it, the executive approves it.
   isImportant?: boolean;
   // งานเดี่ยว only: ส่วนตัว = seen by its creator and doer alone (server-filtered).
@@ -151,6 +143,4 @@ export interface ProjectTaskItem {
   phaseNo?: number;
   // Create only: ฝ่าย names to hand the task on to after the doer's own (the server builds relayLegs).
   relayDivisions?: string[];
-  // Who did what, oldest first — server-kept once the backend exists.
-  workflowHistory?: import('../../lib/taskWorkflow').WorkflowEvent[];
 }

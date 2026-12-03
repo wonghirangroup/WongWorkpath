@@ -182,6 +182,34 @@ projectTasksRouter.get('/', async (req, res) => {
   }
 });
 
+// ระยะเวลาการทำงาน (หน้ารายงาน): the steps that move a task's clock, for every task the caller can see — oldest
+// first. Same visibility rule as the list above (a private task only for its creator / doers).
+const TIMING_KINDS = ['created', 'assigned', 'reassigned', 'relayed', 'relayed_back', 'start', 'split', 'submit', 'passed',
+  'passed_to_exec', 'approve', 'send_back', 'reopen', 'closed_self'];
+projectTasksRouter.get('/timing', async (req, res) => {
+  try {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT e.task_id, e.kind, e.data, e.created_at FROM task_event e JOIN project_task t ON t.id = e.task_id
+       WHERE t.status <> 'cancelled' AND e.kind IN (?)
+         AND (t.visibility = 'public' OR t.creator_employee_id = ? OR JSON_CONTAINS(COALESCE(t.assignee_employee_ids, '[]'), JSON_QUOTE(?)))
+       ORDER BY e.created_at ASC, e.id ASC`,
+      [TIMING_KINDS, req.actorId, req.actorId]
+    );
+    const people = (v: unknown) => {
+      try {
+        const d = typeof v === 'string' ? JSON.parse(v) : v;
+        if (!d || typeof d !== 'object') return undefined;
+        const { ids, prevIds } = d as { ids?: string[]; prevIds?: string[] };
+        return ids || prevIds ? { ids, prevIds } : undefined;
+      } catch { return undefined; }
+    };
+    res.json(rows.map((r) => ({ taskId: r.task_id, kind: r.kind, at: r.created_at, data: people(r.data) })));
+  } catch (err) {
+    console.error('GET /api/project-tasks/timing failed:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
+  }
+});
+
 // ── ส่งต่อแผนก helpers ──
 // Who takes a ฝ่าย's leg: its head, else its deputy — active accounts only. null = nobody to send it to.
 async function divisionReceiver(divisionId: string): Promise<{ id: string; name: string; receiver: string | null } | null> {
@@ -286,7 +314,8 @@ projectTasksRouter.post('/', async (req, res) => {
         relayLegs ? JSON.stringify(relayLegs) : null, relayLegs ? 0 : null, now, now,
       ]
     );
-    await logTaskEvent(id, req.actorId, 'created');
+    // ระยะเวลาการทำงาน: who the task went to, so the waiting clock knows whose it is.
+    await logTaskEvent(id, req.actorId, 'created', null, { ids: assigneeIds });
 
     // (The old "first task turns a ร่าง project into กำลังดำเนินการ" was removed 2569-12-01: a project only
     // starts once an executive approves it — server/routes/project-approvals.ts.)
@@ -330,10 +359,16 @@ export async function applyTaskFields(id: string, t: any, actorId: string) {
     if (t.status !== 'blocked' && !('blockedReason' in t)) { fields.push('blocked_reason = ?'); values.push(null); }
   }
   if ('priority' in t) { fields.push('priority = ?'); values.push(PRIORITIES.includes(t.priority) ? t.priority : null); }
+  let assigneeChange: { prevIds: string[]; ids: string[] } | null = null;
   if ('assigneeEmployeeIds' in t) {
     const assigneeIds = sanitizeIds(t.assigneeEmployeeIds);
     fields.push('assignee_employee_ids = ?');
     values.push(assigneeIds.length ? JSON.stringify(assigneeIds) : null);
+    // ระยะเวลาการทำงาน: a new doer starts their own clock — log it when the set of people really changes.
+    const [[before]] = await pool.query<RowDataPacket[]>('SELECT assignee_employee_ids FROM project_task WHERE id = ?', [id]);
+    const prevIds: string[] = before?.assignee_employee_ids ? JSON.parse(before.assignee_employee_ids) : [];
+    const same = prevIds.length === assigneeIds.length && prevIds.every((x) => assigneeIds.includes(x));
+    if (!same) assigneeChange = { prevIds, ids: assigneeIds };
   }
   if ('reviewerEmployeeIds' in t) {
     const reviewerIds = sanitizeIds(t.reviewerEmployeeIds);
@@ -368,6 +403,7 @@ export async function applyTaskFields(id: string, t: any, actorId: string) {
   fields.push('updated_at = ?');
   values.push(nowBangkokDateTime());
   await pool.query(`UPDATE project_task SET ${fields.join(', ')} WHERE id = ?`, [...values, id]);
+  if (assigneeChange) await logTaskEvent(id, actorId, 'assigned', null, assigneeChange);
 
   const [[row]] = await pool.query<ProjectTaskRowDb[]>(`SELECT ${SELECT_FIELDS} FROM project_task WHERE id = ?`, [actorId, id]);
 
@@ -438,7 +474,7 @@ async function notifyTask(targets: string[], me: string, title: string, message:
   for (const target of new Set(targets.filter((x) => x && x !== me))) {
     await pool.query(
       `INSERT INTO notification (id, target_employee_id, title, message, type, category, link_type, link_id, is_read, created_at)
-       VALUES (?, ?, ?, ?, ?, 'task', ?, ?, FALSE, ?)`,
+       VALUES (?, ?, ?, ?, ?, 'assignment', ?, ?, FALSE, ?)`,
       [newId('notif'), target, title, message, type, projectId ? 'project' : null, projectId, now]);
   }
 }
@@ -519,7 +555,7 @@ projectTasksRouter.post('/:id/actions', async (req, res) => {
           await ensureProjectMember(t.project_id, info.receiver);
           await notifyTask([info.receiver], me, 'มีงานส่งต่อมาที่ฝ่ายของคุณ', `จากฝ่าย ${legs[legNo].division} → ${info.name}`, t.project_id);
           await notifyTask(assignees, me, 'งานของคุณผ่านแล้ว', `ส่งต่อไปฝ่าย ${info.name}`, t.project_id, 'success');
-          kind = 'relayed'; eventData = { from: legs[legNo].division, to: info.name };
+          kind = 'relayed'; eventData = { from: legs[legNo].division, to: info.name, prevIds: assignees, ids: [info.receiver] };
           break;
         }
         // 🚩 goes on to the executive — unless the reviewer already is one (no second executive step).
@@ -584,7 +620,7 @@ projectTasksRouter.post('/:id/actions', async (req, res) => {
         await pool.query(`UPDATE task_request SET status = 'approved', decided_by = ?, decided_at = ? WHERE task_id = ? AND kind = 'give_back' AND status = 'pending'`, [me, nowBangkokDateTime(), t.id]);
         await notifyTask([to], me, 'คุณได้รับงาน', 'มีงานถูกโอนมาให้คุณ', t.project_id);
         await notifyTask(assignees, me, 'งานถูกโอนให้คนอื่น', 'งานที่คุณรับผิดชอบถูกโอนให้คนอื่นแล้ว', t.project_id);
-        kind = 'reassigned';
+        kind = 'reassigned'; eventData = { prevIds: assignees, ids: [to] };
         break;
       }
       // ── ขอเลื่อนกำหนดส่ง (H4) ──
@@ -694,7 +730,7 @@ projectTasksRouter.post('/:id/actions', async (req, res) => {
              VALUES (?, ?, ?, 'todo', ?, ?, ?, ?, ?, 0, ?, ?, ?, 'public', ?, ?)`,
             [sid, t.project_id, i.title, topic?.priority ?? null, JSON.stringify([i.to]), reviewersOf.length ? JSON.stringify(reviewersOf) : null, me,
               topic?.due_date ?? null, t.id, i.important ? 1 : 0, t.from_executive_id, now, now]);
-          await logTaskEvent(sid, me, 'created');
+          await logTaskEvent(sid, me, 'created', null, { ids: [i.to] });
           await ensureProjectMember(t.project_id, i.to);
         }
         await notifyTask(items.map((i) => i.to), me, 'คุณได้รับงานย่อย', `จากหัวข้อ "${t.title}"`, t.project_id);
@@ -738,7 +774,7 @@ projectTasksRouter.post('/:id/actions', async (req, res) => {
         set.reviewer_employee_ids = (prev.reviewerIds ?? []).length ? JSON.stringify(prev.reviewerIds) : null;
         set.status = 'in_progress'; set.review_stage = 0; set.review_note = note;
         await notifyTask(prevAssignees, me, 'งานถูกส่งกลับจากฝ่ายถัดไป', note, t.project_id, 'warning');
-        kind = 'relayed_back'; eventData = { from: legs[legNo].division, to: prev.division };
+        kind = 'relayed_back'; eventData = { from: legs[legNo].division, to: prev.division, prevIds: assignees, ids: prevAssignees };
         break;
       }
       case 'flag':

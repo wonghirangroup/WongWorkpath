@@ -3,7 +3,7 @@ import { Employee } from '../../types';
 import { ProjectRow } from './types';
 import { STATUS_DOT, STATUS_LABEL, STATUS_PILL, STATUS_ICON } from './statusMeta';
 import { isProjectOverdue } from './ProjectOverview';
-import { displayName } from './CreateProjectModal';
+import { displayName } from '../../lib/people';
 import EmployeeAvatar from '../EmployeeAvatar';
 import Tooltip from '../Tooltip';
 
