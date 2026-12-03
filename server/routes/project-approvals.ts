@@ -2,6 +2,7 @@ import { Router } from 'express';
 import type { RowDataPacket } from 'mysql2';
 import type { PoolConnection } from 'mysql2/promise';
 import { pool, withTransaction } from '../db.ts';
+import { sendLineForNotification } from '../lib/line.ts';
 import { nowBangkokDateTime } from '../lib/datetime.ts';
 import { newId } from '../lib/ids.ts';
 import { isOwner, isExecutiveActor, resolveValidOwnerIds } from '../lib/ownership.ts';
@@ -59,10 +60,12 @@ type Note = { targets: string[]; title: string; message: string; type: 'info' | 
 async function notify(conn: PoolConnection, n: Note, projectId: string, actorId: string) {
   const now = nowBangkokDateTime();
   for (const target of new Set(n.targets.filter((id) => id !== actorId))) {
+    const nid = newId('notif');
     await conn.query(
       `INSERT INTO notification (id, target_employee_id, title, message, type, category, link_type, link_id, is_read, created_at)
        VALUES (?, ?, ?, ?, ?, 'approval', 'project', ?, FALSE, ?)`,
-      [newId('notif'), target, n.title, n.message, n.type, projectId, now]);
+      [nid, target, n.title, n.message, n.type, projectId, now]);
+    void sendLineForNotification({ id: nid, targetEmployeeId: target, title: n.title, message: n.message, category: 'approval' });
   }
 }
 

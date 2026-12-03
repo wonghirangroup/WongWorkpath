@@ -18,6 +18,8 @@ import { deadlineRemindersRouter } from './routes/deadline-reminders.ts';
 import { reviewTemplatesRouter } from './routes/review-templates.ts';
 import { projectApprovalsRouter } from './routes/project-approvals.ts';
 import { projectPhasesRouter } from './routes/project-phases.ts';
+import { lineCallback, lineRouter } from './routes/line.ts';
+import { startDeadlineScheduler } from './lib/deadlineScheduler.ts';
 import { assertDbConnection } from './db.ts';
 import { requireAuth } from './lib/auth.ts';
 
@@ -46,6 +48,8 @@ app.get('/api/health', async (_req, res) => {
 // /api/auth carries its own public endpoints (login, forgot/verify/reset) — everything registered
 // after the requireAuth line below needs a valid session token.
 app.use('/api/auth', authRouter);
+// LINE Login sends the browser back here — public, the signed state says who started it.
+app.get('/api/line/callback', lineCallback);
 app.use('/api', requireAuth);
 app.use('/api/employees', employeesRouter);
 app.use('/api/credentials', credentialsRouter);
@@ -63,6 +67,7 @@ app.use('/api/audit-logs', auditLogsRouter);
 app.use('/api/deadline-reminders', deadlineRemindersRouter);
 app.use('/api/review-templates', reviewTemplatesRouter);
 app.use('/api/project-approvals', projectApprovalsRouter);
+app.use('/api/line', lineRouter);
 
 // Last resort for anything a route didn't catch itself (Express 4 never forwards a rejected async
 // handler here on its own, but a sync throw or an explicit next(err) lands in this).
@@ -83,4 +88,5 @@ process.on('unhandledRejection', (reason) => {
 
 app.listen(port, () => {
   console.log(`API server listening on http://localhost:${port}`);
+  startDeadlineScheduler(); // only where DEADLINE_SCHEDULER=on (the VPS) — see server/lib/deadlineScheduler.ts
 });

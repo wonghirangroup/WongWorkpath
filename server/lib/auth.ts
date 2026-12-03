@@ -45,7 +45,7 @@ function getSecret(): Buffer {
 }
 
 interface TokenPayload {
-  typ: 'session' | 'reset';
+  typ: 'session' | 'reset' | 'line';
   sub: string;
   iat: number;
   exp: number;
@@ -99,6 +99,16 @@ export function verifyResetToken(token: string, email: string): { otpRowId: numb
   const payload = verify(token, 'reset');
   if (!payload || payload.sub !== email || typeof payload.otp !== 'number') return null;
   return { otpRowId: payload.otp };
+}
+
+// เชื่อม LINE: the round trip through LINE Login carries who started it in a signed, 10-minute 'state' — its own
+// type, so it can never be used as a session.
+export function signLineState(employeeId: string): string {
+  const now = Math.floor(Date.now() / 1000);
+  return sign({ typ: 'line', sub: employeeId, iat: now, exp: now + 10 * 60 });
+}
+export function verifyLineState(token: string): string | null {
+  return verify(token, 'line')?.sub ?? null;
 }
 
 // A deleted/deactivated account must stop working immediately, not when its token expires a month

@@ -1101,3 +1101,18 @@ export async function fetchTaskEvents(taskId: string): Promise<TaskEvent[]> {
   if (!res.ok) throw new ApiError('โหลดประวัติงานไม่สำเร็จ', res.status);
   return res.json();
 }
+
+// ─── แจ้งเตือนผ่าน LINE (3 ธ.ค. 2569) — server/routes/line.ts ────────────────────────────────────
+export type LineTopic = 'new_task' | 'sent_back' | 'to_review' | 'approved' | 'meeting' | 'deadline' | 'comment';
+export interface LineStatus { available: boolean; linked: boolean; linkedAt: string | null; topics: LineTopic[]; mutedTopics: LineTopic[] }
+async function lineCall<T>(method: string, path: string, body?: unknown, fallback = 'ทำรายการไม่สำเร็จ'): Promise<T> {
+  const res = await authFetch(`${API_BASE_URL}/api/line${path}`, { method, headers: body === undefined ? undefined : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.message ?? fallback, res.status);
+  return data as T;
+}
+export const fetchLineStatus = () => lineCall<LineStatus>('GET', '/status', undefined, 'โหลดสถานะ LINE ไม่สำเร็จ');
+export const fetchLineLoginUrl = () => lineCall<{ url: string }>('GET', '/login-url', undefined, 'เปิดหน้าเชื่อม LINE ไม่สำเร็จ');
+export const unlinkLine = () => lineCall<{ linked: false }>('DELETE', '/link', undefined, 'ยกเลิกการเชื่อมไม่สำเร็จ');
+export const saveLineMutedTopics = (mutedTopics: LineTopic[]) => lineCall<{ mutedTopics: LineTopic[] }>('PUT', '/topics', { mutedTopics }, 'บันทึกไม่สำเร็จ');
+export const sendLineTest = () => lineCall<{ sent: true }>('POST', '/test', {}, 'ส่งข้อความทดสอบไม่สำเร็จ');

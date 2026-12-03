@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { RowDataPacket } from 'mysql2';
 import { pool } from '../db.ts';
+import { sendLineForNotification } from '../lib/line.ts';
 import { nowBangkokDateTime } from '../lib/datetime.ts';
 import { isNotificationCategory, parseMutedCategories } from '../lib/notificationCategories.ts';
 
@@ -83,6 +84,8 @@ notificationsRouter.post('/', async (req, res) => {
       [id, n.targetEmployeeId, n.title.trim(), n.message.trim(), type, category, n.linkType || null, n.linkId || null, now]
     );
     const [[row]] = await pool.query<NotificationRowDb[]>(`SELECT ${SELECT_FIELDS} FROM notification WHERE id = ?`, [id]);
+    // Only a brand-new row goes to LINE — a repeat poll (ER_DUP_ENTRY below) never sends twice.
+    void sendLineForNotification({ id, targetEmployeeId: n.targetEmployeeId, title: n.title, message: n.message, category });
     res.status(201).json(toNotification(row));
   } catch (err) {
     const mysqlErr = err as { code?: string };

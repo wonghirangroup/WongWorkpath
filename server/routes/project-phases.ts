@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { RowDataPacket } from 'mysql2';
 import { pool, withTransaction } from '../db.ts';
+import { sendLineForNotification } from '../lib/line.ts';
 import { nowBangkokDateTime } from '../lib/datetime.ts';
 import { newId } from '../lib/ids.ts';
 import { isExecutiveActor } from '../lib/ownership.ts';
@@ -38,10 +39,12 @@ async function phaseState(projectId: string) {
 async function notifyTeam(p: { id: string; owners: string[]; members: string[] }, me: string, title: string, message: string) {
   const now = nowBangkokDateTime();
   for (const target of new Set([...p.owners, ...p.members].filter((x) => x && x !== me))) {
+    const nid = newId('notif');
     await pool.query(
       `INSERT INTO notification (id, target_employee_id, title, message, type, category, link_type, link_id, is_read, created_at)
        VALUES (?, ?, ?, ?, 'info', 'assignment', 'project', ?, FALSE, ?)`,
-      [newId('notif'), target, title, message, p.id, now]);
+      [nid, target, title, message, p.id, now]);
+    void sendLineForNotification({ id: nid, targetEmployeeId: target, title, message, category: 'assignment' });
   }
 }
 

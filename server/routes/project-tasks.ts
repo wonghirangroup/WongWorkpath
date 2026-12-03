@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { RowDataPacket } from 'mysql2';
 import { pool, withTransaction } from '../db.ts';
+import { sendLineForNotification } from '../lib/line.ts';
 import { nowBangkokDateTime, formatThaiDateShort, daysUntilBangkokDate } from '../lib/datetime.ts';
 import { newId } from '../lib/ids.ts';
 import { isOwner, isExecutiveActor, resolveValidOwnerIds, isEmployeeManagerActor } from '../lib/ownership.ts';
@@ -472,10 +473,12 @@ async function managesTask(t: RowDataPacket, me: string, isExec: boolean): Promi
 async function notifyTask(targets: string[], me: string, title: string, message: string, projectId: string | null, type: 'info' | 'success' | 'warning' = 'info') {
   const now = nowBangkokDateTime();
   for (const target of new Set(targets.filter((x) => x && x !== me))) {
+    const nid = newId('notif');
     await pool.query(
       `INSERT INTO notification (id, target_employee_id, title, message, type, category, link_type, link_id, is_read, created_at)
        VALUES (?, ?, ?, ?, ?, 'assignment', ?, ?, FALSE, ?)`,
-      [newId('notif'), target, title, message, type, projectId ? 'project' : null, projectId, now]);
+      [nid, target, title, message, type, projectId ? 'project' : null, projectId, now]);
+    void sendLineForNotification({ id: nid, targetEmployeeId: target, title, message, category: 'assignment' });
   }
 }
 
@@ -964,7 +967,7 @@ projectTasksRouter.post('/:id/comments', async (req, res) => {
 
   try {
     if (await hiddenFrom(req.params.id, req.actorId)) return res.status(404).json(NOT_FOUND);
-    const [[task]] = await pool.query<RowDataPacket[]>('SELECT id FROM project_task WHERE id = ?', [req.params.id]);
+    const [[task]] = await pool.query<RowDataPacket[]>('SELECT id, title, project_id, assignee_employee_ids, reviewer_employee_ids, creator_employee_id FROM project_task WHERE id = ?', [req.params.id]);
     if (!task) return res.status(404).json({ message: 'ไม่พบงานนี้' });
 
     const id = newId('TCMT');
@@ -981,6 +984,10 @@ projectTasksRouter.post('/:id/comments', async (req, res) => {
     // Posting into a thread implies having just seen it — without this, the poster's own comment
     // would show as "1 unread" to themselves the next time they load the task list.
     await markCommentsRead(req.actorId, req.params.id);
+    // ความคิดเห็นใหม่ (3 ธ.ค. 2569): the task's doers, reviewers and creator hear about it — not the author.
+    const [[author]] = await pool.query<RowDataPacket[]>('SELECT COALESCE(nickname, name) n FROM employee WHERE id = ?', [req.actorId]);
+    const people = [...(task.assignee_employee_ids ? JSON.parse(task.assignee_employee_ids) : []), ...(task.reviewer_employee_ids ? JSON.parse(task.reviewer_employee_ids) : []), task.creator_employee_id];
+    await notifyTask(people, req.actorId as string, 'มีความคิดเห็นใหม่', `${author?.n ?? 'มีคน'} ในงาน "${task.title}": ${content.slice(0, 120)}`, task.project_id);
     res.status(201).json(toTaskComment(row));
   } catch (err) {
     console.error('POST /api/project-tasks/:id/comments failed:', err);

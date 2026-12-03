@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, FormEvent, ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
-import { NOT_READY } from './ui/wp';
 import { TabFade } from './Motion';
-import { AlertTriangle, BadgeCheck, MessageCircle, QrCode, Moon, Bell, Briefcase, CalendarDays, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight, Circle, ClipboardCheck, Clock, Eye, EyeOff, IdCard, KeyRound, Layers, Lock, Mail, Phone, RotateCcw, Save, Search, ShieldCheck, Trash2, Upload, User, User as UserIcon, Users } from 'lucide-react';
+import { AlertTriangle, BadgeCheck, MessageCircle, Bell, Briefcase, CalendarDays, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight, Circle, ClipboardCheck, Clock, Eye, EyeOff, IdCard, KeyRound, Layers, Lock, Mail, Phone, RotateCcw, Save, Search, ShieldCheck, Trash2, Upload, User, User as UserIcon, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Employee, NOTIFICATION_CATEGORY_IDS, NotificationCategory } from '../types';
 import { NOTIFICATION_CATEGORY_META } from '../lib/notificationCategories';
@@ -12,6 +11,7 @@ import { canManageEmployees } from '../lib/permissions';
 import { useConfirm } from '../context/ConfirmContext';
 import { MAX_AVATAR_BYTES, formatFileSize, readFileAsDataUrl } from './EmployeeFormShared';
 import ToggleSwitch from './ToggleSwitch';
+import LineSettings from './settings/LineSettings';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_LENGTH = 6;
@@ -140,12 +140,12 @@ const ProfileRow = ({ icon: Icon, label, hint, htmlFor, error, children }: { ico
 // those directly, same "the approver bypasses their own gate" rule as the project edit flow.
 export default function SettingsView({ currentUser, changeRequests, onUpdateEmployee, onRequestChange, onChangePassword, onRefresh }: SettingsViewProps) {
   const confirm = useConfirm();
-  // The home page's "เชื่อมต่อ LINE" lands straight on the LINE section.
-  const arrivedTab = (useLocation().state as { tab?: string } | null)?.tab;
+  // The home page's "เชื่อมต่อ LINE" — and coming back from LINE Login (?line=…) — land straight on the LINE section.
+  const loc = useLocation();
+  const arrivedTab = new URLSearchParams(loc.search).has('line') ? 'line' : (loc.state as { tab?: string } | null)?.tab;
   const [section, setSection] = useState<SettingsSection>(arrivedTab === 'line' ? 'line' : 'profile');
   // Phone/tablet only: false = the menu page, true = inside the chosen section.
   const [mobileOpen, setMobileOpen] = useState(arrivedTab === 'line');
-  const [lineNote, setLineNote] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const currentNickname = currentUser.nickname || currentUser.name;
   const currentPhone = currentUser.phone ?? '';
@@ -740,39 +740,7 @@ export default function SettingsView({ currentUser, changeRequests, onUpdateEmpl
           </form>
         )}
 
-        {section === 'line' && (
-          <div className="flex-1 flex flex-col px-6 pb-6 gap-5">
-            <div className="rounded-2xl border border-line p-5 flex flex-col sm:flex-row gap-5 items-start">
-              <span className="w-36 h-36 rounded-xl border border-dashed border-line-2 bg-soft flex flex-col items-center justify-center gap-2 text-ink-3 shrink-0">
-                <QrCode size={44} />
-                <small className="text-[11.5px]">QR สำหรับเชื่อมบัญชี</small>
-              </span>
-              <div className="min-w-0 space-y-2">
-                <p className="text-sm font-bold text-ink">เชื่อมบัญชี LINE ของคุณ</p>
-                <ol className="list-decimal pl-5 text-[13px] text-ink-2 space-y-1">
-                  <li>สแกน QR เพิ่มเพื่อน LINE ของบริษัท</li>
-                  <li>กด “เชื่อมต่อ” ในแชท</li>
-                </ol>
-                <button type="button" onClick={() => setLineNote(`เชื่อมต่อ LINE: ${NOT_READY}`)} className="h-10 px-4 rounded-xl bg-[#06C755] hover:bg-[#05B34C] text-white text-sm font-semibold cursor-pointer">เชื่อมต่อ LINE</button>
-                {lineNote && <p role="status" className="text-xs text-ink-2 bg-soft-2 rounded-lg px-3 py-2">{lineNote}</p>}
-              </div>
-            </div>
-            {/* Fixed list (executives 2569-11-25): LINE OA has a message quota, so only these go to LINE;
-                everything else stays in the bell on the web. Final list waits on the executives. */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {([['ส่งเข้า LINE', ['นัดประชุม / ใกล้เวลาประชุม', 'งานถูกส่งกลับให้แก้ไข', 'งานสำคัญใกล้ / เลยกำหนด', 'ได้รับงานสำคัญ'], '#06C755'], ['ดูในเว็บ (กระดิ่ง)', ['งานใหม่ทั่วไป', 'มีงานรอตรวจ', 'ผลการตรวจงาน', 'ความเคลื่อนไหวในโครงการ'], '#7C8BA5']] as const).map(([title, items, dot]) => (
-                <div key={title} className="rounded-2xl border border-line p-4">
-                  <p className="flex items-center gap-2 text-sm font-bold text-ink mb-2"><i className="w-2 h-2 rounded-full" style={{ backgroundColor: dot }} />{title}</p>
-                  <ul className="space-y-1.5">{items.map((x) => <li key={x} className="flex items-center gap-2 text-[13px] text-ink-2"><Check size={14} className="text-ink-3 shrink-0" />{x}</li>)}</ul>
-                </div>
-              ))}
-            </div>
-            <div className="flex items-center justify-between gap-4 rounded-2xl border border-line px-4 py-3 opacity-60" title={NOT_READY}>
-              <span className="flex items-center gap-3 text-sm text-ink"><Moon size={17} className="text-ink-3" />ไม่รบกวนช่วงกลางคืน (22:00 – 07:00)</span>
-              <ToggleSwitch checked onChange={() => setLineNote(`ตั้งค่า LINE: ${NOT_READY}`)} label="ไม่รบกวนช่วงกลางคืน" />
-            </div>
-          </div>
-        )}
+        {section === 'line' && <LineSettings />}
 
         {section === 'notifications' && (
           <div className="flex-1 flex flex-col">

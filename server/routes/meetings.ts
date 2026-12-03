@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { RowDataPacket } from 'mysql2';
 import { pool } from '../db.ts';
+import { sendLineForNotification } from '../lib/line.ts';
 import { nowBangkokDateTime } from '../lib/datetime.ts';
 import { newId } from '../lib/ids.ts';
 import { isEmployeeManagerActor } from '../lib/ownership.ts';
@@ -267,10 +268,13 @@ meetingsRouter.post('/:id/notes/send', async (req, res) => {
     const now = nowBangkokDateTime();
     const targets = new Set([m.created_by, ...(m.attendee_ids ? JSON.parse(m.attendee_ids) as string[] : [])].filter((x): x is string => !!x && x !== me));
     for (const target of targets) {
+      const nid = newId('notif');
+      const message = `สรุปการประชุม "${m.title}" พร้อมแล้ว`;
       await pool.query(
         `INSERT INTO notification (id, target_employee_id, title, message, type, category, link_type, link_id, is_read, created_at)
          VALUES (?, ?, 'บันทึกการประชุม', ?, 'info', 'meeting', ?, ?, FALSE, ?)`,
-        [newId('notif'), target, `สรุปการประชุม "${m.title}" พร้อมแล้ว`, m.project_id ? 'project' : null, m.project_id, now]);
+        [nid, target, message, m.project_id ? 'project' : null, m.project_id, now]);
+      void sendLineForNotification({ id: nid, targetEmployeeId: target, title: 'บันทึกการประชุม', message, category: 'meeting' });
     }
     await pool.query('UPDATE meeting SET notes_sent_at = ? WHERE id = ?', [now, m.id]);
     const [[row]] = await pool.query<MeetingRowDb[]>(`SELECT ${SELECT_FIELDS} FROM meeting WHERE id = ?`, [m.id]);

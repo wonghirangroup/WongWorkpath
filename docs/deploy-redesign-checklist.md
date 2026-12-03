@@ -11,7 +11,24 @@
 | `main` มีงานใหม่ที่ชนกันไหม | ✅ ไม่มี: merge ได้ตรง (fast-forward) |
 | ทดสอบ | ✅ lint · build · API 70/70 · เปิด 30 หน้า 4 บทบาท กับ DB จริง (บัญชี E2E ลบแล้ว) · OTP อีเมล |
 | Vercel Preview ของ `redesign` | ✅ ปิดแล้วใน `vercel.json` |
-| ต้องรัน migration ตอนขึ้นไหม | ❌ ไม่ต้อง |
+| ต้องรัน migration ตอนขึ้นไหม | ❌ ไม่ต้อง (062 แจ้งเตือน LINE ก็ลง DB จริงแล้ว 3 ธ.ค.) |
+| **ค่าตั้งค่า LINE บน VPS** | ⚠️ **ต้องเพิ่มเองใน `/opt/workpath-backend/.env` ก่อน push** (ดูหัวข้อ "LINE" ด้านล่าง) |
+
+## LINE (เพิ่ม 3 ธ.ค. 2569) — ต้องทำก่อน push
+
+- [ ] เพิ่มใน `.env` บน VPS (ค่าเดียวกับเครื่องพัฒนา ยกเว้น 2 บรรทัดสุดท้าย) แล้วไม่ต้อง restart เอง — deploy จะ build ใหม่ให้:
+  ```
+  LINE_MESSAGING_ACCESS_TOKEN=...
+  LINE_MESSAGING_CHANNEL_SECRET=...
+  LINE_LOGIN_CHANNEL_ID=...
+  LINE_LOGIN_CHANNEL_SECRET=...
+  LINE_LOGIN_CALLBACK_URL=https://workpath-api.wonghiran.com/api/line/callback
+  WEB_BASE_URL=https://workpath.wonghiran.com
+  DEADLINE_SCHEDULER=on
+  ```
+  `DEADLINE_SCHEDULER=on` ใส่**เฉพาะบน VPS** (ตัวเตือนใกล้ครบกำหนดจากเซิร์ฟเวอร์) — ห้ามใส่ในเครื่องพัฒนา เพราะต่อ DB จริง
+- [ ] LINE Developers → LINE Login channel → Callback URL = `https://workpath-api.wonghiran.com/api/line/callback` และตั้ง **Linked OA** = OA ของบริษัท (ให้ระบบชวนแอดเพื่อนตอนเชื่อม)
+- [ ] หลังขึ้น: ตั้งค่า → แจ้งเตือนทาง LINE → เชื่อมต่อ LINE → ส่งข้อความทดสอบ ต้องเด้งใน LINE
 
 ## ก่อนขึ้น (วันขึ้นระบบ)
 
