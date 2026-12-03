@@ -44,7 +44,7 @@ async function notifyTeam(p: { id: string; owners: string[]; members: string[] }
       `INSERT INTO notification (id, target_employee_id, title, message, type, category, link_type, link_id, is_read, created_at)
        VALUES (?, ?, ?, ?, 'info', 'assignment', 'project', ?, FALSE, ?)`,
       [nid, target, title, message, p.id, now]);
-    void sendLineForNotification({ id: nid, targetEmployeeId: target, title, message, category: 'assignment' });
+    void sendLineForNotification({ id: nid, targetEmployeeId: target, title, message, category: 'assignment', actorId: me });
   }
 }
 

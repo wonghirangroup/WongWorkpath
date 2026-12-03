@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { AlertTriangle, CalendarClock, CheckCircle2, ClipboardList, RotateCcw, Search, UserPlus, type LucideIcon } from 'lucide-react';
-import { Employee, LinkedDoc, Notification } from '../types';
+import { Employee, LinkedDoc, Meeting, Notification } from '../types';
 import { ProjectRow, ProjectTaskItem } from '../components/projectBoard/types';
 
 // What the notification UI (bell panel · inbox page · reading page) knows about one notification.
@@ -63,6 +63,24 @@ export function buildDetail(
   const quote = kind === 'revise' ? task?.reviewNote || undefined : undefined;
   const dueLabel = task?.dueDate ? `กำหนดส่ง ${task.dueDate}` : project?.endDate && kind === 'due' ? `สิ้นสุด ${project.endDate}` : undefined;
   return { n, kind, project, task, sender, senderName: sender ? `คุณ${sender.nickname || sender.name}` : 'SYNCZAG', files, quote, dueLabel };
+}
+
+/**
+ * Where a notification is about, as a path in this site — the LINE card's button jumps straight there
+ * (ผู้ใช้ขอ 3 ธ.ค.: กดจาก LINE แล้วเด้งเข้างาน/โครงการ/นัดประชุมนั้นเลย). null = not known yet (data still
+ * loading) or nothing to point at → the caller stays on the reading page.
+ */
+export function notificationTarget(d: NotifDetail, ctx: { projectTasks: ProjectTaskItem[]; meetings: Meeting[] }): string | null {
+  const names = quoted(`${d.n.title} ${d.n.message}`);
+  if (d.kind === 'meeting') {
+    const m = ctx.meetings.find((x) => names.includes(x.title) && (!d.n.linkId || x.projectId === d.n.linkId));
+    return m ? `/calendar?meeting=${encodeURIComponent(m.id)}` : ctx.meetings.length ? '/calendar' : null;
+  }
+  // A task outside any project (งานเดี่ยว) has no project link — match its name, only when exactly one fits.
+  const loose = d.project ? [] : ctx.projectTasks.filter((t) => names.includes(t.title));
+  const task = d.task ?? (loose.length === 1 ? loose[0] : undefined);
+  if (task) return `/tasks?task=${encodeURIComponent(task.id)}`;
+  return d.project && ctx.projectTasks.length ? '/tasks' : null;
 }
 
 // Message with every "quoted" name in bold — for the one-line previews.

@@ -76,13 +76,16 @@ const HEADER_BY_TITLE: Record<string, [string, string?]> = {
   'มีงานส่งต่อมาที่ฝ่ายของคุณ': ['มีงานส่งต่อมาที่ฝ่ายคุณ'],
 };
 
-/** The card: coloured header with the topic · the task/meeting name in bold · the detail · one button. */
-export function buildNotificationFlex(topic: LineTopic, title: string, message: string, url: string) {
+/**
+ * The card: coloured header with the topic · who sent it in bold (ผู้ใช้ขอ 3 ธ.ค. เหมือนตัวอย่าง "ศิริพร (เหมียว)")
+ * — or, for system reminders with no sender, the task/meeting name · the detail · one button.
+ */
+export function buildNotificationFlex(topic: LineTopic, title: string, message: string, url: string, sender?: string | null) {
   const [header, override] = HEADER_BY_TITLE[title.trim()] ?? [STYLE[topic].header];
   const color = override ?? STYLE[topic].color;
   // The thing it's about — the first "quoted" name in the message (งาน "…", การประชุม "…"), else the title.
   const quoted = /"([^"]{1,120})"/.exec(message)?.[1];
-  const headline = quoted ?? title;
+  const headline = sender || quoted || title;
   const detail = message;
   return {
     type: 'flex',
@@ -140,19 +143,40 @@ export async function pushLineText(lineUserId: string, text: string): Promise<bo
   }
 }
 
+// The card's button: through the LIFF app (signs in automatically inside LINE — same app as the rich menu), then
+// /notifications/<id>?go=1, which marks it read and jumps straight to that task / project / meeting
+// (ผู้ใช้ขอ 3 ธ.ค.). The LIFF id isn't a secret — it's in every rich-menu link. LINE_LIFF_ID=off → plain web link.
+const LIFF_ID = process.env.LINE_LIFF_ID ?? '2012959175-JJGhiVzA';
+export function notificationLink(id: string): string {
+  const path = `/notifications/${encodeURIComponent(id)}?go=1`;
+  return LIFF_ID && LIFF_ID !== 'off'
+    ? `https://liff.line.me/${LIFF_ID}?to=${encodeURIComponent(path)}`
+    : `${webBase()}${path}`;
+}
+
+/** "ชื่อ (ชื่อเล่น)" of whoever caused the notification — none when it's the system or the person themself. */
+async function senderName(actorId: string | null | undefined, targetId: string): Promise<string | null> {
+  if (!actorId || actorId === targetId) return null;
+  const [[a]] = await pool.query<RowDataPacket[]>('SELECT name, nickname FROM employee WHERE id = ?', [actorId]);
+  const name = String(a?.name ?? '').trim();
+  const nick = String(a?.nickname ?? '').trim();
+  if (!name) return null;
+  return nick && nick !== name ? `${name} (${nick})` : name;
+}
+
 /**
  * Called right after a notification row is written. Fire-and-forget: `void sendLineForNotification(...)`.
  * The link opens that notification on the site, which knows where it points (task / project / meeting).
  */
-export async function sendLineForNotification(n: { id: string; targetEmployeeId: string; title: string; message: string; category?: string | null }): Promise<void> {
+export async function sendLineForNotification(n: { id: string; targetEmployeeId: string; title: string; message: string; category?: string | null; actorId?: string | null }): Promise<void> {
   try {
     if (!lineConfigured()) return;
     const topic = lineTopicOf(n.title, n.category);
     if (!topic) return;
     const [[emp]] = await pool.query<RowDataPacket[]>('SELECT line_user_id, line_muted_topics FROM employee WHERE id = ?', [n.targetEmployeeId]);
     if (!emp?.line_user_id || parseMutedTopics(emp.line_muted_topics).includes(topic)) return;
-    const url = `${webBase()}/notifications/${encodeURIComponent(n.id)}`;
-    await pushLineMessages(emp.line_user_id, [buildNotificationFlex(topic, n.title, n.message, url)]);
+    const url = notificationLink(n.id);
+    await pushLineMessages(emp.line_user_id, [buildNotificationFlex(topic, n.title, n.message, url, await senderName(n.actorId, n.targetEmployeeId))]);
   } catch (err) {
     console.error('sendLineForNotification failed:', (err as Error).message);
   }

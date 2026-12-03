@@ -85,7 +85,7 @@ notificationsRouter.post('/', async (req, res) => {
     );
     const [[row]] = await pool.query<NotificationRowDb[]>(`SELECT ${SELECT_FIELDS} FROM notification WHERE id = ?`, [id]);
     // Only a brand-new row goes to LINE — a repeat poll (ER_DUP_ENTRY below) never sends twice.
-    void sendLineForNotification({ id, targetEmployeeId: n.targetEmployeeId, title: n.title, message: n.message, category });
+    void sendLineForNotification({ id, targetEmployeeId: n.targetEmployeeId, title: n.title, message: n.message, category, actorId: req.actorId });
     res.status(201).json(toNotification(row));
   } catch (err) {
     const mysqlErr = err as { code?: string };

@@ -274,7 +274,7 @@ meetingsRouter.post('/:id/notes/send', async (req, res) => {
         `INSERT INTO notification (id, target_employee_id, title, message, type, category, link_type, link_id, is_read, created_at)
          VALUES (?, ?, 'บันทึกการประชุม', ?, 'info', 'meeting', ?, ?, FALSE, ?)`,
         [nid, target, message, m.project_id ? 'project' : null, m.project_id, now]);
-      void sendLineForNotification({ id: nid, targetEmployeeId: target, title: 'บันทึกการประชุม', message, category: 'meeting' });
+      void sendLineForNotification({ id: nid, targetEmployeeId: target, title: 'บันทึกการประชุม', message, category: 'meeting', actorId: me });
     }
     await pool.query('UPDATE meeting SET notes_sent_at = ? WHERE id = ?', [now, m.id]);
     const [[row]] = await pool.query<MeetingRowDb[]>(`SELECT ${SELECT_FIELDS} FROM meeting WHERE id = ?`, [m.id]);

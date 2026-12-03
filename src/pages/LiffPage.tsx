@@ -29,8 +29,11 @@ function loadSdk(): Promise<Liff> {
   });
 }
 // Only paths inside this site (never //other-site or https://…).
+// LINE may hand the query over as liff.state ("?to=…") on the first load, before the SDK rewrites the URL.
 const target = () => {
-  const to = new URLSearchParams(window.location.search).get('to') ?? '/';
+  const q = new URLSearchParams(window.location.search);
+  const state = q.get('liff.state') ?? '';
+  const to = q.get('to') ?? new URLSearchParams(state.slice(state.indexOf('?') + 1)).get('to') ?? '/';
   return to.startsWith('/') && !to.startsWith('//') ? to : '/';
 };
 const go = () => window.location.replace(target());

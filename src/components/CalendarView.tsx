@@ -1,6 +1,6 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import { Meeting } from '../types';
@@ -53,6 +53,15 @@ export default function CalendarView() {
   const [editingMeeting, setEditingMeeting] = useState<Meeting | null>(null);
   const [viewingMeeting, setViewingMeeting] = useState<Meeting | null>(null);
   const [cancellingMeeting, setCancellingMeeting] = useState<Meeting | null>(null);
+  // /calendar?meeting=<id> (from a LINE card / notification) → that day, with the meeting open.
+  const [params, setParams] = useSearchParams();
+  const meetingParam = params.get('meeting');
+  useEffect(() => {
+    const m = meetingParam ? meetings.find((x) => x.id === meetingParam) : undefined;
+    if (!m) return;
+    setMonth(m.date.slice(0, 7)); setSelDay(m.date); setViewingMeeting(m);
+    setParams((p) => { p.delete('meeting'); return p; }, { replace: true });
+  }, [meetingParam, meetings]); // eslint-disable-line react-hooks/exhaustive-deps
   const [allOpen, setAllOpen] = useState(false);
   useEscapeToClose(allOpen, () => setAllOpen(false));
 

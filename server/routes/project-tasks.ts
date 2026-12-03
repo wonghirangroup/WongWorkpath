@@ -478,7 +478,7 @@ async function notifyTask(targets: string[], me: string, title: string, message:
       `INSERT INTO notification (id, target_employee_id, title, message, type, category, link_type, link_id, is_read, created_at)
        VALUES (?, ?, ?, ?, ?, 'assignment', ?, ?, FALSE, ?)`,
       [nid, target, title, message, type, projectId ? 'project' : null, projectId, now]);
-    void sendLineForNotification({ id: nid, targetEmployeeId: target, title, message, category: 'assignment' });
+    void sendLineForNotification({ id: nid, targetEmployeeId: target, title, message, category: 'assignment', actorId: me });
   }
 }
 

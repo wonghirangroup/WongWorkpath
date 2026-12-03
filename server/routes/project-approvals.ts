@@ -65,7 +65,7 @@ async function notify(conn: PoolConnection, n: Note, projectId: string, actorId:
       `INSERT INTO notification (id, target_employee_id, title, message, type, category, link_type, link_id, is_read, created_at)
        VALUES (?, ?, ?, ?, ?, 'approval', 'project', ?, FALSE, ?)`,
       [nid, target, n.title, n.message, n.type, projectId, now]);
-    void sendLineForNotification({ id: nid, targetEmployeeId: target, title: n.title, message: n.message, category: 'approval' });
+    void sendLineForNotification({ id: nid, targetEmployeeId: target, title: n.title, message: n.message, category: 'approval', actorId });
   }
 }
 

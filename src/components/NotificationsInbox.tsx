@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { ArrowRight, CheckCheck, ChevronLeft, ChevronRight, Download, FileText, Paperclip, Star } from 'lucide-react';
 import { useAppData } from '../context/AppDataContext';
 import { LinkedDoc } from '../types';
 import { formatThaiDateTimeShort } from '../lib/datetime';
-import { KIND_VISUAL, NotifDetail, buildDetail, fileSize, fileTag, toggleStar, useStars } from '../lib/notificationDetail';
+import { KIND_VISUAL, NotifDetail, buildDetail, fileSize, fileTag, notificationTarget, toggleStar, useStars } from '../lib/notificationDetail';
 import EmployeeAvatar from './EmployeeAvatar';
 
 // การแจ้งเตือน — a mail-style inbox (/notifications) and a reading page (/notifications/:id).
@@ -158,13 +158,30 @@ export function NotificationsList() {
 export function NotificationReader() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const { handleMarkNotificationRead, setTaskSelectedProjectId } = useAppData();
+  const { handleMarkNotificationRead, setTaskSelectedProjectId, projectTasks, meetings } = useAppData();
   const details = useDetails();
   const stars = useStars();
   const index = details.findIndex((d) => d.n.id === decodeURIComponent(id));
   const d = details[index];
   const unreadId = d && !d.n.read ? d.n.id : null;
   useEffect(() => { if (unreadId) handleMarkNotificationRead(unreadId); }, [unreadId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ?go=1 (the LINE card's button): jump straight to the task / project / meeting. Data loads in pieces, so
+  // wait for it; if nothing turns up within a few seconds, just show this reading page.
+  const [params] = useSearchParams();
+  const [jumping, setJumping] = useState(params.get('go') === '1');
+  useEffect(() => {
+    if (!jumping || !d) return;
+    const to = notificationTarget(d, { projectTasks, meetings });
+    if (to) {
+      if (d.project && to.startsWith('/tasks')) setTaskSelectedProjectId(d.project.id);
+      navigate(to, { replace: true });
+      return;
+    }
+    const t = setTimeout(() => setJumping(false), 4000);
+    return () => clearTimeout(t);
+  }, [jumping, d, projectTasks, meetings]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!jumping) return; const t = setTimeout(() => setJumping(false), 8000); return () => clearTimeout(t); }, [jumping]);
+  if (jumping) return <p className="py-16 text-center text-[13px] text-ink-3">กำลังเปิด…</p>;
   if (!d) {
     return (
       <div className="space-y-4">
