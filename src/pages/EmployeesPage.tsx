@@ -21,7 +21,7 @@ export default function EmployeesPage({ section }: { section?: EmployeeSection }
       onAddEmployee={handleAddEmployee}
       onUpdateEmployee={handleUpdateEmployee}
       onDeleteEmployee={handleDeleteEmployee}
-      section={currentUser.accountType === 'admin' || currentUser.accountType === 'superadmin' ? (section === 'org' && params.get('view') === 'heads' ? 'heads' : section ?? 'employees') : undefined}
+      section={currentUser.accountType === 'admin' || currentUser.accountType === 'superadmin' ? (section === 'org' && (params.get('view') === 'heads' || params.get('view') === 'companies') ? params.get('view') as 'heads' | 'companies' : section ?? 'employees') : undefined}
     />
   );
 }

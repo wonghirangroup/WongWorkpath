@@ -27,6 +27,7 @@ import { ApiError, TaskRequest, fetchTaskRequests } from '../../lib/api';
 import PeoplePicker from '../ui/PeoplePicker';
 import { formatThaiDateShort } from '../../lib/datetime';
 import { AckChip } from './TaskAck';
+import { CompanyTags } from '../ui/CompanyTags';
 import { preloadTaskDetail } from '../../lib/taskDetailCache';
 
 // The one task popup (mockup 2569-11-30). Header: เลขงาน · โปรเจกต์ · small tags, the title, then the status
@@ -255,6 +256,7 @@ export default function TaskPopup() {
               {standalone ? <span>งานเดี่ยว</span> : projectActions ? <span className="truncate">{project?.title}</span> : (
                 <button type="button" onClick={goProject} className="inline-flex items-center gap-0.5 hover:text-ink cursor-pointer truncate">{project?.title ?? 'โครงการ'} <ChevronRight size={13} /></button>
               )}
+              {project && <CompanyTags ids={project.companyIds} />}
               {parent && <><span aria-hidden>·</span><button type="button" onClick={() => openTaskPopup(parent.id)} className="hover:text-ink cursor-pointer truncate">งานหลัก: {parent.title}</button></>}
               {task.visibility === 'private' && <span className="ml-1 px-1.5 rounded-md bg-soft-2 text-ink-2 text-[11.5px] font-semibold">ส่วนตัว</span>}
               {fromExec && <span className="ml-1 px-1.5 rounded-md bg-brand-soft text-brand-ink text-[11.5px] font-semibold">จากผู้บริหาร</span>}

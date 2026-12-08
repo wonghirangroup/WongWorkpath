@@ -10,6 +10,7 @@ import ApprovalQueue from './approvals/ApprovalQueue';
 import EmployeeAvatar from './EmployeeAvatar';
 import { openTaskPopup } from '../lib/taskPopup';
 import { CARD, CARD_H, CARD_TITLE, LINK, PILL, TONE } from './ui/wp';
+import { CompanyTags } from './ui/CompanyTags';
 import { HeroBanner, shortDate } from './home/HomeParts';
 
 // "หน้าของฉัน" for ผู้บริหาร (mockup 2569-11-24). Executives don't take tasks — they approve, send back
@@ -146,7 +147,7 @@ export default function ExecutiveHome() {
                   return (
                     <li key={p.id}><button type="button" onClick={() => openProject(p.id)} className="w-full text-left flex items-center gap-3 rounded-xl bg-soft px-3 py-2.5 hover:bg-soft-2 cursor-pointer transition-colors">
                       <span className="relative w-[46px] h-[46px] shrink-0"><svg viewBox="0 0 46 46" className="w-full h-full -rotate-90"><circle cx="23" cy="23" r="18" fill="none" stroke="#fff" strokeWidth="5" /><circle cx="23" cy="23" r="18" fill="none" stroke={late ? '#E0566F' : '#0041B8'} strokeWidth="5" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C - (C * pct) / 100} className="sz-ring" style={{ '--c': C } as React.CSSProperties} /></svg><span className="absolute inset-0 grid place-items-center text-[11px] font-semibold tabular-nums">{pct}%</span></span>
-                      <span className="min-w-0 flex-1"><b className="block text-[13.5px] text-ink truncate">{p.title}</b><small className={`block text-[12px] ${late ? 'text-[#B42318] font-semibold' : 'text-ink-3'}`}>{p.endDateISO ? `สิ้นสุด ${shortDate(p.endDateISO)}` : 'ไม่มีวันสิ้นสุด'}{p.daysUntilDue != null ? (late ? ` · เลย ${-p.daysUntilDue} วัน` : ` · อีก ${p.daysUntilDue} วัน`) : ''}</small></span>
+                      <span className="min-w-0 flex-1"><b className="block text-[13.5px] text-ink truncate">{p.title}</b><CompanyTags ids={p.companyIds} className="my-0.5" /><small className={`block text-[12px] ${late ? 'text-[#B42318] font-semibold' : 'text-ink-3'}`}>{p.endDateISO ? `สิ้นสุด ${shortDate(p.endDateISO)}` : 'ไม่มีวันสิ้นสุด'}{p.daysUntilDue != null ? (late ? ` · เลย ${-p.daysUntilDue} วัน` : ` · อีก ${p.daysUntilDue} วัน`) : ''}</small></span>
                     </button></li>
                   );
                 })}

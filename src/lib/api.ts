@@ -266,7 +266,7 @@ export async function fetchProjects(): Promise<ProjectRow[]> {
 }
 
 export type CreateProjectPayload = Partial<
-  Pick<ProjectRow, 'id' | 'title' | 'description' | 'department' | 'type' | 'abbreviation' | 'priority' | 'budget' | 'ownerEmployeeIds' | 'memberEmployeeIds' | 'memberDuties' | 'docFolderId' | 'progress' | 'status' | 'parentProjectId' | 'templateId'>
+  Pick<ProjectRow, 'id' | 'title' | 'description' | 'department' | 'type' | 'abbreviation' | 'priority' | 'budget' | 'ownerEmployeeIds' | 'memberEmployeeIds' | 'memberDuties' | 'docFolderId' | 'progress' | 'status' | 'parentProjectId' | 'templateId' | 'companyIds'>
 > & {
   title: string;
   startDate?: string | null;
@@ -1150,3 +1150,10 @@ export const fetchSupportTickets = () => apiCall<SupportTicket[]>('GET', '/suppo
 export const sendSupportTicket = (t: { subject: string; body: string }) => apiCall<SupportTicket>('POST', '/support', t, 'ส่งข้อความไม่สำเร็จ');
 export const replySupportTicket = (id: string, reply: string) => apiCall<SupportTicket>('POST', `/support/${encodeURIComponent(id)}/reply`, { reply }, 'ตอบกลับไม่สำเร็จ');
 export const closeSupportTicket = (id: string) => apiCall<SupportTicket>('POST', `/support/${encodeURIComponent(id)}/close`, {}, 'ปิดเรื่องไม่สำเร็จ');
+
+// ─── บริษัท (sql/066): central list of companies projects are tagged with ───
+export interface Company { id: string; name: string; color: string }
+export const fetchCompanies = () => apiCall<Company[]>('GET', '/companies', undefined, 'โหลดรายชื่อบริษัทไม่สำเร็จ');
+export const createCompany = (c: { name: string; color?: string }) => apiCall<Company>('POST', '/companies', c, 'เพิ่มบริษัทไม่สำเร็จ');
+export const updateCompany = (id: string, c: { name: string; color?: string }) => apiCall<Company>('PUT', `/companies/${encodeURIComponent(id)}`, c, 'แก้บริษัทไม่สำเร็จ');
+export const deleteCompany = (id: string) => apiCall<unknown>('DELETE', `/companies/${encodeURIComponent(id)}`, undefined, 'ลบบริษัทไม่สำเร็จ');

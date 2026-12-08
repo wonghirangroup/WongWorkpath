@@ -21,6 +21,7 @@ import Dropdown from '../Dropdown';
 import DeadlineReminderField, { useSavedReminder } from '../DeadlineReminderField';
 import { reminderLimit } from '../../lib/deadlineReminders';
 import { useAppData } from '../../context/AppDataContext';
+import { CompanyPicker } from '../ui/CompanyTags';
 
 interface EditProjectModalProps {
   isOpen: boolean;
@@ -83,6 +84,7 @@ export default function EditProjectModal({ isOpen, onClose, row, employees, onSa
   const isSubProject = type === 'SP';
   const topLevelProjects = projects.filter((p) => p.type === 'P' && p.id !== row.id);
   const [abbreviation, setAbbreviation] = useState(row.abbreviation ?? '');
+  const [companyIds, setCompanyIds] = useState<string[]>(row.companyIds ?? []);
   const [ownerIds, setOwnerIds] = useState<string[]>(row.ownerEmployeeIds ?? []);
   const [memberIds, setMemberIds] = useState<string[]>(row.memberEmployeeIds ?? []);
   // Someone can't be both at once — matches AddResponsibleModal's own handleOwnersChange. The
@@ -124,6 +126,7 @@ export default function EditProjectModal({ isOpen, onClose, row, employees, onSa
       description: description.trim() || undefined,
       type: type ?? undefined,
       abbreviation: abbreviation.trim() || undefined,
+      companyIds,
       parentProjectId: isSubProject ? parentProjectId ?? undefined : undefined,
       priority: priority ?? undefined,
       ownerEmployeeIds: ownerIds,
@@ -318,6 +321,11 @@ export default function EditProjectModal({ isOpen, onClose, row, employees, onSa
                           <p className="text-[11px] text-[#6F6F6F] mt-1">ยังไม่ได้รับอนุมัติ — เริ่มดำเนินการได้หลังผู้บริหารอนุมัติ</p>
                         )}
                       </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="ep-companies" className="block text-[#272220] font-bold text-[11px] mb-1">บริษัท <span className="font-normal text-[#6F6F6F]">· เลือกได้หลายบริษัท</span></label>
+                      <CompanyPicker id="ep-companies" value={companyIds} onChange={setCompanyIds} />
                     </div>
 
                     <PriorityPicker value={priority} onChange={setPriority} hint="กำหนดความเร่งด่วนของโครงการ" />

@@ -80,6 +80,8 @@ function targetOf(method: string, path: string, body: any): Target | undefined {
     // ประกาศ (แอดมิน) · ข้อความถึงแอดมิน (065) — logged without the message text itself.
     case 'announcements':
       return { area: 'announcement', table: 'announcement', id, nameCol: 'title', label: method === 'DELETE' ? 'เอาประกาศลง' : 'ประกาศถึงทุกคน', kind: method === 'DELETE' ? 'DELETE' : 'CREATE', noDiff: true };
+    case 'companies':
+      return { area: 'org', table: 'company', id, nameCol: 'name', kind, label: method === 'POST' ? 'เพิ่มบริษัท' : method === 'DELETE' ? 'ลบบริษัท' : 'แก้บริษัท' };
     case 'support':
       return { area: 'support', table: 'support_ticket', id, nameCol: 'subject', label: sub === 'reply' ? 'ตอบข้อความถึงแอดมิน' : sub === 'close' ? 'ปิดเรื่องที่แจ้งแอดมิน' : 'ส่งข้อความถึงแอดมิน', kind: sub ? 'UPDATE' : 'CREATE', noDiff: true };
     default:

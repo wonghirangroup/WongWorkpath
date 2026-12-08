@@ -68,6 +68,7 @@ export interface ProjectRow {
   // must itself be type 'P', so a sub-project chain can never nest more than one level deep.
   parentProjectId?: string;
   templateId?: string; // แม่แบบการส่งงานที่ใช้ตอนสร้าง (server sql/055)
+  companyIds?: string[]; // บริษัท (server sql/066) — แท็ก มีได้หลายบริษัท
   approvedAt?: string; // ผู้บริหารอนุมัติล่าสุดเมื่อ (project_approval_log) — ระยะเวลาการทำงานเริ่มนับดองไม่ก่อนนี้
 }
 

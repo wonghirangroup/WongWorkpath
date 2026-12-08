@@ -10,6 +10,7 @@ import { displayName } from '../../lib/people';
 import { ApprovalItem, buildApprovalQueue, recordDecision } from '../../lib/approvalQueue';
 import EmployeeAvatar from '../EmployeeAvatar';
 import { openTaskPopup } from '../../lib/taskPopup';
+import { CompanyTags } from '../ui/CompanyTags';
 import { BTN, BTN_PRI, CARD, CARD_H, CARD_SUB, CARD_TITLE, LINK, PILL, TONE } from '../ui/wp';
 
 // "รายการรอคุณพิจารณา" — the executive's queue (tasks at the final step, tasks they review, projects
@@ -192,6 +193,7 @@ export default function ApprovalQueue({ limit, title = 'รายการรอ
                         <div className="flex flex-wrap items-center gap-1.5 mb-1">
                           <span className={PILL} style={{ backgroundColor: tone.bg, color: tone.fg }}>{badge}</span>
                           {project && <span className="text-[12px] text-ink-3 truncate max-w-72">{project.code} · {isTask ? project.title : (project.department || 'โครงการ')}</span>}
+                          {project && <CompanyTags ids={project.companyIds} />}
                         </div>
                         <button type="button" onClick={() => openItem(q)} className="text-left text-[14px] font-semibold text-ink hover:underline underline-offset-2 cursor-pointer">
                           {nameOf(q)}

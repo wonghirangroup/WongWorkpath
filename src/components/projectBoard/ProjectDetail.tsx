@@ -37,6 +37,7 @@ import ProjectTimelineMobile from './ProjectTimelineMobile';
 import PeopleCell from './PeopleCell';
 import PendingRequestCard from './PendingRequestCard';
 import DeleteRequestModal, { DeleteRequestTarget } from './DeleteRequestModal';
+import { CompanyTags } from '../ui/CompanyTags';
 import { PriorityBadge } from './PriorityPicker';
 
 type DetailTab = 'overview' | 'tasks' | 'team' | 'meetings' | 'phase' | 'timeline';
@@ -421,6 +422,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
             <StatusPill status={row.status} late={isProjectOverdue(row)} />
             {row.department && <span className="inline-flex items-center rounded-lg bg-soft-2 px-2.5 py-0.5 text-[12px] text-ink-2">{row.department}</span>}
             {row.priority && <PriorityBadge value={row.priority} />}
+            <CompanyTags ids={row.companyIds} />
           </div>
           <dl className="mt-3.5 flex flex-wrap gap-x-7 gap-y-3 text-[12.5px] text-ink-3">
             <div><dt>ผู้รับผิดชอบหลัก</dt><dd className="mt-0.5 font-semibold text-ink">{owners.length ? owners.map((o) => displayName(o)).join(', ') : '—'}</dd></div>

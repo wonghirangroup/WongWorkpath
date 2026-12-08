@@ -6,6 +6,7 @@ import Tooltip from '../Tooltip';
 import PeopleCell from './PeopleCell';
 import ProgressBar from '../dashboard/ProgressBar';
 import { isProjectOverdue } from './ProjectOverview';
+import { CompanyTags } from '../ui/CompanyTags';
 import TemplateBadge from './TemplateBadge';
 
 interface ProjectTableProps {
@@ -41,7 +42,7 @@ export default function ProjectTable({ rows, employees, onViewDetail, canDelete,
               <span className="min-w-0 flex-1">
                 <span className="block text-[11px] text-ink-3 tabular-nums">{row.code}</span>
                 <span className="block text-sm font-semibold text-ink truncate">{row.title}</span>
-                <span className="mt-1 inline-flex"><StatusPill status={row.status} late={isProjectOverdue(row)} /></span>
+                <span className="mt-1 flex flex-wrap items-center gap-1"><StatusPill status={row.status} late={isProjectOverdue(row)} /><CompanyTags ids={row.companyIds} /></span>
               </span>
               <ChevronRight size={16} className="text-ink-3 shrink-0" />
             </button>
@@ -90,6 +91,7 @@ export default function ProjectTable({ rows, employees, onViewDetail, canDelete,
                       <span className="block max-w-full truncate font-semibold text-ink group-hover:text-brand-ink">{row.title}</span>
                     </Tooltip>
                     {row.department && <span className="block text-[12px] text-ink-3 truncate">{row.department}</span>}
+                    <CompanyTags ids={row.companyIds} className="mt-1" />
                   </td>
                   <td className="px-3 py-3.5 text-center"><TemplateBadge projectId={row.id} /></td>
                   <td className="px-3 py-3.5 whitespace-nowrap"><PeopleCell people={owners} size={28} /></td>

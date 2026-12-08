@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { TabFade } from './Motion';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Plus, X, Search, Mail, Briefcase, Pencil, Trash2, Eye, AtSign, ScrollText, LayoutGrid, List, Crown, Network, LocateFixed, Users, LayoutDashboard } from 'lucide-react';
+import { Plus, X, Search, Mail, Briefcase, Pencil, Trash2, Eye, AtSign, ScrollText, LayoutGrid, List, Crown, Network, LocateFixed, Users, LayoutDashboard, Building2 } from 'lucide-react';
 import { Employee, Division, AccountType, AuditLog } from '../types';
 import { ApiError } from '../lib/api';
 import { getAvatarColor } from '../lib/avatarColor';
@@ -27,6 +27,7 @@ import {
 import Tooltip from './Tooltip';
 import EmployeeCard from './EmployeeCard';
 import DivisionHeadsPanel from './DivisionHeadsPanel';
+import CompaniesPanel from './admin/CompaniesPanel';
 import AdminOverview from './AdminOverview';
 import RemoveEmployeeModal from './RemoveEmployeeModal';
 import PageFooter from './PageFooter';
@@ -106,8 +107,8 @@ interface EmployeeManagementProps {
    *  tab bar is hidden and this page shows just that section. Executives keep the tabbed page. */
   section?: EmployeeSection;
 }
-export type EmployeeSection = 'overview' | 'employees' | 'org' | 'heads' | 'logs';
-const SECTION_PATH: Record<EmployeeSection, string> = { overview: '/admin', employees: '/employees', org: '/org', heads: '/org?view=heads', logs: '/logs' };
+export type EmployeeSection = 'overview' | 'employees' | 'org' | 'heads' | 'companies' | 'logs';
+const SECTION_PATH: Record<EmployeeSection, string> = { overview: '/admin', employees: '/employees', org: '/org', heads: '/org?view=heads', companies: '/org?view=companies', logs: '/logs' };
 
 export default function EmployeeManagement({ employees, auditLogs, currentUserId, onAddEmployee, onUpdateEmployee, onDeleteEmployee, section }: EmployeeManagementProps) {
   const navigate = useNavigate();
@@ -225,6 +226,8 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
   // Admin/ผู้บริหาร can. Org structure has no backend route (still localStorage-only), so this is
   // a pure client-side gate.
   const canEditOrg = Boolean(actingUser && canEditOrgStructure(actingUser));
+  // บริษัท (sql/066): admin / superadmin / ผู้บริหาร.
+  const canCompanies = Boolean(actingUser && ['admin', 'superadmin', 'executive'].includes(actingUser.accountType));
 
   const openProfile = (emp: Employee, mode: 'view' | 'edit') => {
     if (mode === 'edit' && isEditLockedForAdmin(emp)) return;
@@ -485,9 +488,9 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
         </div>
       ) : null}
 
-      {section ? ((activeTab === 'org' || activeTab === 'heads') && canEditOrg && (
+      {section ? ((activeTab === 'org' || activeTab === 'heads' || activeTab === 'companies') && (canEditOrg || canCompanies) && (
       <div className="flex items-center gap-0.5 bg-soft-2 rounded-xl p-1 w-fit max-w-full overflow-x-auto">
-        {([['org', 'ผังองค์กร', Network], ['heads', 'หัวหน้าฝ่าย', Crown]] as const).map(([t, label, Icon]) => (
+        {([['org', 'ผังองค์กร', Network], ...(canEditOrg ? [['heads', 'หัวหน้าฝ่าย', Crown]] as const : []), ...(canCompanies ? [['companies', 'บริษัท', Building2]] as const : [])] as const).map(([t, label, Icon]) => (
           <button key={t} type="button" onClick={() => goSection(t)}
             className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${activeTab === t ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'}`}>
             <Icon size={13} /> {label}
@@ -532,6 +535,15 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
           }`}
         >
           <Crown size={13} /> หัวหน้าฝ่าย
+        </button>}
+        {canCompanies && <button
+          type="button"
+          onClick={() => setActiveTab('companies')}
+          className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+            activeTab === 'companies' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
+          }`}
+        >
+          <Building2 size={13} /> บริษัท
         </button>}
         <button
           type="button"
@@ -700,6 +712,8 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
         <AdminOverview auditLogs={auditLogs} pendingCount={pendingEmployeeRequests.length} canHeads={canEditOrg} onGo={goSection} />
       ) : activeTab === 'heads' ? (
         <DivisionHeadsPanel />
+      ) : activeTab === 'companies' ? (
+        <CompaniesPanel />
       ) : activeTab === 'org' ? (
         <OrgChart
           ref={orgChartRef}

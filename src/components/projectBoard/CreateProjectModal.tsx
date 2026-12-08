@@ -37,6 +37,7 @@ export const STATUS_OPTIONS: ProjectStatus[] = ['draft', 'pending_review', 'in_p
 export type Priority = ProjectPriority;
 
 import { displayName } from '../../lib/people';
+import { CompanyPicker } from '../ui/CompanyTags';
 export { displayName };
 
 // Shared avatar + name + role row so both the single- and multi-select dropdowns show the same
@@ -383,6 +384,7 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
   const [customTypeAbbrev, setCustomTypeAbbrev] = useState('');
   const [parentProjectId, setParentProjectId] = useState<string | null>(null);
   const [abbreviation, setAbbreviation] = useState('');
+  const [companyIds, setCompanyIds] = useState<string[]>([]);
   // Once the user types their own abbreviation, retyping the title stops overwriting it.
   const [abbreviationTouched, setAbbreviationTouched] = useState(false);
   const [ownerIds, setOwnerIds] = useState<string[]>([]);
@@ -514,6 +516,7 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
         description: description.trim() || undefined,
         type: finalType ?? undefined,
         abbreviation: abbreviation.trim() || undefined,
+        companyIds,
         parentProjectId: isSubProject ? parentProjectId ?? undefined : undefined,
         priority: priority ?? undefined,
         ownerEmployeeIds: ownerIds,
@@ -762,6 +765,10 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
                         }}
                         className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
                       />
+                    </div>
+                    <div>
+                      <label htmlFor="new-project-companies" className="block text-[#272220] font-bold text-[11px] mb-1">บริษัท <span className="font-normal text-[#6F6F6F]">· เลือกได้หลายบริษัท</span></label>
+                      <CompanyPicker id="new-project-companies" value={companyIds} onChange={setCompanyIds} />
                     </div>
                     </div>
                     {/* Right column is just the description, stretched to the same height as the

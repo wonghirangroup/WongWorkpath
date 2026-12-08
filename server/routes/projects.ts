@@ -7,6 +7,7 @@ import { customTypeIds } from './project-custom-types.ts';
 import { isOwner, isExecutiveActor, isProjectDeleterActor, resolveValidOwnerIds, canOverrideActor } from '../lib/ownership.ts';
 import { newId } from '../lib/ids.ts';
 import { projectStatusChangeError } from '../lib/projectApproval.ts';
+import { sanitizeCompanyIds } from './companies.ts';
 import { toLinkedDoc, SELECT_FIELDS as DOCUMENT_SELECT_FIELDS, type DocumentRowDb } from './documents.ts';
 
 export const projectsRouter = Router();
@@ -91,6 +92,7 @@ interface ProjectRowDb extends RowDataPacket {
   created_by: string | null;
   parent_project_id: string | null;
   template_id: string | null;
+  company_ids?: string | null;
   created_at: string;
   approved_at?: string | null;
 }
@@ -148,6 +150,8 @@ function toProjectRow(r: ProjectRowDb) {
     parentProjectId: r.parent_project_id ?? undefined,
     // แม่แบบการส่งงานที่ใช้ตอนสร้าง (sql/055) — null = ไม่ได้เลือก
     templateId: r.template_id ?? undefined,
+    // บริษัท (sql/066) — tags, a project may belong to several.
+    companyIds: r.company_ids ? JSON.parse(r.company_ids) as string[] : [],
     // ระยะเวลาการทำงาน: when an executive last approved it (sql/056) — the ดอง clock of its tasks starts no earlier.
     approvedAt: r.approved_at ?? undefined,
   };
@@ -168,7 +172,7 @@ projectsRouter.get('/', async (_req, res) => {
   try {
     const [rows] = await pool.query<ProjectRowDb[]>(
       `SELECT id, code, title, description, department, type, abbreviation, priority, budget, owner_employee_ids,
-              member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, created_at, ${APPROVED_AT_SQL}
+              member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, company_ids, created_at, ${APPROVED_AT_SQL}
        FROM project ORDER BY created_at DESC`
     );
     res.json(rows.map(toProjectRow));
@@ -211,6 +215,7 @@ projectsRouter.post('/', async (req, res) => {
       const [[tpl]] = await pool.query<RowDataPacket[]>('SELECT id FROM review_template WHERE id = ?', [p.templateId]);
       templateId = tpl ? p.templateId : null;
     }
+    const companyIds = await sanitizeCompanyIds(p.companyIds);
     const now = nowBangkokDateTime();
 
     // The folder and the project are written in ONE transaction, so one can never exist without the
@@ -241,20 +246,20 @@ projectsRouter.post('/', async (req, res) => {
       await conn.query(
         `INSERT INTO project
            (id, code, title, description, department, type, abbreviation, priority, budget, owner_employee_ids,
-            member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, company_ids, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id, code, p.title.trim(), p.description?.trim() || null, p.department || null, type, abbreviation || null, priority,
           p.budget ?? null, ownerEmployeeIds.length ? JSON.stringify(ownerEmployeeIds) : null, memberEmployeeIds.length ? JSON.stringify(memberEmployeeIds) : null,
           Object.keys(memberDuties).length ? JSON.stringify(memberDuties) : null,
-          docFolderId, p.progress ?? 0, p.startDate || null, p.endDate || null, status, req.actorId, parentProjectId, templateId, now, now,
+          docFolderId, p.progress ?? 0, p.startDate || null, p.endDate || null, status, req.actorId, parentProjectId, templateId, companyIds.length ? JSON.stringify(companyIds) : null, now, now,
         ]
       );
     });
 
     const [[row]] = await pool.query<ProjectRowDb[]>(
       `SELECT id, code, title, description, department, type, abbreviation, priority, budget, owner_employee_ids,
-              member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, created_at, ${APPROVED_AT_SQL}
+              member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, company_ids, created_at, ${APPROVED_AT_SQL}
        FROM project WHERE id = ?`,
       [id]
     );
@@ -294,6 +299,7 @@ export async function applyProjectFields(id: string, p: any) {
     fields.push('owner_employee_ids = ?');
     values.push(ownerEmployeeIds.length ? JSON.stringify(ownerEmployeeIds) : null);
   }
+  if ('companyIds' in p) { const c = await sanitizeCompanyIds(p.companyIds); fields.push('company_ids = ?'); values.push(c.length ? JSON.stringify(c) : null); }
   if ('docFolderId' in p) { fields.push('doc_folder_id = ?'); values.push(p.docFolderId || null); }
   if ('memberEmployeeIds' in p) {
     const memberEmployeeIds = sanitizeIds(p.memberEmployeeIds);
@@ -332,7 +338,7 @@ export async function applyProjectFields(id: string, p: any) {
 
   const [[row]] = await pool.query<ProjectRowDb[]>(
     `SELECT id, code, title, description, department, type, abbreviation, priority, budget, owner_employee_ids,
-            member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, created_at, ${APPROVED_AT_SQL}
+            member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, company_ids, created_at, ${APPROVED_AT_SQL}
      FROM project WHERE id = ?`,
     [id]
   );
@@ -405,7 +411,7 @@ export async function deleteProjectCascade(projectId: string): Promise<void> {
 export async function fetchProjectRow(id: string) {
   const [[row]] = await pool.query<ProjectRowDb[]>(
     `SELECT id, code, title, description, department, type, abbreviation, priority, budget, owner_employee_ids,
-            member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, created_at, ${APPROVED_AT_SQL}
+            member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, company_ids, created_at, ${APPROVED_AT_SQL}
      FROM project WHERE id = ?`,
     [id]
   );

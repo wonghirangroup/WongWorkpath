@@ -30,6 +30,7 @@ import MeetingDetailModal from './projectBoard/MeetingDetailModal';
 import { openTaskPopup } from '../lib/taskPopup';
 import { meetingProvider } from './projectBoard/ProjectMeetingsTab';
 import { AckInbox } from './projectBoard/TaskAck';
+import { CompanyTags } from './ui/CompanyTags';
 import { useOpenNotification } from '../lib/useOpenNotification';
 
 // "หน้าของฉัน" — the personal home page after login. It only SUMMARISES and NAVIGATES: every number
@@ -299,6 +300,7 @@ function AllDrawer({ state, onClose, tasks, projects, projectById, roleOf, remai
                         <span className="min-w-0 flex-1">
                           <span className="block text-sm font-bold text-[#272220] truncate">{p.title}</span>
                           <span className="block text-xs text-[#515151] truncate">{p.code} · {roleOf(p)}</span>
+                          <CompanyTags ids={p.companyIds} className="mt-1" />
                         </span>
                       </span>
                       <ProgressBar progress={p.progress ?? 0} color={tint} />
@@ -504,6 +506,7 @@ function EmployeeHome() {
                       <Ring pct={p.progress ?? 0} />
                       <span className="min-w-0">
                         <b className="block text-[13.5px] text-ink truncate">{p.title}</b>
+                        <CompanyTags ids={p.companyIds} className="my-0.5" />
                         {p.endDateISO && <small className="block text-[12px] text-ink-3">สิ้นสุด {shortDate(p.endDateISO)}</small>}
                         <small className={`block text-[12px] ${late ? 'text-[#B42318] font-semibold' : 'text-ink-3'}`}>งานคงเหลือ {remainingOf(p)} งาน</small>
                       </span>

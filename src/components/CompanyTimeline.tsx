@@ -7,6 +7,7 @@ import { ProjectRow, ProjectTaskItem } from './projectBoard/types';
 import { displayName } from '../lib/people';
 import EmployeeAvatar from './EmployeeAvatar';
 import Tooltip from './Tooltip';
+import { CompanyTags } from './ui/CompanyTags';
 import MiniCalendarPopover from './MiniCalendarPopover';
 
 // "ภาพรวมทั้งบริษัท" — one month of every team's work on a day-by-day timeline, grouped
@@ -408,6 +409,7 @@ export default function CompanyTimeline({ anchor, onMonthStep, onPickDate, searc
                           <span className="min-w-0">
                             <span className="block truncate text-sm font-semibold text-[#272220]" title={pl.project.title}>{pl.project.title}</span>
                             <span className="block truncate text-[11px] text-[#6F6F6F]">{pl.project.code} · {pl.tasks.length} งาน</span>
+                            <CompanyTags ids={pl.project.companyIds} className="mt-0.5" />
                           </span>
                         </button>
                         <div className={`${stickyB} flex items-center px-3 border-r border-slate-200`}>
