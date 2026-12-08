@@ -33,10 +33,17 @@ function loadSdk(): Promise<Liff> {
 const target = () => {
   const q = new URLSearchParams(window.location.search);
   const state = q.get('liff.state') ?? '';
-  const to = q.get('to') ?? new URLSearchParams(state.slice(state.indexOf('?') + 1)).get('to') ?? '/';
+  let saved: string | null = null;
+  try { saved = sessionStorage.getItem('liff_to'); } catch { /* ignore */ }
+  // Remembered by main.tsx on the first load — phones' LIFF redirects may have dropped it from the URL since.
+  const to = q.get('to') ?? new URLSearchParams(state.slice(state.indexOf('?') + 1)).get('to') ?? saved ?? '/';
   return to.startsWith('/') && !to.startsWith('//') ? to : '/';
 };
-const go = () => window.location.replace(target());
+const go = () => {
+  const to = target();
+  try { sessionStorage.removeItem('liff_to'); } catch { /* ignore */ }
+  window.location.replace(to);
+};
 
 export default function LiffPage() {
   const [stage, setStage] = useState<'loading' | 'form' | 'error'>('loading');
