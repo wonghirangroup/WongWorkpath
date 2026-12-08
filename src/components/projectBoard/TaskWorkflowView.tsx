@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, Check, CheckCircle2, Download, ExternalLink, ListTree, Play, RotateCcw, Send } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, Download, ExternalLink, ListTree, Play, RotateCcw, Send, Undo2 } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
 import { Employee, LinkedDoc } from '../../types';
 import { ApiError, fetchTaskEvents, TaskEvent } from '../../lib/api';
@@ -81,7 +81,7 @@ function FileList({ docs }: { docs: LinkedDoc[] }) {
 
 /** ประวัติงาน — every round of ส่ง / ตรวจ / อนุมัติ, newest first. */
 const EVENT_LABEL: Record<string, string> = {
-  created: 'สร้างงาน', start: 'เริ่มทำ', submit: 'ส่งงาน', passed: 'ตรวจผ่าน', passed_to_exec: 'ตรวจผ่าน · ส่งต่อผู้บริหาร',
+  created: 'สร้างงาน', start: 'เริ่มทำ', submit: 'ส่งงาน', withdrawn: 'ดึงงานคืน', passed: 'ตรวจผ่าน', passed_to_exec: 'ตรวจผ่าน · ส่งต่อผู้บริหาร',
   assigned: 'เปลี่ยนคนทำ', approve: 'อนุมัติ', closed_self: 'ปิดงาน', send_back: 'ส่งกลับให้แก้ไข', reopen: 'เปิดงานใหม่', flag: 'ตั้งเป็นงานสำคัญ', unflag: 'เอาออกจากงานสำคัญ',
   cancelled: 'ลบงาน', reassigned: 'เปลี่ยนคนทำ', extension_requested: 'ขอเลื่อนกำหนดส่ง', extension_approved: 'อนุมัติเลื่อนกำหนดส่ง',
   extension_rejected: 'ไม่อนุมัติเลื่อนกำหนดส่ง', give_back_requested: 'ขอคืนงาน', give_back_rejected: 'ไม่อนุมัติคืนงาน',
@@ -173,12 +173,13 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
   // Pass: the task ends here · 🚩 งานสำคัญ goes on to the executive — unless the reviewer is one.
   const toExec = task.isImportant && !isExecutive;
   const passLabel = toExec ? 'ตรวจผ่าน · ส่งต่อผู้บริหาร' : 'ตรวจผ่าน · งานเสร็จ';
-  const act = (a: 'start' | 'pass' | 'approve' | 'send_back' | 'close_self', n?: string) => handleTaskAction(task.id, a, n ? { note: n } : {}).then(() => undefined);
+  const act = (a: 'start' | 'withdraw' | 'pass' | 'approve' | 'send_back' | 'close_self', n?: string) => handleTaskAction(task.id, a, n ? { note: n } : {}).then(() => undefined);
   const pass = () => run(() => act('pass'), toExec ? 'ตรวจผ่าน · ส่งต่อผู้บริหารแล้ว' : 'ตรวจผ่าน · งานเสร็จแล้ว');
   const sendBack = () => run(() => act('send_back', note.trim()), 'ส่งกลับให้แก้ไขแล้ว');
   const approve = () => run(() => act('approve'), 'อนุมัติแล้ว · งานเสร็จ');
   const start = () => run(() => act('start'), 'เริ่มทำแล้ว');
   const closeSelf = () => run(() => act('close_self'), 'ปิดงานแล้ว');
+  const withdraw = () => { if (window.confirm('ดึงงานคืนไปแก้ไข? ผู้ตรวจจะได้รับแจ้ง แล้วส่งใหม่ได้')) run(() => act('withdraw'), 'ดึงงานคืนแล้ว · แก้แล้วส่งใหม่ได้'); };
   const noReviewer = reviewers.length === 0;
   // A topic an executive handed down (not a subtask) — รับงาน / แตกงาน.
   const topicFromExec = Boolean(task.fromExecutiveId) && !task.parentTaskId;
@@ -311,7 +312,7 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
             currentUserId={me}
             currentUserName={currentUser ? displayName(currentUser) : 'ผู้ใช้งานปัจจุบัน'}
             onAddDocument={handleAddDocument}
-            onSubmit={(id, u) => handleTaskAction(id, 'submit', { note: u.submissionNote, fileIds: u.submissionFileIds, reviewerIds: u.reviewerEmployeeIds }).then(() => undefined)}
+            onSubmit={(id, u) => handleTaskAction(id, 'submit', { note: u.submissionNote, fileIds: u.submissionFileIds, keepFileIds: u.submissionFileIds, reviewerIds: u.reviewerEmployeeIds }).then(() => undefined)}
             onBusyChange={setBusy}
             onDone={() => onNotice(`ส่งงานแล้ว · รอ${to || 'ผู้ตรวจ'}ตรวจ`)}
           />
@@ -324,6 +325,11 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
     body = sent || rejectBox ? <div className="space-y-3.5">{sent}{rejectBox}</div> : null;
     if (canAct && ackBlocked) footLeft = ACK_BLOCKED;
     else if (canAct) footBtns = decideBtns(<button type="button" className={BTN_PRI} disabled={busy} onClick={pass}><Check size={15} /> {passLabel}</button>);
+    else if (task.assigneeEmployeeIds.includes(me)) {
+      // ดึงงานคืน: the doer takes it back (wrong file etc.) while the reviewer hasn't checked it yet.
+      footLeft = <>รอ <b className="font-semibold text-ink">{actor}</b> ตรวจ · ส่งผิด? ดึงคืนไปแก้ได้</>;
+      footBtns = <button type="button" className={BTN} disabled={busy} onClick={withdraw}><Undo2 size={15} /> {busy ? 'กำลังดึงคืน…' : 'ดึงงานคืน'}</button>;
+    }
     else footLeft = <>ตอนนี้อยู่ที่ <b className="font-semibold text-ink">{actor}</b> · ขั้นนี้คุณไม่ต้องทำอะไร</>;
   } else {
     body = sent || rejectBox ? <div className="space-y-3.5">{sent}{rejectBox}</div> : null;

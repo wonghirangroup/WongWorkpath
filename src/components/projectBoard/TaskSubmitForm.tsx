@@ -43,7 +43,9 @@ export default function TaskSubmitForm({
   const [formError, setFormError] = useState('');
   useEffect(() => { onBusyChange?.(isSubmitting); }, [isSubmitting]);
 
-  const existingFiles = (task.submissionFileIds ?? [])
+  const [droppedIds, setDroppedIds] = useState<string[]>([]);
+  const keptIds = (task.submissionFileIds ?? []).filter((id) => !droppedIds.includes(id));
+  const existingFiles = keptIds
     .map((id) => documents.find((d) => d.id === id))
     .filter((d): d is LinkedDoc => Boolean(d));
 
@@ -105,7 +107,7 @@ export default function TaskSubmitForm({
         status: 'review',
         reviewerEmployeeIds: reviewerIds,
         submissionNote: note.trim() || undefined,
-        submissionFileIds: [...(task.submissionFileIds ?? []), ...newFileIds],
+        submissionFileIds: [...keptIds, ...newFileIds],
         reviewNote: '',
       });
       onDone();
@@ -155,7 +157,7 @@ export default function TaskSubmitForm({
 
       <div className="space-y-2">
         {existingFiles.length > 0 && (
-          <div className="space-y-1.5">{existingFiles.map((doc) => { const { Icon, color } = getItemVisual(doc); return fileRow(doc.id, Icon, color, doc.name, '', undefined, 'ส่งไปแล้ว'); })}</div>
+          <div className="space-y-1.5">{existingFiles.map((doc) => { const { Icon, color } = getItemVisual(doc); return fileRow(doc.id, Icon, color, doc.name, '', () => setDroppedIds((p) => [...p, doc.id]), 'ส่งไปแล้ว'); })}</div>
         )}
         <div className="flex flex-wrap gap-2">
           <label className="inline-flex items-center gap-1.5 h-9 px-3 rounded-[10px] border border-dashed border-line-2 text-[13px] text-ink-2 hover:bg-soft cursor-pointer">

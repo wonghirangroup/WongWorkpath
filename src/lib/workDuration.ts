@@ -134,6 +134,10 @@ export function buildStints(events: ClockEvent[], currentDoers: string[], taskDo
       case 'send_back':
         advance(s, at); s.phase = 'work'; s.revisions += 1;
         break;
+      case 'withdrawn':
+        // ดึงงานคืน: back to working, not a revision round.
+        if (s.phase === 'review') { advance(s, at); s.phase = 'work'; }
+        break;
       case 'reopen':
         if (s.phase === 'done') { s.done = false; s.endedAt = undefined; s.mark = at; }
         else advance(s, at);

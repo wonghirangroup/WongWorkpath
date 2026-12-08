@@ -484,7 +484,7 @@ export async function logTaskEvent(taskId: string, actorId: string | undefined |
     [newId('TEV'), taskId, actorId ?? null, kind, note?.trim() || null, data === undefined ? null : JSON.stringify(data), nowBangkokDateTime()]);
 }
 
-const ACTIONS = ['start', 'submit', 'pass', 'approve', 'send_back', 'reopen', 'flag', 'unflag', 'close_self',
+const ACTIONS = ['start', 'submit', 'withdraw', 'pass', 'approve', 'send_back', 'reopen', 'flag', 'unflag', 'close_self',
   'cancel', 'reassign', 'request_extension', 'decide_extension', 'request_give_back', 'decide_give_back', 'make_public', 'move_to_project', 'add_relay', 'relay_back', 'accept', 'split', 'ack', 'ack_reject', 'ack_rerequest'] as const;
 type TaskAction = (typeof ACTIONS)[number];
 const ACK_BLOCKED_MESSAGE = 'หัวหน้าไม่อนุมัติงานนี้ · เริ่มหรือส่งงานไม่ได้จนกว่าหัวหน้าจะเปลี่ยนเป็นอนุมัติ';
@@ -598,7 +598,9 @@ export async function taskActionHandler(req: Request, res: Response) {
           set.reviewer_employee_ids = JSON.stringify(reviewers);
         }
         const fileIds: string[] = Array.isArray(body.fileIds) ? body.fileIds.filter((x: unknown): x is string => typeof x === 'string') : [];
-        const before: string[] = t.submission_file_ids ? JSON.parse(t.submission_file_ids) : [];
+        let before: string[] = t.submission_file_ids ? JSON.parse(t.submission_file_ids) : [];
+        // The doer may drop files sent earlier (e.g. wrong file after ดึงงานคืน): keepFileIds = the earlier ones still wanted.
+        if (Array.isArray(body.keepFileIds)) before = before.filter((x) => (body.keepFileIds as unknown[]).includes(x));
         set.status = 'review';
         set.review_stage = 1;
         set.submission_note = note || null;
@@ -606,6 +608,14 @@ export async function taskActionHandler(req: Request, res: Response) {
         set.review_note = null;
         break;
       }
+      case 'withdraw':
+        // ดึงงานคืน (ผู้ใช้ 2569-12-08): the doer takes a sent task back while the reviewer hasn't checked it yet.
+        if (!assignees.includes(me)) return deny('เฉพาะผู้รับผิดชอบงานนี้');
+        if (stage !== 1) return conflict(stage === 2 ? 'ผู้ตรวจตรวจผ่านแล้ว ดึงงานคืนไม่ได้' : 'งานนี้ไม่ได้รอตรวจ');
+        set.status = 'in_progress'; set.review_stage = 0;
+        await notifyTask(reviewers, me, 'ผู้ส่งดึงงานคืน', `ดึงงาน "${t.title}" คืนไปแก้ไข จะส่งมาให้ตรวจใหม่`, t.project_id);
+        kind = 'withdrawn';
+        break;
       case 'pass':
         if (stage !== 1) return conflict('งานนี้ไม่ได้รอตรวจ');
         if (!reviewers.includes(me)) return deny('เฉพาะผู้ตรวจของงานนี้');

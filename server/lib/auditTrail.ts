@@ -18,7 +18,7 @@ const SKIP = new Set(['created_at', 'updated_at', 'last_updated', 'history', 'fi
 const MAX = 300;
 
 const TASK_ACTIONS: Record<string, string> = {
-  start: 'เริ่มทำ', submit: 'ส่งงาน', pass: 'ตรวจผ่าน', approve: 'อนุมัติงาน', send_back: 'ส่งกลับแก้ไข', reopen: 'เปิดงานใหม่',
+  start: 'เริ่มทำ', submit: 'ส่งงาน', withdraw: 'ดึงงานคืน', pass: 'ตรวจผ่าน', approve: 'อนุมัติงาน', send_back: 'ส่งกลับแก้ไข', reopen: 'เปิดงานใหม่',
   flag: 'ตั้งเป็นงานสำคัญ', unflag: 'เอาออกจากงานสำคัญ', close_self: 'ปิดงาน', cancel: 'ลบงาน (เก็บประวัติ)', reassign: 'เปลี่ยนคนทำ',
   request_extension: 'ขอเลื่อนกำหนดส่ง', decide_extension: 'ตอบคำขอเลื่อนกำหนดส่ง', request_give_back: 'ขอคืนงาน', decide_give_back: 'ตอบคำขอคืนงาน',
   make_public: 'เปลี่ยนเป็นสาธารณะ', move_to_project: 'ย้ายเข้าโครงการ', add_relay: 'เพิ่มแผนกถัดไป', relay_back: 'ส่งกลับแผนกก่อนหน้า',
