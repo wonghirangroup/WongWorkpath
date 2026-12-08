@@ -113,7 +113,7 @@ export async function cardFactsFor(topic: LineTopic, title: string, message: str
   if (!name) return null;
   try {
     if (topic === 'meeting') return await meetingFacts(name, sender);
-    if (/โครงการ/.test(title) && !/งาน/.test(title)) return await projectFacts(name, sender);
+    if (topic === 'project_added' || topic === 'project_approval' || (/โครงการ/.test(title) && !/งาน/.test(title))) return await projectFacts(name, sender);
     return await taskFacts(name, topic, targetId, sender, actorId);
   } catch (err) {
     console.error('cardFactsFor failed:', (err as Error).message);

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { CalendarClock, CalendarDays, CheckCircle2, ClipboardCheck, Link2Off, MessageSquare, RotateCcw, Send, ThumbsUp, UserPlus } from 'lucide-react';
+import { CalendarClock, CalendarDays, CheckCircle2, ClipboardCheck, FolderCheck, FolderPlus, Link2Off, MessageSquare, RotateCcw, Send, ThumbsUp, UserPlus } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { ApiError, fetchLineLoginUrl, fetchLineStatus, LineStatus, LineTopic, saveLineMutedTopics, sendLineTest, unlinkLine } from '../../lib/api';
 import ToggleSwitch from '../ToggleSwitch';
+import { useAppData } from '../../context/AppDataContext';
 import { BTN, NOT_READY } from '../ui/wp';
 
 // ตั้งค่า → แจ้งเตือนทาง LINE (3 ธ.ค. 2569): link once through LINE Login (it also offers to add the company OA, which
@@ -17,7 +18,11 @@ const TOPICS: [LineTopic, string, LucideIcon][] = [
   ['meeting', 'นัดประชุม', CalendarDays],
   ['deadline', 'ใกล้ถึงวันส่งงาน', CalendarClock],
   ['comment', 'มีคนคอมเมนต์ในงาน', MessageSquare],
+  ['project_added', 'ถูกเพิ่มเข้าโครงการ', FolderPlus],
+  ['project_approval', 'โครงการรออนุมัติ · ขอปิด/เปิดอีกครั้ง', FolderCheck],
 ];
+// โครงการรออนุมัติ goes to executives only — nobody else ever gets it, so only they see the switch.
+const EXEC_ONLY: LineTopic[] = ['project_approval'];
 const BACK_NOTE: Record<string, string> = {
   linked: 'เชื่อม LINE สำเร็จแล้ว · ลองกด "ส่งข้อความทดสอบ" ได้เลย',
   cancelled: 'ยกเลิกการเชื่อม LINE แล้ว',
@@ -28,6 +33,8 @@ export default function LineSettings() {
   const [st, setSt] = useState<LineStatus | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const { currentUser } = useAppData();
+  const topics = TOPICS.filter(([id]) => currentUser?.accountType === 'executive' || !EXEC_ONLY.includes(id));
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -90,7 +97,7 @@ export default function LineSettings() {
       <div className={st.linked ? '' : 'opacity-60'}>
         <p className="text-[12.5px] text-ink-3 mb-1">{st.linked ? 'เลือกเรื่องที่จะส่งเข้า LINE · บันทึกอัตโนมัติ' : 'เชื่อม LINE ก่อน แล้วเลือกเรื่องที่จะส่งเข้า LINE ได้'}</p>
         <ul className="divide-y divide-line border-y border-line">
-          {TOPICS.map(([id, label, Icon]) => (
+          {topics.map(([id, label, Icon]) => (
             <li key={id} className="flex items-center justify-between gap-4 py-3">
               <span className="flex items-center gap-3 text-sm text-ink"><span className="w-8 h-8 rounded-lg bg-[#E8F7EE] text-[#06A04A] flex items-center justify-center shrink-0"><Icon size={16} /></span>{label}</span>
               <ToggleSwitch checked={!st.mutedTopics.includes(id)} disabled={!st.linked} onChange={(on) => toggle(id, on)} label={`ส่ง${label}เข้า LINE`} />

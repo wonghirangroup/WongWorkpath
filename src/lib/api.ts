@@ -1103,7 +1103,7 @@ export async function fetchTaskEvents(taskId: string): Promise<TaskEvent[]> {
 }
 
 // ─── แจ้งเตือนผ่าน LINE (3 ธ.ค. 2569) — server/routes/line.ts ────────────────────────────────────
-export type LineTopic = 'new_task' | 'sent_back' | 'to_review' | 'approved' | 'meeting' | 'deadline' | 'comment';
+export type LineTopic = 'new_task' | 'sent_back' | 'to_review' | 'approved' | 'meeting' | 'deadline' | 'comment' | 'project_added' | 'project_approval';
 export interface LineStatus { available: boolean; linked: boolean; linkedAt: string | null; topics: LineTopic[]; mutedTopics: LineTopic[] }
 async function lineCall<T>(method: string, path: string, body?: unknown, fallback = 'ทำรายการไม่สำเร็จ'): Promise<T> {
   const res = await authFetch(`${API_BASE_URL}/api/line${path}`, { method, headers: body === undefined ? undefined : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });

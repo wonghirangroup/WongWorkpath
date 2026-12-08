@@ -828,6 +828,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         });
       });
 
+    notifyAddedMembers(created, new Set(created.ownerEmployeeIds));
+
     return { ...created, folderCreated: Boolean(folder) };
   };
 
@@ -848,11 +850,31 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     fetchProjectRequests().then(setProjectRequests).catch(() => {});
   };
 
+  // ถูกเพิ่มเข้าโครงการ (ผู้ใช้ขอ 8 ธ.ค.): tell each newly added team member (ผู้รับผิดชอบร่วม) — not those already in
+  // the project, not the person doing it. Owners get their own ผู้รับผิดชอบหลัก notification instead.
+  const notifyAddedMembers = (p: ProjectRow, already: Set<string>) => {
+    (p.memberEmployeeIds ?? [])
+      .filter((employeeId) => !already.has(employeeId) && !p.ownerEmployeeIds.includes(employeeId) && employeeId !== currentUser?.id)
+      .forEach((employeeId) => {
+        pushNotification({
+          targetEmployeeId: employeeId,
+          title: 'คุณถูกเพิ่มเข้าโครงการ',
+          category: 'assignment',
+          message: `คุณถูกเพิ่มเป็นสมาชิกโครงการ "${p.title}"`,
+          type: 'info',
+          linkType: 'project',
+          linkId: p.id,
+        });
+      });
+  };
+
   const handleUpdateProject = async (id: string, updates: Partial<ProjectRow>) => {
     const before = projects.find((p) => p.id === id);
     const updated = await updateProjectRemote(id, updates, currentUser?.id ?? '');
     setProjects((prev) => prev.map((p) => (p.id === id ? updated : p)));
     handleLogAudit('UPDATE_PROJECT', `แก้ไขโครงการ: "${updated.title}" (${updated.code})`);
+
+    if (updates.memberEmployeeIds) notifyAddedMembers(updated, new Set([...(before?.memberEmployeeIds ?? []), ...(before?.ownerEmployeeIds ?? [])]));
 
     // Only notify owners that are newly added by this update — re-saving an already-owned project
     // (or any other field edit) must not re-notify people who were owners before.
@@ -1251,6 +1273,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         linkType: 'project',
         linkId: linkProjectId,
       }));
+      if (freshProject && project) notifyAddedMembers(freshProject, new Set([...(project.memberEmployeeIds ?? []), ...project.ownerEmployeeIds]));
 
       const others = new Set([...(freshProject?.ownerEmployeeIds ?? []), ...(freshProject?.memberEmployeeIds ?? []), ...(freshTask?.assigneeEmployeeIds ?? []), ...(freshTask?.reviewerEmployeeIds ?? [])]);
       others.delete(currentUser?.id ?? '');
