@@ -60,13 +60,13 @@ export function parseMutedTopics(raw: string | null | undefined): LineTopic[] {
 // Red/orange = act now · logo blue = waiting on you / new work · logo teal = good news · slate = FYI.
 // All header colours keep white text readable (contrast ≥ 4.5:1 at this size and weight).
 const STYLE: Record<LineTopic, { color: string; header: string; button: string }> = {
-  deadline: { color: '#D9480F', header: 'ใกล้ครบกำหนดส่ง', button: 'เปิดดูงาน' },
-  sent_back: { color: '#C2410C', header: 'งานถูกส่งกลับให้แก้ไข', button: 'เปิดดู / แก้ไข' },
-  to_review: { color: '#0066FF', header: 'มีงานรอคุณตรวจ', button: 'เปิดดู / ตรวจงาน' },
-  new_task: { color: '#0041B8', header: 'ได้รับงานใหม่', button: 'เปิดดูงาน' },
-  meeting: { color: '#0E7490', header: 'นัดประชุม', button: 'ดูนัดประชุม' },
-  approved: { color: '#00796B', header: 'ได้รับอนุมัติแล้ว', button: 'เปิดดู' },
-  comment: { color: '#475569', header: 'ความคิดเห็นใหม่', button: 'อ่านความคิดเห็น' },
+  deadline: { color: '#D9480F', header: 'ใกล้ครบกำหนดส่ง', button: 'ดูรายละเอียด' },
+  sent_back: { color: '#C2410C', header: 'งานถูกส่งกลับให้แก้ไข', button: 'ดูรายละเอียด' },
+  to_review: { color: '#0066FF', header: 'มีงานรอคุณตรวจ', button: 'ดูรายละเอียด' },
+  new_task: { color: '#0041B8', header: 'ได้รับงานใหม่', button: 'ดูรายละเอียด' },
+  meeting: { color: '#0E7490', header: 'นัดประชุม', button: 'ดูรายละเอียด' },
+  approved: { color: '#00796B', header: 'ได้รับอนุมัติแล้ว', button: 'ดูรายละเอียด' },
+  comment: { color: '#475569', header: 'ความคิดเห็นใหม่', button: 'ดูรายละเอียด' },
 };
 // A few titles say something more precise than their topic's default header.
 const HEADER_BY_TITLE: Record<string, [string, string?]> = {
@@ -157,7 +157,7 @@ export async function lineButtonsFor(title: string, message: string, targetId: s
   const name = /"([^"]{1,200})"/.exec(message)?.[1];
   if (!name) return undefined;
   const t = title.trim();
-  const open: CardButton = { kind: 'link', label: 'เปิดดูงาน', uri: url };
+  const open: CardButton = { kind: 'link', label: 'ดูรายละเอียด', uri: url };
   const act = (label: string, action: string, id: string): CardButton => ({ kind: 'act', label, data: `a=${action}&t=${id}` });
   if (ACK_TITLES.includes(t)) {
     const k = await findTask(name, `t.ack_status = 'wait' AND t.ack_head_id = ?`, [targetId]);
@@ -188,7 +188,7 @@ async function meetingButtons(title: string, message: string, targetId: string, 
     `SELECT meeting_link FROM meeting WHERE title = ? AND (status IS NULL OR status <> 'cancelled') AND (created_by = ? OR ${has('attendee_ids')})
      ORDER BY date DESC LIMIT 1`, [name, targetId, targetId]).catch(() => [[undefined]] as never);
   const link = typeof m?.meeting_link === 'string' ? m.meeting_link.trim() : '';
-  return /^https?:\/\//i.test(link) ? [{ kind: 'act', label: 'เข้าร่วมประชุม', uri: link }, { kind: 'link', label: 'ดูนัดประชุม', uri: url }] : undefined;
+  return /^https?:\/\//i.test(link) ? [{ kind: 'act', label: 'เข้าร่วมประชุม', uri: link }, { kind: 'link', label: 'ดูรายละเอียด', uri: url }] : undefined;
 }
 
 /** Reply to a postback (within a minute of the tap). */

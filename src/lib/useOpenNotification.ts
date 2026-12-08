@@ -1,22 +1,14 @@
 import { useNavigate } from 'react-router-dom';
 import { useAppData } from '../context/AppDataContext';
 import { Notification } from '../types';
-import { buildDetail, notificationTarget } from './notificationDetail';
 
-// กดแจ้งเตือน = ไปหน้านั้นเลย (ผู้ใช้ 2569-12-08): the task (popup), meeting or project the notification is about.
-// Only when there's nothing to go to does it open the notification's own reading page (as before).
+// กดแจ้งเตือน (กระดิ่ง / หน้าของฉัน / กล่องแจ้งเตือน) = เปิดหน้ารายละเอียดของแจ้งเตือนก่อน แบบอีเมล — เหมือนปุ่มในการ์ด LINE
+// (ผู้ใช้ 2569-12-08) · ปุ่มน้ำเงินในหน้านั้นค่อยพาไปงาน / นัด / โครงการ
 export function useOpenNotification() {
   const navigate = useNavigate();
-  const { projects, projectTasks, employees, documents, meetings, handleMarkNotificationRead, setTaskSelectedProjectId } = useAppData();
+  const { handleMarkNotificationRead } = useAppData();
   return (n: Notification) => {
     if (!n.read) handleMarkNotificationRead(n.id);
-    const d = buildDetail(n, { projects, projectTasks, employees, documents });
-    const to = notificationTarget(d, { projectTasks, meetings });
-    if (to) {
-      if (d.project && to.startsWith('/tasks')) setTaskSelectedProjectId(d.project.id);
-      navigate(to);
-      return;
-    }
     navigate(`/notifications/${encodeURIComponent(n.id)}`, { state: { dir: 'forward' } });
   };
 }

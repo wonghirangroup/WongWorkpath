@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
 import { getNotificationVisual } from './notificationVisual';
-import { useOpenNotification } from './useOpenNotification';
+import { useOpenNotification } from '../../lib/useOpenNotification';
 
 const AUTO_DISMISS_MS = 6000;
 
