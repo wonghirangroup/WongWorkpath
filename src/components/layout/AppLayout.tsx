@@ -15,6 +15,7 @@ import { canManageEmployees } from '../../lib/permissions';
 import { useHeaderBackOverride } from '../../lib/headerBack';
 import { MotionConfig } from 'motion/react';
 import { PageEnter, useClickRipple } from '../Motion';
+import AnnouncementBar from './AnnouncementBar';
 
 // Title/subtitle shown in the Header for each route — kept separate from NAV_ITEMS' short
 // sidebar labels since some pages (e.g. docs) use different, longer wording for their page title.
@@ -254,6 +255,7 @@ export default function AppLayout() {
               covers the lazily-loaded page chunks (see App.tsx). */}
           {/* The inbox and its reading page share one key, so moving between them doesn't re-run the
               page fade (it flashed); they slide sideways instead (NotificationsInbox.tsx). */}
+          <AnnouncementBar />
           <ErrorBoundary key={pathname.startsWith('/notifications') ? '/notifications' : pathname}>
             <Suspense fallback={<div role="status" aria-label="กำลังโหลด" className="flex items-center justify-center min-h-[40vh] text-sm text-[#6F6F6F]">กำลังโหลด…</div>}>
               {/* Each page fades in as it opens (keyed by route via the ErrorBoundary above). */}

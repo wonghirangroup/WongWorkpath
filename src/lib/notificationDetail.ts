@@ -22,6 +22,8 @@ export const KIND_VISUAL: Record<NotifKind, { Icon: LucideIcon; bg: string; fg: 
 export function kindOf(n: Notification): NotifKind {
   const t = `${n.title} ${n.message}`;
   if (t.includes('ประชุม')) return 'meeting';
+  // Project approval requests to executives are not a review result.
+  if (/มีโครงการรออนุมัติ|มีคำขอ(ปิด|เปิด)โครงการ/.test(n.title)) return 'info';
   if (t.includes('ตีกลับ') || t.includes('ส่งกลับ') || t.includes('แก้ไข')) return 'revise';
   if (t.includes('ตรวจ') && (t.includes('รอ') || t.includes('ส่งงาน'))) return 'review';
   if (t.includes('ผ่าน') || t.includes('อนุมัติ') || n.type === 'success') return 'approved';
@@ -80,7 +82,8 @@ export function notificationTarget(d: NotifDetail, ctx: { projectTasks: ProjectT
   const loose = d.project ? [] : ctx.projectTasks.filter((t) => names.includes(t.title));
   const task = d.task ?? (loose.length === 1 ? loose[0] : undefined);
   if (task) return `/tasks?task=${encodeURIComponent(task.id)}`;
-  return d.project && ctx.projectTasks.length ? '/tasks' : null;
+  // A project with no tasks yet (e.g. waiting for approval) still gets its button.
+  return d.project ? '/tasks' : null;
 }
 
 // Message with every "quoted" name in bold — for the one-line previews.

@@ -67,12 +67,9 @@ export function canEditOrDeleteTarget(actor: Pick<Employee, 'id' | 'accountType'
 export const EXECUTIVE_ONLY_NAV = ['approvals', 'assign', 'flows'];
 // Back-office menus of admin/superadmin (2569-12-01) — executives reach the same sections as tabs in จัดการพนักงาน.
 export const ADMIN_ONLY_NAV = ['admin', 'org', 'logs'];
-export const SUPERADMIN_WORK_NAV = ['tasks', 'calendar', 'docs'];
-
 export function isNavAllowedByRole(actor: Pick<Employee, 'accountType'>, navId: string): boolean {
   if (actor.accountType === 'admin' || actor.accountType === 'superadmin') {
-    // superadmin also opens the work pages it may edit/delete in (req 2569-12-03 ข้อ 4, mockup v105) — no หน้าของฉัน/รายงาน.
-    if (actor.accountType === 'superadmin' && SUPERADMIN_WORK_NAV.includes(navId)) return true;
+    // แอดมินเห็นแค่เมนูหลังบ้าน (ผู้ใช้ 2569-12-08 — เอาเมนูงาน/ปฏิทิน/Drive ของ superadmin ใน v105 ออก)
     return navId === 'employees' || navId === 'settings' || ADMIN_ONLY_NAV.includes(navId);
   }
   if (ADMIN_ONLY_NAV.includes(navId)) return false;

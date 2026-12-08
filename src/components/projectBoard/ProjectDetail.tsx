@@ -415,6 +415,8 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
       <section className="bg-white rounded-2xl border border-line shadow-card px-5 py-5 sm:px-6 grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto] gap-5 items-center">
         <div className="min-w-0">
           <span className="block text-[12px] text-ink-3 tabular-nums">{row.code}</span>
+          {/* จอเล็ก/กลางไม่มีชื่อหน้าบนหัวเว็บ — โชว์ชื่อโครงการในการ์ดแทน */}
+          <h1 className="lg:hidden mt-0.5 text-[17px] font-bold text-ink leading-snug break-words">{row.title}</h1>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
             <StatusPill status={row.status} late={isProjectOverdue(row)} />
             {row.department && <span className="inline-flex items-center rounded-lg bg-soft-2 px-2.5 py-0.5 text-[12px] text-ink-2">{row.department}</span>}
@@ -425,6 +427,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
             <div><dt>ระยะเวลา</dt><dd className="mt-0.5 font-semibold text-ink">{row.startDate ?? '—'} – {row.endDate ?? '—'}</dd></div>
             <div><dt>เหลือเวลา</dt><dd className={`mt-0.5 font-semibold ${(row.daysUntilDue ?? 0) < 0 ? 'text-[#B42318]' : 'text-ink'}`}>{row.status === 'completed' ? 'ปิดโครงการแล้ว' : row.daysUntilDue == null ? '—' : row.daysUntilDue < 0 ? `เลย ${-row.daysUntilDue} วัน` : `อีก ${row.daysUntilDue} วัน`}</dd></div>
             {row.budget !== null && <div><dt>งบประมาณ</dt><dd className="mt-0.5 font-semibold text-ink">{formatBudget(row.budget)}</dd></div>}
+            <div className="sm:hidden"><dt>งานเสร็จ</dt><dd className="mt-0.5 font-semibold text-ink tabular-nums">{doneCount}/{counts.total}</dd></div>
             <div><dt>ทีม</dt><dd className="mt-1">{projectMembers.length > 0 ? <AvatarStack people={projectMembers} /> : <span className="text-ink-3">ยังไม่มี</span>}</dd></div>
           </dl>
           {handoffNotice && (
@@ -433,20 +436,21 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
               <button type="button" onClick={() => setHandoffNotice('')} aria-label="ปิดข้อความ" className="hover:opacity-70 cursor-pointer"><X size={14} /></button>
             </p>
           )}
-          <div className="mt-4 flex flex-wrap items-center gap-2.5">
+          {/* มือถือ: ปุ่ม 3 อันเรียงแถวเดียว กว้างเท่ากัน ชื่อสั้นลง (ผู้ใช้ 2569-12-08: ปุ่มสำคัญไม่เกิน 2 แถว) */}
+          <div className="mt-4 flex flex-wrap items-center gap-2.5 max-sm:grid max-sm:grid-cols-3 max-sm:gap-2">
             {addLocked && tab !== 'team' ? (
-              <button type="button" disabled title={LOCK_MSG} className="inline-flex items-center gap-1.5 h-10 px-4 rounded-[10px] border border-line text-ink-3 text-[13.5px] font-semibold cursor-not-allowed"><Lock size={15} /> เพิ่มงาน (รออนุมัติ)</button>
+              <button type="button" disabled title={LOCK_MSG} className="inline-flex items-center justify-center gap-1.5 h-10 px-4 max-sm:px-2 rounded-[10px] border border-line text-ink-3 text-[13.5px] font-semibold cursor-not-allowed"><Lock size={15} /> <span className="max-sm:hidden">เพิ่มงาน (รออนุมัติ)</span><span className="sm:hidden">รออนุมัติ</span></button>
             ) : (
               <button
                 type="button"
                 onClick={() => (tab === 'team' ? setIsAddOwnerOpen(true) : openAddTask({ mode: tab === 'meetings' ? 'meeting' : 'task' }))}
-                className="inline-flex items-center gap-1.5 h-10 px-4 rounded-[10px] bg-brand hover:bg-brand-hover active:scale-[.98] text-white text-[13.5px] font-semibold cursor-pointer transition"
+                className="inline-flex items-center justify-center gap-1.5 h-10 px-4 max-sm:px-2 rounded-[10px] bg-brand hover:bg-brand-hover active:scale-[.98] text-white text-[13.5px] font-semibold cursor-pointer transition"
               >
                 {tab === 'team' ? <UserPlus size={16} /> : <Plus size={16} />}
                 {tab === 'team' ? 'เพิ่มสมาชิก' : tab === 'meetings' ? 'นัดประชุม' : 'เพิ่มงาน'}
               </button>
             )}
-            <span className="text-[12.5px] text-ink-3 tabular-nums">งานเสร็จ {doneCount}/{counts.total}</span>
+            <span className="max-sm:hidden text-[12.5px] text-ink-3 tabular-nums">งานเสร็จ {doneCount}/{counts.total}</span>
             {/* req 2569-12-03 ข้อ 3: ไป Drive โฟลเดอร์ของโครงการนี้เลย (เฉพาะเมื่อมีโฟลเดอร์และคนนี้เห็นได้) */}
             {/* 2569-12-08 (ผู้ใช้): shown on every project — no folder yet = the owner/ผู้บริหาร/superadmin's click makes one named after the project. */}
             {(() => {
@@ -468,15 +472,15 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
               };
               return (
                 <button type="button" onClick={open} disabled={off || makingFolder} title={hint}
-                  className="ml-auto inline-flex items-center gap-1.5 h-10 px-4 rounded-[10px] border border-line-2 bg-white text-ink text-[13.5px] font-semibold hover:bg-soft cursor-pointer disabled:cursor-not-allowed disabled:text-ink-3 disabled:hover:bg-white">
-                  <FolderOpen size={15} /> {makingFolder ? 'กำลังสร้างโฟลเดอร์…' : 'เอกสารโครงการ'}
+                  className="sm:ml-auto inline-flex items-center justify-center gap-1.5 h-10 px-4 max-sm:px-2 rounded-[10px] border border-line-2 bg-white text-ink text-[13.5px] font-semibold hover:bg-soft cursor-pointer disabled:cursor-not-allowed disabled:text-ink-3 disabled:hover:bg-white">
+                  <FolderOpen size={15} className="shrink-0" /> {makingFolder ? <span>กำลังสร้าง…</span> : <><span className="max-sm:hidden">เอกสารโครงการ</span><span className="sm:hidden">เอกสาร</span></>}
                 </button>
               );
             })()}
             <div className="relative" ref={manageRef}>
               <button type="button" onClick={() => setManageOpen((v) => !v)} aria-haspopup="menu" aria-expanded={manageOpen}
-                className="inline-flex items-center gap-1.5 h-10 px-4 rounded-[10px] border border-line-2 bg-white text-ink text-[13.5px] font-semibold hover:bg-soft cursor-pointer">
-                <Settings2 size={15} /> จัดการโครงการ
+                className="inline-flex items-center justify-center gap-1.5 h-10 px-4 max-sm:px-2 max-sm:w-full rounded-[10px] border border-line-2 bg-white text-ink text-[13.5px] font-semibold hover:bg-soft cursor-pointer">
+                <Settings2 size={15} className="shrink-0" /> <span className="max-sm:hidden">จัดการโครงการ</span><span className="sm:hidden">จัดการ</span>
               </button>
               {manageOpen && (
                 <div role="menu" className="absolute right-0 top-full mt-2 z-40 w-60 rounded-xl border border-line bg-white shadow-[0_16px_40px_-16px_rgba(11,27,54,.35)] p-1.5">

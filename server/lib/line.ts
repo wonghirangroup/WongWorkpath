@@ -9,7 +9,7 @@ import { cardFactsFor, type CardFacts } from './lineCard.ts';
 // Never blocks or breaks the request that created the notification: every failure is logged and swallowed.
 
 // Topics the user picked (ผู้ใช้เลือก 3 ธ.ค.). "มีคนส่งงาน" = to_review seen from the reviewer's side.
-export const LINE_TOPICS = ['new_task', 'sent_back', 'to_review', 'approved', 'meeting', 'deadline', 'comment', 'project_added', 'project_approval'] as const;
+export const LINE_TOPICS = ['new_task', 'sent_back', 'to_review', 'approved', 'meeting', 'deadline', 'comment', 'project_added', 'project_approval', 'announcement', 'support'] as const;
 export type LineTopic = (typeof LINE_TOPICS)[number];
 export const isLineTopic = (v: unknown): v is LineTopic => typeof v === 'string' && (LINE_TOPICS as readonly string[]).includes(v);
 
@@ -25,6 +25,8 @@ const BY_TITLE: Record<string, LineTopic> = {
   'มีความคิดเห็นใหม่': 'comment',
   // โครงการ (ผู้ใช้ขอ 8 ธ.ค.): ถูกเพิ่มเข้าทีม/เป็นผู้รับผิดชอบหลัก · ผู้บริหาร: โครงการรออนุมัติ / ขอปิด / ขอเปิดอีกครั้ง
   'คุณถูกเพิ่มเข้าโครงการ': 'project_added', 'คุณถูกตั้งเป็นผู้รับผิดชอบหลัก': 'project_added',
+  // ประกาศ / ข้อความถึงแอดมิน (065)
+  'ประกาศจากแอดมิน': 'announcement', 'มีข้อความถึงแอดมิน': 'support', 'แอดมินตอบข้อความของคุณแล้ว': 'support',
   'มีโครงการรออนุมัติ': 'project_approval', 'มีคำขอปิดโครงการ': 'project_approval', 'มีคำขอเปิดโครงการอีกครั้ง': 'project_approval',
 };
 export function lineTopicOf(title: string, category: string | null | undefined): LineTopic | null {
@@ -72,6 +74,8 @@ const STYLE: Record<LineTopic, { color: string; header: string; button: string }
   comment: { color: '#475569', header: 'ความคิดเห็นใหม่', button: 'ดูรายละเอียด' },
   project_added: { color: '#0041B8', header: 'คุณถูกเพิ่มเข้าโครงการ', button: 'ดูรายละเอียด' },
   project_approval: { color: '#0066FF', header: 'มีโครงการรอคุณอนุมัติ', button: 'ดูรายละเอียด' },
+  announcement: { color: '#0E7490', header: 'ประกาศจากแอดมิน', button: 'ดูรายละเอียด' },
+  support: { color: '#475569', header: 'ข้อความถึงแอดมิน', button: 'ดูรายละเอียด' },
 };
 // A few titles say something more precise than their topic's default header.
 const HEADER_BY_TITLE: Record<string, [string, string?]> = {
@@ -84,6 +88,7 @@ const HEADER_BY_TITLE: Record<string, [string, string?]> = {
   'มีงานส่งต่อมาที่ฝ่ายของคุณ': ['มีงานส่งต่อมาที่ฝ่ายคุณ'],
   'คุณถูกตั้งเป็นผู้รับผิดชอบหลัก': ['คุณเป็นผู้รับผิดชอบหลักโครงการ'],
   'มีคำขอปิดโครงการ': ['มีคำขอปิดโครงการ'],
+  'แอดมินตอบข้อความของคุณแล้ว': ['แอดมินตอบกลับแล้ว'],
   'มีคำขอเปิดโครงการอีกครั้ง': ['มีคำขอเปิดโครงการอีกครั้ง'],
 };
 

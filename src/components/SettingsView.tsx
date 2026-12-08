@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, FormEvent, ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { TabFade } from './Motion';
-import { AlertTriangle, BadgeCheck, MessageCircle, Bell, Briefcase, CalendarDays, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight, Circle, ClipboardCheck, Clock, Eye, EyeOff, IdCard, KeyRound, Layers, Lock, Mail, Phone, RotateCcw, Save, Search, ShieldCheck, Trash2, Upload, User, User as UserIcon, Users } from 'lucide-react';
+import { AlertTriangle, BadgeCheck, MessageCircle, Bell, Briefcase, CalendarDays, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight, Circle, ClipboardCheck, Clock, Eye, EyeOff, IdCard, KeyRound, Layers, LifeBuoy, Lock, Mail, Phone, RotateCcw, Save, Search, ShieldCheck, Trash2, Upload, User, User as UserIcon, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Employee, NOTIFICATION_CATEGORY_IDS, NotificationCategory } from '../types';
 import { NOTIFICATION_CATEGORY_META } from '../lib/notificationCategories';
@@ -12,6 +12,7 @@ import { useConfirm } from '../context/ConfirmContext';
 import { MAX_AVATAR_BYTES, formatFileSize, readFileAsDataUrl } from './EmployeeFormShared';
 import ToggleSwitch from './ToggleSwitch';
 import LineSettings from './settings/LineSettings';
+import SupportSettings from './settings/SupportSettings';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_LENGTH = 6;
@@ -39,9 +40,9 @@ const INPUT_CLASS =
 
 const CARD_CLASS = 'bg-white rounded-2xl border border-[#EDEEEF] shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)]';
 
-type SettingsSection = 'profile' | 'password' | 'notifications' | 'line';
+type SettingsSection = 'profile' | 'password' | 'notifications' | 'line' | 'support';
 
-const SECTION_ICON: Record<SettingsSection, LucideIcon> = { profile: User, password: Lock, notifications: Bell, line: MessageCircle };
+const SECTION_ICON: Record<SettingsSection, LucideIcon> = { profile: User, password: Lock, notifications: Bell, line: MessageCircle, support: LifeBuoy };
 const CATEGORY_ICON: Record<NotificationCategory, LucideIcon> = {
   assignment: ClipboardCheck,
   review: Search,
@@ -65,11 +66,14 @@ const MENU_GROUPS: { label: string; items: { id: SettingsSection; label: string;
     label: 'การแจ้งเตือน',
     items: [{ id: 'notifications', label: 'เปิด/ปิดการแจ้งเตือน', icon: Bell }, { id: 'line', label: 'แจ้งเตือนทาง LINE', icon: MessageCircle }],
   },
+  // ติดต่อแอดมิน (065) — not shown to admin/superadmin themselves (they answer these in ภาพรวมระบบ).
+  { label: 'ช่วยเหลือ', items: [{ id: 'support', label: 'ติดต่อแอดมิน', icon: LifeBuoy }] },
 ];
 
 const SECTION_META: Record<SettingsSection, { title: string; description: string }> = {
   profile: { title: 'โปรไฟล์', description: 'จัดการข้อมูลส่วนตัวและข้อมูลบัญชีที่ใช้ใน SYNCZAG' },
   password: { title: 'เปลี่ยนรหัสผ่าน', description: 'อัปเดตรหัสผ่านเพื่อความปลอดภัยของบัญชีคุณ' },
+  support: { title: 'ติดต่อแอดมิน', description: 'แจ้งปัญหาการใช้งานหรือสอบถามแอดมิน · แอดมินตอบกลับแล้วจะมีแจ้งเตือน' },
   line: { title: 'แจ้งเตือนทาง LINE', description: 'เชื่อม LINE ครั้งเดียว แล้วเลือกเรื่องที่อยากให้ส่งเข้า LINE · ใช้ LINE Official Account ของบริษัท (LINE Messaging API)' },
   notifications: { title: 'การแจ้งเตือน', description: 'เปิดหรือปิดการแจ้งเตือนแต่ละประเภทได้ตามต้องการ ประเภทที่ปิดจะไม่แสดงในระบบจนกว่าจะเปิดอีกครั้ง · ช่วงเตือนก่อนกำหนดตั้งได้ในหน้าต่างของงาน/โครงการนั้น' },
 };
@@ -172,6 +176,8 @@ export default function SettingsView({ currentUser, changeRequests, onUpdateEmpl
   // Re-seed the draft whenever the saved values change underneath it (after a save, or once a
   // refresh brings in an admin-approved name) — keyed on the values themselves, not the object,
   // so unrelated context updates never wipe what someone is halfway through typing.
+  const isAdminAccount = currentUser.accountType === 'admin' || currentUser.accountType === 'superadmin';
+  const menuGroups = MENU_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== 'support' || !isAdminAccount) })).filter((g) => g.items.length > 0);
   const serverSnapshot = [currentUser.name, currentNickname, currentPhone, currentUser.email, currentAvatar].join('\u0000');
   useEffect(() => {
     setName(currentUser.name);
@@ -427,7 +433,7 @@ export default function SettingsView({ currentUser, changeRequests, onUpdateEmpl
             </span>
             <ChevronRight size={18} className="shrink-0 text-slate-500" />
           </button>
-          {MENU_GROUPS.map((group) => (
+          {menuGroups.map((group) => (
             <div key={group.label}>
               <p className="px-1 mb-1.5 text-[13px] font-semibold text-[#515151]">{group.label}</p>
               <div className={`${CARD_CLASS} divide-y divide-slate-100 overflow-hidden`}>
@@ -455,7 +461,7 @@ export default function SettingsView({ currentUser, changeRequests, onUpdateEmpl
         className="hidden lg:block lg:w-64 lg:shrink-0 lg:bg-white lg:rounded-2xl lg:border lg:border-[#EDEEEF] lg:shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.08)] lg:p-3"
       >
         <div className="flex lg:flex-col gap-1 lg:gap-0 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0">
-          {MENU_GROUPS.map((group, gi) => (
+          {menuGroups.map((group, gi) => (
             <div key={group.label} className={`contents lg:flex lg:flex-col lg:gap-1 ${gi > 0 ? 'lg:mt-3 lg:pt-3 lg:border-t lg:border-[#EDEEEF]' : ''}`}>
               <p className="hidden lg:block px-3 pt-1 pb-1 text-xs font-bold text-[#515151]">{group.label}</p>
               {group.items.map(({ id, label, icon: Icon }) => {
@@ -741,6 +747,7 @@ export default function SettingsView({ currentUser, changeRequests, onUpdateEmpl
         )}
 
         {section === 'line' && <LineSettings />}
+        {section === 'support' && <SupportSettings />}
 
         {section === 'notifications' && (
           <div className="flex-1 flex flex-col">

@@ -1103,7 +1103,7 @@ export async function fetchTaskEvents(taskId: string): Promise<TaskEvent[]> {
 }
 
 // ─── แจ้งเตือนผ่าน LINE (3 ธ.ค. 2569) — server/routes/line.ts ────────────────────────────────────
-export type LineTopic = 'new_task' | 'sent_back' | 'to_review' | 'approved' | 'meeting' | 'deadline' | 'comment' | 'project_added' | 'project_approval';
+export type LineTopic = 'new_task' | 'sent_back' | 'to_review' | 'approved' | 'meeting' | 'deadline' | 'comment' | 'project_added' | 'project_approval' | 'announcement' | 'support';
 export interface LineStatus { available: boolean; linked: boolean; linkedAt: string | null; topics: LineTopic[]; mutedTopics: LineTopic[] }
 async function lineCall<T>(method: string, path: string, body?: unknown, fallback = 'ทำรายการไม่สำเร็จ'): Promise<T> {
   const res = await authFetch(`${API_BASE_URL}/api/line${path}`, { method, headers: body === undefined ? undefined : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -1132,3 +1132,21 @@ export async function liffLoginRequest(idToken: string): Promise<{ ok: true; res
 }
 /** Signed in (with the password, once) inside LIFF → link this LINE account to me. */
 export const linkLineFromLiff = (idToken: string) => lineCall<{ linked: true }>('POST', '/link-liff', { idToken }, 'เชื่อม LINE ไม่สำเร็จ');
+
+// ─── ประกาศจากแอดมิน + ข้อความถึงแอดมิน (migration 065, 8 ธ.ค. 2569) ─────────────────────────────────
+async function apiCall<T>(method: string, path: string, body?: unknown, fallback = 'ทำรายการไม่สำเร็จ'): Promise<T> {
+  const res = await authFetch(`${API_BASE_URL}/api${path}`, { method, headers: body === undefined ? undefined : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.message ?? fallback, res.status);
+  return data as T;
+}
+export interface Announcement { id: string; title: string; body: string; createdBy: string; createdAt: string; expiresOn: string | null; sendLine: boolean }
+export const fetchAnnouncements = () => apiCall<Announcement[]>('GET', '/announcements', undefined, 'โหลดประกาศไม่สำเร็จ');
+export const createAnnouncement = (a: { title: string; body: string; expiresOn: string | null; sendLine: boolean }) => apiCall<Announcement>('POST', '/announcements', a, 'ประกาศไม่สำเร็จ');
+export const removeAnnouncement = (id: string) => apiCall<{ ok: true }>('DELETE', `/announcements/${encodeURIComponent(id)}`, undefined, 'เอาประกาศลงไม่สำเร็จ');
+
+export interface SupportTicket { id: string; employeeId: string; subject: string; body: string; status: 'open' | 'closed'; reply: string | null; repliedBy: string | null; repliedAt: string | null; createdAt: string }
+export const fetchSupportTickets = () => apiCall<SupportTicket[]>('GET', '/support', undefined, 'โหลดข้อความไม่สำเร็จ');
+export const sendSupportTicket = (t: { subject: string; body: string }) => apiCall<SupportTicket>('POST', '/support', t, 'ส่งข้อความไม่สำเร็จ');
+export const replySupportTicket = (id: string, reply: string) => apiCall<SupportTicket>('POST', `/support/${encodeURIComponent(id)}/reply`, { reply }, 'ตอบกลับไม่สำเร็จ');
+export const closeSupportTicket = (id: string) => apiCall<SupportTicket>('POST', `/support/${encodeURIComponent(id)}/close`, {}, 'ปิดเรื่องไม่สำเร็จ');

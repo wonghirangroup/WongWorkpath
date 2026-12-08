@@ -8,6 +8,13 @@ import './index.css';
 // LINE (LIFF) may open the site at its root — with ?liff.state=… on the first hop, or ?to=… after the LIFF SDK's own
 // redirect — depending on the LIFF Endpoint URL set in LINE Developers. Either way, hand it to /liff, which signs in
 // through LINE and then goes to `to` (e.g. the notification's reading page) instead of the home page.
+// iPhone/iPad zoom the page in when a field with text under 16px is tapped (comment box, popups) and leave it zoomed
+// (ผู้ใช้ 2569-12-08: ไม่อยากให้ขยายเองตอนพิมพ์). maximum-scale=1 stops that auto-zoom; iOS still allows pinch-zoom with
+// it, so only iOS gets it — on Android it would block pinch-zoom, and Android doesn't auto-zoom anyway.
+if (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+  document.querySelector('meta[name="viewport"]')?.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1');
+}
+
 // The LIFF SDK's own redirects on phones can drop the query, so the destination is also remembered for this tab
 // (sessionStorage 'liff_to') the moment it is first seen — LiffPage falls back to it.
 {

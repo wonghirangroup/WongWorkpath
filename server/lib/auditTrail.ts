@@ -77,6 +77,11 @@ function targetOf(method: string, path: string, body: any): Target | undefined {
     case 'project-custom-statuses':
     case 'project-custom-types':
       return { area: 'project', label: `${method === 'DELETE' ? 'ลบ' : 'เพิ่ม'}${root === 'project-custom-types' ? 'ประเภท' : 'สถานะ'}โครงการ`, kind: method === 'DELETE' ? 'DELETE' : 'CREATE', noDiff: true };
+    // ประกาศ (แอดมิน) · ข้อความถึงแอดมิน (065) — logged without the message text itself.
+    case 'announcements':
+      return { area: 'announcement', table: 'announcement', id, nameCol: 'title', label: method === 'DELETE' ? 'เอาประกาศลง' : 'ประกาศถึงทุกคน', kind: method === 'DELETE' ? 'DELETE' : 'CREATE', noDiff: true };
+    case 'support':
+      return { area: 'support', table: 'support_ticket', id, nameCol: 'subject', label: sub === 'reply' ? 'ตอบข้อความถึงแอดมิน' : sub === 'close' ? 'ปิดเรื่องที่แจ้งแอดมิน' : 'ส่งข้อความถึงแอดมิน', kind: sub ? 'UPDATE' : 'CREATE', noDiff: true };
     default:
       return undefined;
   }

@@ -2,6 +2,7 @@
 // them (server/lib/auditTrail.ts) with each changed field before → after. Filters: หน้า · การกระทำ · คน · วันที่ · ค้นหา.
 // งาน/นัดส่วนตัว never reach the log, so nothing here needs hiding.
 import { Fragment, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
 import type { AuditLog, Employee } from '../../types';
 import { useAppData } from '../../context/AppDataContext';
@@ -16,11 +17,11 @@ import { TONE } from '../ui/wp';
 const PAGE = 25;
 type Kind = 'CREATE' | 'UPDATE' | 'DELETE' | 'SIGN';
 
-const AREA: Record<string, string> = {
+export const AREA: Record<string, string> = {
   task: 'งาน', project: 'โครงการ', meeting: 'ปฏิทิน/ประชุม', document: 'เอกสาร Drive', vault: 'คลังรหัสผ่าน',
   employee: 'พนักงาน', org: 'โครงสร้างองค์กร', template: 'รูปแบบการส่งงาน', request: 'คำขออนุมัติ', auth: 'เข้า/ออกระบบ',
 };
-const KIND: Record<Kind, { l: string; fg: string; bg: string }> = {
+export const KIND: Record<Kind, { l: string; fg: string; bg: string }> = {
   CREATE: { l: 'เพิ่ม', fg: TONE.done.fg, bg: TONE.done.bg },
   UPDATE: { l: 'แก้ไข', fg: TONE.work.fg, bg: TONE.work.bg },
   DELETE: { l: 'ลบ', fg: TONE.late.fg, bg: TONE.late.bg },
@@ -28,14 +29,14 @@ const KIND: Record<Kind, { l: string; fg: string; bg: string }> = {
 };
 
 // Older rows (written by the page before migration 064) only have a code like "ADD_PROJECT".
-function kindOf(l: AuditLog): Kind {
+export function kindOf(l: AuditLog): Kind {
   if (l.action === 'CREATE' || l.action === 'UPDATE' || l.action === 'DELETE') return l.action;
   if (/^(LOGIN|LOGOUT)/.test(l.action)) return 'SIGN';
   if (/^(ADD|CREATE)_/.test(l.action)) return 'CREATE';
   if (/^DELETE_/.test(l.action)) return 'DELETE';
   return 'UPDATE';
 }
-function areaOf(l: AuditLog): string {
+export function areaOf(l: AuditLog): string {
   if (l.area) return l.area;
   const a = l.action;
   if (/LOGIN|LOGOUT/.test(a)) return 'auth';
@@ -118,6 +119,9 @@ function Changes({ log }: { log: AuditLog }) {
   );
 }
 
+// Who did it: new rows carry the account id, older ones only the display name.
+export const actorOf = (l: AuditLog, employees: Employee[]) => employees.find((e) => (l.actorId ? e.id === l.actorId : (e.nickname || e.name) === l.user));
+
 export default function ActivityLog({ auditLogs: initial, employees }: { auditLogs: AuditLog[]; employees: Employee[] }) {
   // The server writes entries as things happen — fetch fresh ones whenever this page opens.
   const [auditLogs, setAuditLogs] = useState(initial);
@@ -126,10 +130,14 @@ export default function ActivityLog({ auditLogs: initial, employees }: { auditLo
   const [date, setDate] = useState('');
   const [area, setArea] = useState('__all__');
   const [kind, setKind] = useState('__all__');
-  const [who, setWho] = useState('__all__');
+  // ภาพรวมระบบ → ดูทั้งหมด carries its filter along (?who=…&div=…).
+  const [params] = useSearchParams();
+  const [who, setWho] = useState(params.get('who') || '__all__');
+  const [div, setDiv] = useState(params.get('div') || '__all__');
+  const { orgDivisions } = useAppData();
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<string | null>(null);
-  useEffect(() => { setPage(1); setOpen(null); }, [q, date, area, kind, who]);
+  useEffect(() => { setPage(1); setOpen(null); }, [q, date, area, kind, who, div]);
 
   const people = useMemo(() => Array.from(new Set(auditLogs.map((l) => l.user))).sort((a, b) => a.localeCompare(b, 'th')), [auditLogs]);
   const areas = useMemo(() => Array.from(new Set(auditLogs.map(areaOf))).filter((a) => a !== 'other'), [auditLogs]);
@@ -137,13 +145,14 @@ export default function ActivityLog({ auditLogs: initial, employees }: { auditLo
     const s = q.trim().toLowerCase();
     return auditLogs.filter((l) => (!s || `${l.user} ${l.details} ${l.entityName ?? ''}`.toLowerCase().includes(s))
       && (!date || l.timestamp.slice(0, 10) === date) && (area === '__all__' || areaOf(l) === area)
-      && (kind === '__all__' || kindOf(l) === kind) && (who === '__all__' || l.user === who));
-  }, [auditLogs, q, date, area, kind, who]);
+      && (kind === '__all__' || kindOf(l) === kind) && (who === '__all__' || l.user === who)
+      && (div === '__all__' || actorOf(l, employees)?.division === div));
+  }, [auditLogs, q, date, area, kind, who, div, employees]);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
   const cur = Math.min(page, pages);
   const rows = filtered.slice((cur - 1) * PAGE, cur * PAGE);
-  const filtering = date || area !== '__all__' || kind !== '__all__' || who !== '__all__';
-  const avatarOf = (l: AuditLog) => employees.find((e) => (l.actorId ? e.id === l.actorId : (e.nickname || e.name) === l.user));
+  const filtering = date || area !== '__all__' || kind !== '__all__' || who !== '__all__' || div !== '__all__';
+  const avatarOf = (l: AuditLog) => actorOf(l, employees);
 
   return (
     <div className="space-y-3">
@@ -157,9 +166,10 @@ export default function ActivityLog({ auditLogs: initial, employees }: { auditLo
         <div className="flex flex-wrap items-center gap-2">
           <div className="w-36 h-10"><Dropdown<string> value={area} onChange={setArea} options={[{ value: '__all__', label: 'ทุกหน้า' }, ...areas.map((a) => ({ value: a, label: AREA[a] ?? a }))]} /></div>
           <div className="w-32 h-10"><Dropdown<string> value={kind} onChange={setKind} options={[{ value: '__all__', label: 'ทุกการกระทำ' }, ...(['CREATE', 'UPDATE', 'DELETE', 'SIGN'] as Kind[]).map((k) => ({ value: k, label: KIND[k].l }))]} /></div>
+          <div className="w-40 h-10"><Dropdown<string> value={div} onChange={setDiv} options={[{ value: '__all__', label: 'ทุกฝ่าย' }, ...orgDivisions.map((d) => ({ value: d.name, label: d.name }))]} /></div>
           <div className="w-40 h-10"><Dropdown<string> value={who} onChange={setWho} options={[{ value: '__all__', label: 'ทุกคน' }, ...people.map((p) => ({ value: p, label: p }))]} /></div>
           <div className="w-40"><ThaiDatePicker value={date} onChange={setDate} compact placeholder="ทุกวัน" /></div>
-          {filtering && <button type="button" onClick={() => { setDate(''); setArea('__all__'); setKind('__all__'); setWho('__all__'); }} className="text-[12.5px] text-ink-3 hover:text-ink underline cursor-pointer">ล้างตัวกรอง</button>}
+          {filtering && <button type="button" onClick={() => { setDate(''); setArea('__all__'); setKind('__all__'); setWho('__all__'); setDiv('__all__'); }} className="text-[12.5px] text-ink-3 hover:text-ink underline cursor-pointer">ล้างตัวกรอง</button>}
         </div>
       </div>
 

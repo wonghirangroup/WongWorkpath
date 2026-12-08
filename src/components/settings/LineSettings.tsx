@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { CalendarClock, CalendarDays, CheckCircle2, ClipboardCheck, FolderCheck, FolderPlus, Link2Off, MessageSquare, RotateCcw, Send, ThumbsUp, UserPlus } from 'lucide-react';
+import { CalendarClock, CalendarDays, CheckCircle2, ClipboardCheck, FolderCheck, FolderPlus, Link2Off, LifeBuoy, Megaphone, MessageSquare, RotateCcw, Send, ThumbsUp, UserPlus } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { ApiError, fetchLineLoginUrl, fetchLineStatus, LineStatus, LineTopic, saveLineMutedTopics, sendLineTest, unlinkLine } from '../../lib/api';
 import ToggleSwitch from '../ToggleSwitch';
@@ -20,6 +20,8 @@ const TOPICS: [LineTopic, string, LucideIcon][] = [
   ['comment', 'มีคนคอมเมนต์ในงาน', MessageSquare],
   ['project_added', 'ถูกเพิ่มเข้าโครงการ', FolderPlus],
   ['project_approval', 'โครงการรออนุมัติ · ขอปิด/เปิดอีกครั้ง', FolderCheck],
+  ['announcement', 'ประกาศจากแอดมิน (เมื่อแอดมินเลือกส่ง LINE)', Megaphone],
+  ['support', 'ข้อความถึงแอดมิน · คำตอบจากแอดมิน', LifeBuoy],
 ];
 // โครงการรออนุมัติ goes to executives only — nobody else ever gets it, so only they see the switch.
 const EXEC_ONLY: LineTopic[] = ['project_approval'];

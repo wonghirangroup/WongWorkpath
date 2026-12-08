@@ -110,7 +110,7 @@ async function projectFacts(name: string, sender: string | null): Promise<CardFa
 
 export async function cardFactsFor(topic: LineTopic, title: string, message: string, targetId: string, sender: string | null, actorId?: string | null): Promise<CardFacts | null> {
   const name = /"([^"]{1,200})"/.exec(message)?.[1];
-  if (!name) return null;
+  if (!name || topic === 'announcement' || topic === 'support') return null;
   try {
     if (topic === 'meeting') return await meetingFacts(name, sender);
     if (topic === 'project_added' || topic === 'project_approval' || (/โครงการ/.test(title) && !/งาน/.test(title))) return await projectFacts(name, sender);
