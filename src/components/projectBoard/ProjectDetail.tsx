@@ -10,7 +10,7 @@ import { STATUS_DOT, TASK_STATUS_LABEL, TASK_STATUS_COLOR, TASK_SUMMARY_ORDER, T
 import { displayName } from '../../lib/people';
 import { isPastMeeting } from '../../lib/datetime';
 import { ChangeRequest } from '../../lib/api';
-import { isOwner, resolveValidIds } from '../../lib/ownership';
+import { isOwner, resolveValidIds, isProjectDelegate } from '../../lib/ownership';
 import EmployeeAvatar from '../EmployeeAvatar';
 import Dropdown from '../Dropdown';
 import Tooltip from '../Tooltip';
@@ -406,6 +406,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
         employees={employees}
         currentUserId={currentUserId}
         isExecutive={isExecutive}
+        canDecideClose={isExecutive || isProjectDelegate(row, currentUserId, 'close')}
         onAction={(step, text) => handleProjectApproval(row.id, step, text)}
       />
 
@@ -491,7 +492,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
                   {[
                     { icon: UserPlus, label: 'เพิ่มสมาชิก', on: () => setIsAddOwnerOpen(true) },
                     { icon: Pencil, label: 'แก้ไขโครงการ', on: () => setIsEditProjectOpen(true) },
-                    ...(isExecutive ? [{ icon: SlidersHorizontal, label: 'ตั้งค่าโครงการ', on: () => setSettingsOpen(true) }] : []),
+                    ...(isExecutive || isProjectDelegate(row, currentUserId) ? [{ icon: SlidersHorizontal, label: 'ตั้งค่าโครงการ', on: () => setSettingsOpen(true) }] : []),
                     ...(canAskClose ? [{ icon: CheckCircle2, label: isExecutive ? 'ปิดโครงการ' : 'ส่งปิดโครงการ', on: () => approvalStep('close_request', isExecutive ? 'ปิดโครงการนี้?' : 'ส่งปิดโครงการให้ผู้บริหารอนุมัติ?') }] : []),
                     ...(isClosed ? [{ icon: RotateCcw, label: isExecutive ? 'เปิดโครงการอีกครั้ง' : 'ขอเปิดโครงการอีกครั้ง', on: () => approvalStep('reopen', isExecutive ? 'เปิดโครงการอีกครั้ง?' : 'ส่งคำขอเปิดโครงการอีกครั้ง?') }] : []),
                   ].map(({ icon: Icon, label, on }) => (

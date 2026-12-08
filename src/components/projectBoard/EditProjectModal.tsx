@@ -15,7 +15,7 @@ import { Priority, STATUS_OPTIONS, getUniqueTitle } from './CreateProjectModal';
 import PriorityPicker from './PriorityPicker';
 import { ApiError, ChangeRequest } from '../../lib/api';
 import { formatThousands } from '../../lib/numberFormat';
-import { isOwner, resolveValidIds } from '../../lib/ownership';
+import { isOwner, resolveValidIds, isProjectDelegate } from '../../lib/ownership';
 import { useConfirm } from '../../context/ConfirmContext';
 import Dropdown from '../Dropdown';
 import DeadlineReminderField, { useSavedReminder } from '../DeadlineReminderField';
@@ -69,7 +69,7 @@ export default function EditProjectModal({ isOpen, onClose, row, employees, onSa
   // own "ยังไม่มี" display already does, so a dangling reference can't permanently lock a project.
   // ผู้บริหาร always saves directly.
   const isSuper = useAppData().currentUser?.accountType === 'superadmin';
-  const canEditDirectly = isExecutive || isSuper || isOwner(resolveValidIds(row.ownerEmployeeIds, employees), currentUserId);
+  const canEditDirectly = isExecutive || isSuper || isProjectDelegate(row, currentUserId, 'edit') || isOwner(resolveValidIds(row.ownerEmployeeIds, employees), currentUserId);
   const pendingRequest = changeRequests.find(
     (r) => r.entityType === 'project' && r.entityId === row.id && r.status === 'pending'
   );

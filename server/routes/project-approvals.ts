@@ -5,7 +5,7 @@ import { pool, withTransaction } from '../db.ts';
 import { sendLineForNotification } from '../lib/line.ts';
 import { nowBangkokDateTime } from '../lib/datetime.ts';
 import { newId } from '../lib/ids.ts';
-import { isOwner, isExecutiveActor, resolveValidOwnerIds } from '../lib/ownership.ts';
+import { isOwner, isExecutiveActor, resolveValidOwnerIds, isProjectDelegate, parseDelegatePerms } from '../lib/ownership.ts';
 import { fetchProjectRow } from './projects.ts';
 
 // อนุมัติโครงการ (sql/056, 2569-12-01) — docs/handoff/project-approval-backend.md + the close/reopen flow
@@ -56,6 +56,20 @@ async function pendingRequest(projectId: string): Promise<'close' | 'reopen' | n
   return row?.action === 'close_requested' ? 'close' : row?.action === 'reopen_requested' ? 'reopen' : null;
 }
 
+// Who filed the pending close/reopen request — a delegate may not approve their own (sql/068).
+async function requestActor(projectId: string): Promise<string | null> {
+  const [[row]] = await pool.query<RowDataPacket[]>(
+    `SELECT actor_employee_id FROM project_approval_log WHERE project_id = ? AND (action LIKE 'close%' OR action LIKE 'reopen%') ORDER BY created_at DESC, id DESC LIMIT 1`, [projectId]);
+  return row?.actor_employee_id ?? null;
+}
+// Executives + the project's delegate when they hold the อนุมัติปิด/เปิดโครงการ right (sql/068).
+async function closeApproverIds(projectId: string): Promise<string[]> {
+  const ids = await executiveIds();
+  const [[p]] = await pool.query<RowDataPacket[]>('SELECT approval_delegate_id, delegate_perms FROM project WHERE id = ?', [projectId]);
+  if (p?.approval_delegate_id && parseDelegatePerms(p.delegate_perms).includes('close') && !ids.includes(p.approval_delegate_id)) ids.push(p.approval_delegate_id);
+  return ids;
+}
+
 type Note = { targets: string[]; title: string; message: string; type: 'info' | 'success' | 'warning' };
 async function notify(conn: PoolConnection, n: Note, projectId: string, actorId: string) {
   const now = nowBangkokDateTime();
@@ -85,13 +99,20 @@ async function step(p: Project, action: Action, actorId: string, note: string | 
 projectApprovalsRouter.get('/requests', async (req, res) => {
   // ผู้บริหาร's queue: projects whose latest close/reopen entry is still a request.
   try {
-    if (!(await isExecutiveActor(req.actorId))) return res.json([]);
+    const exec = await isExecutiveActor(req.actorId);
+    let mineOnly: string[] | null = null;
+    if (!exec) {
+      // a delegate with the close right sees requests of their projects only
+      const [ps] = await pool.query<RowDataPacket[]>('SELECT id, delegate_perms FROM project WHERE approval_delegate_id = ?', [req.actorId]);
+      mineOnly = ps.filter((p) => parseDelegatePerms(p.delegate_perms).includes('close')).map((p) => p.id as string);
+      if (!mineOnly.length) return res.json([]);
+    }
     const [rows] = await pool.query<LogRow[]>(
       `SELECT l.* FROM project_approval_log l
        JOIN (SELECT project_id, MAX(CONCAT(created_at, '|', id)) k FROM project_approval_log WHERE action LIKE 'close%' OR action LIKE 'reopen%' GROUP BY project_id) last
          ON last.project_id = l.project_id AND CONCAT(l.created_at, '|', l.id) = last.k
        WHERE l.action IN ('close_requested', 'reopen_requested') ORDER BY l.created_at`);
-    res.json(rows.map(toLog));
+    res.json(rows.filter((r) => !mineOnly || mineOnly.includes(r.project_id)).map(toLog));
   } catch (err) { fail(res, err, 'GET /api/project-approvals/requests'); }
 });
 
@@ -120,6 +141,8 @@ projectApprovalsRouter.post('/:projectId/:step', async (req, res) => {
     const me = req.actorId!;
     const exec = await isExecutiveActor(me);
     const mine = isResponsible(p, me);
+    // ผู้แทนที่มีสิทธิ์อนุมัติปิด/เปิดโครงการ — answers requests, never their own (sql/068)
+    const closer = exec || ((s.endsWith('_approve') || s.endsWith('_reject')) && s !== 'reject' && (await isProjectDelegate(p.id, me, 'close')) && (await requestActor(p.id)) !== me);
     const forbid = (m: string) => res.status(403).json({ message: m });
     const conflict = (m: string) => res.status(409).json({ message: m });
     const t = `โครงการ "${p.title}"`;
@@ -149,18 +172,18 @@ projectApprovalsRouter.post('/:projectId/:step', async (req, res) => {
         if (exec) return res.json(await step(p, 'closed', me, note, 'completed', { targets: responsibleIds(p), title: 'ปิดโครงการแล้ว', message: `${t} ถูกปิดโดยผู้บริหาร`, type: 'success' }));
         if (!mine) return forbid('เฉพาะผู้รับผิดชอบหลักหรือผู้สร้างโครงการเท่านั้นที่ส่งปิดโครงการได้');
         if (await pendingRequest(p.id) === 'close') return conflict('ส่งปิดโครงการไปแล้ว รอผู้บริหารอนุมัติ');
-        return res.json(await step(p, 'close_requested', me, note, null, { targets: await executiveIds(), title: 'มีคำขอปิดโครงการ', message: `${t} งานเสร็จครบแล้ว ขอปิดโครงการ`, type: 'info' }));
+        return res.json(await step(p, 'close_requested', me, note, null, { targets: await closeApproverIds(p.id), title: 'มีคำขอปิดโครงการ', message: `${t} งานเสร็จครบแล้ว ขอปิดโครงการ`, type: 'info' }));
       }
       case 'close_withdraw':
         if (!mine) return forbid('เฉพาะผู้รับผิดชอบหลักหรือผู้สร้างโครงการเท่านั้นที่ดึงคำขอคืนได้');
         if (await pendingRequest(p.id) !== 'close') return conflict('ไม่มีคำขอปิดโครงการที่รออยู่');
         return res.json(await step(p, 'close_withdrawn', me, null, null, null));
       case 'close_approve':
-        if (!exec) return forbid('เฉพาะผู้บริหารเท่านั้นที่อนุมัติปิดโครงการได้');
+        if (!closer) return forbid('เฉพาะผู้บริหารหรือผู้แทนที่ได้รับสิทธิ์เท่านั้นที่อนุมัติปิดโครงการได้');
         if (await pendingRequest(p.id) !== 'close') return conflict('ไม่มีคำขอปิดโครงการที่รออยู่');
         return res.json(await step(p, 'closed', me, note, 'completed', { targets: responsibleIds(p), title: 'อนุมัติปิดโครงการแล้ว', message: `${t} ปิดเรียบร้อย`, type: 'success' }));
       case 'close_reject':
-        if (!exec) return forbid('เฉพาะผู้บริหารเท่านั้นที่ตีกลับคำขอปิดได้');
+        if (!closer) return forbid('เฉพาะผู้บริหารหรือผู้แทนที่ได้รับสิทธิ์เท่านั้นที่ตีกลับคำขอปิดได้');
         if (await pendingRequest(p.id) !== 'close') return conflict('ไม่มีคำขอปิดโครงการที่รออยู่');
         return res.json(await step(p, 'close_rejected', me, note, null, { targets: responsibleIds(p), title: 'ยังไม่อนุมัติปิดโครงการ', message: `${t}: ${note}`, type: 'warning' }));
 
@@ -169,13 +192,13 @@ projectApprovalsRouter.post('/:projectId/:step', async (req, res) => {
         if (exec) return res.json(await step(p, 'reopened', me, note, 'in_progress', { targets: responsibleIds(p), title: 'เปิดโครงการอีกครั้ง', message: `${t} ถูกเปิดอีกครั้งโดยผู้บริหาร`, type: 'info' }));
         if (!mine) return forbid('เฉพาะผู้รับผิดชอบหลักหรือผู้สร้างโครงการเท่านั้นที่ขอเปิดอีกครั้งได้');
         if (await pendingRequest(p.id) === 'reopen') return conflict('ส่งคำขอเปิดอีกครั้งไปแล้ว รอผู้บริหารอนุมัติ');
-        return res.json(await step(p, 'reopen_requested', me, note, null, { targets: await executiveIds(), title: 'มีคำขอเปิดโครงการอีกครั้ง', message: `${t}${note ? `: ${note}` : ''}`, type: 'info' }));
+        return res.json(await step(p, 'reopen_requested', me, note, null, { targets: await closeApproverIds(p.id), title: 'มีคำขอเปิดโครงการอีกครั้ง', message: `${t}${note ? `: ${note}` : ''}`, type: 'info' }));
       case 'reopen_approve':
-        if (!exec) return forbid('เฉพาะผู้บริหารเท่านั้นที่อนุมัติได้');
+        if (!closer) return forbid('เฉพาะผู้บริหารเท่านั้นที่อนุมัติได้');
         if (await pendingRequest(p.id) !== 'reopen') return conflict('ไม่มีคำขอเปิดอีกครั้งที่รออยู่');
         return res.json(await step(p, 'reopened', me, note, 'in_progress', { targets: responsibleIds(p), title: 'อนุมัติเปิดโครงการอีกครั้ง', message: `${t} เปิดอีกครั้งแล้ว`, type: 'success' }));
       case 'reopen_reject':
-        if (!exec) return forbid('เฉพาะผู้บริหารเท่านั้นที่ตีกลับได้');
+        if (!closer) return forbid('เฉพาะผู้บริหารเท่านั้นที่ตีกลับได้');
         if (await pendingRequest(p.id) !== 'reopen') return conflict('ไม่มีคำขอเปิดอีกครั้งที่รออยู่');
         return res.json(await step(p, 'reopen_rejected', me, note, null, { targets: responsibleIds(p), title: 'ไม่อนุมัติเปิดโครงการอีกครั้ง', message: `${t}: ${note}`, type: 'warning' }));
     }

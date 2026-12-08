@@ -41,11 +41,12 @@ function cleanSteps(raw: unknown): Step[] | string {
   return steps;
 }
 
-// superadmin may edit/delete templates too (req 2569-12-03 ข้อ 4) — creating stays with ผู้บริหาร.
+// รูปแบบการส่งงาน is managed by admin / superadmin now (ผู้ใช้ 2569-12-08 — moved off the executive menu).
+// Executives keep the right too so nothing they made becomes stuck.
 async function isExecutive(actorId: string | undefined): Promise<boolean> {
   if (!actorId) return false;
   const [[row]] = await pool.query<RowDataPacket[]>('SELECT account_type FROM employee WHERE id = ?', [actorId]);
-  return row?.account_type === 'executive';
+  return ['executive', 'admin', 'superadmin'].includes(row?.account_type);
 }
 
 const SELECT = `SELECT t.*, (SELECT COUNT(*) FROM project p WHERE p.template_id = t.id) AS project_count FROM review_template t`;
@@ -81,7 +82,7 @@ async function readBody(body: unknown): Promise<{ name: string; department: stri
 
 reviewTemplatesRouter.post('/', async (req, res) => {
   try {
-    if (!(await isExecutive(req.actorId))) return res.status(403).json({ message: 'เฉพาะผู้บริหารเท่านั้นที่สร้างแม่แบบได้' });
+    if (!(await isExecutive(req.actorId))) return res.status(403).json({ message: 'เฉพาะแอดมินเท่านั้นที่สร้างแม่แบบได้' });
     const data = await readBody(req.body);
     if (typeof data === 'string') return res.status(400).json({ message: data });
     const id = `tpl-${randomUUID().slice(0, 8)}`;
@@ -98,7 +99,7 @@ reviewTemplatesRouter.post('/', async (req, res) => {
 // Editing changes the template for projects created from now on; projects already using it keep their tasks.
 reviewTemplatesRouter.put('/:id', async (req, res) => {
   try {
-    if (!(await isExecutive(req.actorId)) && !(await isSuperadminActor(req.actorId))) return res.status(403).json({ message: 'เฉพาะผู้บริหารเท่านั้นที่แก้แม่แบบได้' });
+    if (!(await isExecutive(req.actorId)) && !(await isSuperadminActor(req.actorId))) return res.status(403).json({ message: 'เฉพาะแอดมินเท่านั้นที่แก้แม่แบบได้' });
     const data = await readBody(req.body);
     if (typeof data === 'string') return res.status(400).json({ message: data });
     const [result] = await pool.query<ResultSetHeader>('UPDATE review_template SET name = ?, department = ?, steps = ?, updated_at = ? WHERE id = ?',
@@ -114,7 +115,7 @@ reviewTemplatesRouter.put('/:id', async (req, res) => {
 // Not the default one, and not while any project still uses it.
 reviewTemplatesRouter.delete('/:id', async (req, res) => {
   try {
-    if (!(await isExecutive(req.actorId)) && !(await isSuperadminActor(req.actorId))) return res.status(403).json({ message: 'เฉพาะผู้บริหารเท่านั้นที่ลบแม่แบบได้' });
+    if (!(await isExecutive(req.actorId)) && !(await isSuperadminActor(req.actorId))) return res.status(403).json({ message: 'เฉพาะแอดมินเท่านั้นที่ลบแม่แบบได้' });
     const t = await readOne(req.params.id);
     if (!t) return res.status(404).json({ message: 'ไม่พบแม่แบบนี้' });
     if (t.isDefault) return res.status(409).json({ message: 'ลบแม่แบบค่าเริ่มต้นไม่ได้' });

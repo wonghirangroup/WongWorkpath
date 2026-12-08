@@ -401,12 +401,17 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
             />
           </div>
 
+          {actingUser?.accountType !== 'executive' && (
+
           <button
+
             onClick={() => setShowAddForm(true)}
             className="bg-[#0066FF] hover:opacity-90 text-white text-sm font-bold px-4 h-10 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap lg:ml-auto"
           >
             <Plus size={16} /> เพิ่มพนักงาน
           </button>
+
+          )}
 
           <div className="flex items-center gap-0.5 bg-soft-2 rounded-xl p-1 shrink-0">
             <Tooltip content="มุมมองการ์ด">

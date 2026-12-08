@@ -1,3 +1,4 @@
+import { isProjectDelegate } from '../../lib/ownership';
 import { ChevronRight, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import ProjectSettingsModal from './ProjectSettingsModal';
@@ -38,6 +39,8 @@ export default function ProjectTable({ rows, employees, onViewDetail, canDelete,
   // ตั้งค่าโครงการ (ผู้บริหาร) — the gear beside the delete button.
   const { currentUser } = useAppData();
   const isExec = currentUser?.accountType === 'executive';
+  // ผู้แทนผู้บริหาร (sql/068) gets the settings gear on their projects too — read-only unless they hold 'edit'.
+  const actionCol = canDelete || rows.some((r) => isProjectDelegate(r, currentUser?.id));
   const [settingsFor, setSettingsFor] = useState<ProjectRow | null>(null);
   return (
     <>
@@ -67,7 +70,7 @@ export default function ProjectTable({ rows, employees, onViewDetail, canDelete,
             <col className="w-[14%]" />
             <col className="w-[13%]" />
             <col className="w-[10%]" />
-            {canDelete && <col className={isExec ? "w-[84px]" : "w-[4%]"} />}
+            {actionCol && <col className={isExec || !canDelete ? "w-[84px]" : "w-[4%]"} />}
           </colgroup>
           <thead>
             <tr className="text-left text-[12px] font-medium text-ink-3 bg-soft border-y border-line whitespace-nowrap">
@@ -78,7 +81,7 @@ export default function ProjectTable({ rows, employees, onViewDetail, canDelete,
               <th className="px-3 py-2.5 font-medium text-center">สถานะ</th>
               <th className="px-3 py-2.5 font-medium">ความคืบหน้า</th>
               <th className="px-3 py-2.5 font-medium text-center">กำหนดส่ง</th>
-              {canDelete && <th aria-label="ลบ" />}
+              {actionCol && <th aria-label="จัดการ" />}
             </tr>
           </thead>
           <tbody>
@@ -108,9 +111,9 @@ export default function ProjectTable({ rows, employees, onViewDetail, canDelete,
                     {row.progress === null ? <span className="text-xs text-ink-3">ยังไม่มี</span> : <ProgressBar progress={row.progress} color={overdue ? '#E0566F' : '#0041B8'} />}
                   </td>
                   <td className={`px-3 py-3.5 whitespace-nowrap text-center text-[12.5px] ${overdue ? 'font-semibold text-[#B42318]' : 'text-ink-2'}`}>{row.endDate ?? 'ยังไม่กำหนด'}</td>
-                  {canDelete && (
+                  {actionCol && (
                     <td className="pr-3 py-3.5 text-center whitespace-nowrap">
-                      {isExec && (
+                      {(isExec || isProjectDelegate(row, currentUser?.id)) && (
                         <Tooltip content="ตั้งค่าโครงการ">
                           <button type="button" onClick={(e) => { e.stopPropagation(); setSettingsFor(row); }} aria-label={`ตั้งค่าโครงการ ${row.title}`}
                             className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-ink-3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-ink hover:bg-soft cursor-pointer transition">
@@ -118,7 +121,7 @@ export default function ProjectTable({ rows, employees, onViewDetail, canDelete,
                           </button>
                         </Tooltip>
                       )}
-                      <Tooltip content="ลบโครงการ">
+                      {canDelete && <Tooltip content="ลบโครงการ">
                         <button
                           type="button"
                           onClick={(e) => { e.stopPropagation(); onDelete(row); }}
@@ -127,7 +130,7 @@ export default function ProjectTable({ rows, employees, onViewDetail, canDelete,
                         >
                           <Trash2 size={15} />
                         </button>
-                      </Tooltip>
+                      </Tooltip>}
                     </td>
                   )}
                 </tr>

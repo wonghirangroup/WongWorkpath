@@ -70,3 +70,20 @@ export async function isOrgStructureEditorActor(actorId: string | undefined | nu
   const [[row]] = await pool.query<RowDataPacket[]>('SELECT account_type FROM employee WHERE id = ?', [actorId]);
   return row?.account_type === 'superadmin' || row?.account_type === 'executive';
 }
+
+// ผู้แทนผู้บริหารของโครงการ (sql/067 + 068): the executive ticks what the delegate may do in that project.
+export const DELEGATE_PERMS = ['task_start', 'flag', 'close', 'edit'] as const;
+export type DelegatePerm = typeof DELEGATE_PERMS[number];
+const DEFAULT_DELEGATE_PERMS: DelegatePerm[] = ['task_start', 'flag'];
+export function parseDelegatePerms(raw: unknown): DelegatePerm[] {
+  if (raw == null || raw === '') return [...DEFAULT_DELEGATE_PERMS];
+  try {
+    const v = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return Array.isArray(v) ? DELEGATE_PERMS.filter((p) => v.includes(p)) : [...DEFAULT_DELEGATE_PERMS];
+  } catch { return [...DEFAULT_DELEGATE_PERMS]; }
+}
+export async function isProjectDelegate(projectId: string | null | undefined, actorId: string | undefined | null, perm: DelegatePerm): Promise<boolean> {
+  if (!projectId || !actorId) return false;
+  const [[p]] = await pool.query<RowDataPacket[]>('SELECT approval_delegate_id, delegate_perms FROM project WHERE id = ?', [projectId]);
+  return !!p && p.approval_delegate_id === actorId && parseDelegatePerms(p.delegate_perms).includes(perm);
+}

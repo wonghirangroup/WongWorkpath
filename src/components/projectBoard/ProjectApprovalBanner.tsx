@@ -13,6 +13,8 @@ interface ProjectApprovalBannerProps {
   employees: Employee[];
   currentUserId: string;
   isExecutive: boolean;
+  // ผู้แทนที่มีสิทธิ์อนุมัติปิด/เปิดโครงการ (sql/068) answers close/reopen requests too — never their own.
+  canDecideClose?: boolean;
   onAction: (step: ProjectApprovalStep, text?: string) => Promise<void>;
 }
 
@@ -22,7 +24,7 @@ interface ProjectApprovalBannerProps {
 //   รออนุมัติปิด / รอเปิดอีกครั้ง → exec: อนุมัติ / ไม่อนุมัติ (เหตุผล) · owner: ดึงคืน
 //   ไม่อนุมัติปิด / เปิด → the reason, once, until the next request
 // Nothing otherwise.
-export default function ProjectApprovalBanner({ project, employees, currentUserId, isExecutive, onAction }: ProjectApprovalBannerProps) {
+export default function ProjectApprovalBanner({ project, employees, currentUserId, isExecutive, canDecideClose, onAction }: ProjectApprovalBannerProps) {
   const confirm = useConfirm();
   const [log, setLog] = useState<ProjectApprovalLog[]>([]);
   const [notInstalled, setNotInstalled] = useState(false);
@@ -56,6 +58,7 @@ export default function ProjectApprovalBanner({ project, employees, currentUserI
     return e ? displayName(e) : 'ไม่ทราบผู้ใช้งาน';
   };
   const mine = canSubmitProjectApproval(project, currentUserId);
+  const decider = mode === 'open' ? isExecutive : isExecutive || (!!canDecideClose && lastCR?.actorEmployeeId !== currentUserId);
   const waiting = mode === 'open' ? project.status === 'pending_review' : pendingClose || pendingReopen;
   const refused = mode === 'open' ? !waiting && latest?.action === 'rejected' : refusedClose || refusedReopen;
   const refusal = mode === 'open' ? latest : lastCR;
@@ -87,8 +90,8 @@ export default function ProjectApprovalBanner({ project, employees, currentUserI
 
   const TITLES = {
     open: waiting ? (isExecutive ? 'โครงการนี้รอคุณอนุมัติ' : 'ส่งขออนุมัติแล้ว · รอผู้บริหาร') : refused ? 'ผู้บริหารตีกลับให้แก้ไข' : 'โครงการนี้ยังเป็นร่าง',
-    close: waiting ? (isExecutive ? 'ขอปิดโครงการ · รอคุณอนุมัติ' : 'ส่งปิดโครงการแล้ว · รอผู้บริหาร') : 'ผู้บริหารยังไม่อนุมัติปิดโครงการ',
-    reopen: waiting ? (isExecutive ? 'ขอเปิดโครงการอีกครั้ง · รอคุณอนุมัติ' : 'ขอเปิดอีกครั้งแล้ว · รอผู้บริหาร') : 'ผู้บริหารไม่อนุมัติเปิดโครงการอีกครั้ง',
+    close: waiting ? (decider ? 'ขอปิดโครงการ · รอคุณอนุมัติ' : 'ส่งปิดโครงการแล้ว · รอผู้บริหาร') : 'ผู้บริหารยังไม่อนุมัติปิดโครงการ',
+    reopen: waiting ? (decider ? 'ขอเปิดโครงการอีกครั้ง · รอคุณอนุมัติ' : 'ขอเปิดอีกครั้งแล้ว · รอผู้บริหาร') : 'ผู้บริหารไม่อนุมัติเปิดโครงการอีกครั้ง',
   };
   const body = mode === 'open' && !waiting ? 'วางแผนและเพิ่มงานได้ แต่ยังเริ่มงานหรือส่งงานไม่ได้ จนกว่าผู้บริหารจะอนุมัติ'
     : waiting && lastCR && mode !== 'open' ? `ส่งโดย ${nameOf(lastCR.actorEmployeeId)} · ${formatThaiDateTimeShort(lastCR.createdAt)}${lastCR.note ? ` · ${lastCR.note}` : ''}`
@@ -119,7 +122,7 @@ export default function ProjectApprovalBanner({ project, employees, currentUserI
               <Send size={15} /> {busy === 'submit' ? 'กำลังส่ง…' : 'ส่งขออนุมัติ'}
             </button>
           )}
-          {waiting && isExecutive && !rejecting && (
+          {waiting && decider && !rejecting && (
             <>
               <button type="button" onClick={() => setRejecting(true)} disabled={!!busy || notInstalled} className={`${BTN} border border-[#F5C2C7] bg-white text-[#B42318] hover:bg-[#FDF2F3]`}>
                 <XCircle size={15} /> {mode === 'open' ? 'ตีกลับ' : 'ไม่อนุมัติ'}
@@ -129,7 +132,7 @@ export default function ProjectApprovalBanner({ project, employees, currentUserI
               </button>
             </>
           )}
-          {waiting && !isExecutive && mine && mode !== 'reopen' && (
+          {waiting && !decider && mine && mode !== 'reopen' && (
             <button type="button" onClick={() => run(steps.withdraw)} disabled={!!busy || notInstalled} className={`${BTN} border border-line-2 bg-white text-ink hover:bg-soft`}>
               <Undo2 size={15} /> {busy === steps.withdraw ? 'กำลังดึงคืน…' : 'ดึงคำขอคืน'}
             </button>

@@ -1,3 +1,4 @@
+import { isProjectDelegate } from '../../lib/ownership';
 import { ReactNode, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Check, CheckCircle2, Download, ExternalLink, ListTree, Play, RotateCcw, Send, Undo2 } from 'lucide-react';
@@ -41,7 +42,7 @@ export function useTaskFlow(task: ProjectTaskItem | undefined) {
   const assigner = byId.get(task.creatorEmployeeId ?? '');
   const approver = assigner?.accountType === 'executive' ? assigner : undefined;
   // ผู้แทนผู้บริหารของโครงการนี้ (ตั้งค่าโครงการ) takes the executive step too — except on a task an executive handed down.
-  const delegate = !!project?.approvalDelegateId && project.approvalDelegateId === me && !approver;
+  const delegate = isProjectDelegate(project, me, 'flag') && !approver;
   const canAct = current ? (current.kind === 'exec' ? (isExecutive && (!approver || approver.id === me)) || delegate : current.people.includes(me)) : false;
   const actor = current ? (current.kind === 'exec' ? (approver ? displayName(approver) : 'ผู้บริหาร') : names(current.people) || (current.kind === 'review' ? 'ผู้ตรวจ' : 'ผู้รับผิดชอบ')) : '';
   const noReviewer = (task.reviewerEmployeeIds ?? []).length === 0;

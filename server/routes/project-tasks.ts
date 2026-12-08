@@ -4,7 +4,7 @@ import { pool, withTransaction } from '../db.ts';
 import { sendLineForNotification } from '../lib/line.ts';
 import { nowBangkokDateTime, formatThaiDateShort, daysUntilBangkokDate } from '../lib/datetime.ts';
 import { newId } from '../lib/ids.ts';
-import { isOwner, isExecutiveActor, resolveValidOwnerIds, isEmployeeManagerActor, canOverrideActor, isSuperadminActor } from '../lib/ownership.ts';
+import { isOwner, isExecutiveActor, resolveValidOwnerIds, isEmployeeManagerActor, canOverrideActor, isSuperadminActor, isProjectDelegate, parseDelegatePerms, type DelegatePerm } from '../lib/ownership.ts';
 import { isApprovalGated, projectStatusOf, taskStatusChangeError, TASK_BLOCKED_BY_APPROVAL_MESSAGE } from '../lib/projectApproval.ts';
 
 export const projectTasksRouter = Router();
@@ -256,17 +256,16 @@ async function ackHeadFor(creatorId: string): Promise<string | null> {
 // the project's delegate — unless one of them made it. Returns who to notify, or null when no approval is needed.
 async function execGateFor(projectId: string | null, creatorId: string): Promise<string[] | null> {
   if (!projectId) return null;
-  const [[p]] = await pool.query<RowDataPacket[]>('SELECT task_approval, approval_delegate_id FROM project WHERE id = ?', [projectId]);
+  const [[p]] = await pool.query<RowDataPacket[]>('SELECT task_approval, approval_delegate_id, delegate_perms FROM project WHERE id = ?', [projectId]);
   if (!p || !Number(p.task_approval)) return null;
-  if (p.approval_delegate_id === creatorId || (await isExecutiveActor(creatorId))) return null;
+  const delegate = p.approval_delegate_id && parseDelegatePerms(p.delegate_perms).includes('task_start') ? p.approval_delegate_id as string : null;
+  if (delegate === creatorId || (await isExecutiveActor(creatorId))) return null;
   const [rows] = await pool.query<RowDataPacket[]>(`SELECT e.id FROM employee e LEFT JOIN login l ON l.employee_id = e.id WHERE e.account_type = 'executive' AND COALESCE(l.is_active, 1) = 1`);
-  return [...rows.map((r) => r.id as string), ...(p.approval_delegate_id ? [p.approval_delegate_id as string] : [])];
+  return [...rows.map((r) => r.id as string), ...(delegate ? [delegate] : [])];
 }
-async function canExecApprove(projectId: string | null, me: string): Promise<boolean> {
+async function canExecApprove(projectId: string | null, me: string, perm: DelegatePerm = 'task_start'): Promise<boolean> {
   if (await isExecutiveActor(me)) return true;
-  if (!projectId) return false;
-  const [[p]] = await pool.query<RowDataPacket[]>('SELECT approval_delegate_id FROM project WHERE id = ?', [projectId]);
-  return p?.approval_delegate_id === me;
+  return isProjectDelegate(projectId, me, perm);
 }
 const EXEC_WAIT_MESSAGE = 'งานนี้รอผู้บริหารอนุมัติก่อนเริ่ม';
 const EXEC_NO_MESSAGE = 'ผู้บริหารไม่อนุมัติงานนี้ · เริ่มหรือส่งงานไม่ได้จนกว่าจะเปลี่ยนเป็นอนุมัติ';
@@ -557,7 +556,7 @@ export async function taskActionHandler(req: Request, res: Response) {
     const stage = t.status === 'review' ? (Number(t.review_stage) || 1) : 0;
     // ขั้นผู้บริหาร (แบบ ข): the assigning executive only; anyone executive when nobody assigned it.
     // ผู้แทนผู้บริหารของโครงการ (067) may also take the executive step — not on a task an executive handed down.
-    const canApprove = isExec ? (!t.from_executive_id || t.from_executive_id === me) : (!t.from_executive_id && (await canExecApprove(t.project_id, me)));
+    const canApprove = isExec ? (!t.from_executive_id || t.from_executive_id === me) : (!t.from_executive_id && (await canExecApprove(t.project_id, me, 'flag')));
     const deny = (m: string) => res.status(403).json({ message: m });
     const conflict = (m: string) => res.status(409).json({ message: m });
     const set: Record<string, unknown> = {};

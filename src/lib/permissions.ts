@@ -65,9 +65,10 @@ export function canEditOrDeleteTarget(actor: Pick<Employee, 'id' | 'accountType'
 // nothing else; every work module (dashboard included) is off-limits. "settings" stays reachable
 // for everyone regardless of role so an account can always manage its own profile/password.
 // executive is unaffected — still reaches every module, same as a plain employee.
-export const EXECUTIVE_ONLY_NAV = ['approvals', 'assign', 'flows'];
+export const EXECUTIVE_ONLY_NAV = ['approvals', 'assign'];
 // Back-office menus of admin/superadmin (2569-12-01) — executives reach the same sections as tabs in จัดการพนักงาน.
-export const ADMIN_ONLY_NAV = ['admin', 'org', 'logs'];
+// รูปแบบการส่งงาน moved here from the executive menu (ผู้ใช้ 2569-12-08) — admin sets the defaults.
+export const ADMIN_ONLY_NAV = ['admin', 'org', 'logs', 'flows'];
 export function isNavAllowedByRole(actor: Pick<Employee, 'accountType'>, navId: string): boolean {
   if (actor.accountType === 'admin' || actor.accountType === 'superadmin') {
     // แอดมินเห็นแค่เมนูหลังบ้าน (ผู้ใช้ 2569-12-08 — เอาเมนูงาน/ปฏิทิน/Drive ของ superadmin ใน v105 ออก)

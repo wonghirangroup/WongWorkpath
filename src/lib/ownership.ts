@@ -25,3 +25,14 @@ export function isResponsibleForProject(
 ): boolean {
   return project.ownerEmployeeIds.includes(employeeId) || (project.memberEmployeeIds ?? []).includes(employeeId);
 }
+
+// ผู้แทนผู้บริหารของโครงการ (server sql/067 + 068) — mirrors server/lib/ownership.ts isProjectDelegate.
+export type DelegatePerm = 'task_start' | 'flag' | 'close' | 'edit';
+export function isProjectDelegate(
+  project: { approvalDelegateId?: string; delegatePerms?: DelegatePerm[] } | undefined,
+  userId: string | undefined,
+  perm?: DelegatePerm,
+): boolean {
+  if (!project || !userId || project.approvalDelegateId !== userId) return false;
+  return !perm || (project.delegatePerms ?? ['task_start', 'flag']).includes(perm);
+}

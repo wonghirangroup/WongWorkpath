@@ -71,6 +71,7 @@ export interface ProjectRow {
   companyIds?: string[]; // บริษัท (server sql/066) — แท็ก มีได้หลายบริษัท
   taskApproval?: boolean; // ตั้งค่าโครงการ (sql/067): งานใหม่ต้องรอผู้บริหาร/ผู้แทนอนุมัติก่อนเริ่ม
   approvalDelegateId?: string; // ผู้แทนผู้บริหาร เฉพาะโครงการนี้
+  delegatePerms?: import('../../lib/ownership').DelegatePerm[]; // ผู้แทนทำอะไรได้ (sql/068) ว่าง = task_start + flag
   approvedAt?: string; // ผู้บริหารอนุมัติล่าสุดเมื่อ (project_approval_log) — ระยะเวลาการทำงานเริ่มนับดองไม่ก่อนนี้
 }
 

@@ -4,7 +4,7 @@ import { pool, withTransaction } from '../db.ts';
 import { nowBangkokDateTime, formatThaiDateShort, daysUntilBangkokDate } from '../lib/datetime.ts';
 import { customStatusIds } from './project-custom-statuses.ts';
 import { customTypeIds } from './project-custom-types.ts';
-import { isOwner, isExecutiveActor, isProjectDeleterActor, resolveValidOwnerIds, canOverrideActor } from '../lib/ownership.ts';
+import { isOwner, isExecutiveActor, isProjectDeleterActor, resolveValidOwnerIds, canOverrideActor, isProjectDelegate, parseDelegatePerms, DELEGATE_PERMS } from '../lib/ownership.ts';
 import { newId } from '../lib/ids.ts';
 import { projectStatusChangeError } from '../lib/projectApproval.ts';
 import { sanitizeCompanyIds } from './companies.ts';
@@ -95,6 +95,7 @@ interface ProjectRowDb extends RowDataPacket {
   company_ids?: string | null;
   task_approval?: number | null;
   approval_delegate_id?: string | null;
+  delegate_perms?: string | null;
   created_at: string;
   approved_at?: string | null;
 }
@@ -157,6 +158,8 @@ function toProjectRow(r: ProjectRowDb) {
     // ตั้งค่าโครงการ (sql/067): new tasks wait for an executive / the delegate before they start.
     taskApproval: Boolean(Number(r.task_approval ?? 0)),
     approvalDelegateId: r.approval_delegate_id ?? undefined,
+    // what the delegate may do here (sql/068) — empty column = task_start + flag (the 067 behaviour)
+    delegatePerms: parseDelegatePerms(r.delegate_perms),
     // ระยะเวลาการทำงาน: when an executive last approved it (sql/056) — the ดอง clock of its tasks starts no earlier.
     approvedAt: r.approved_at ?? undefined,
   };
@@ -177,7 +180,7 @@ projectsRouter.get('/', async (_req, res) => {
   try {
     const [rows] = await pool.query<ProjectRowDb[]>(
       `SELECT id, code, title, description, department, type, abbreviation, priority, budget, owner_employee_ids,
-              member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, company_ids, task_approval, approval_delegate_id, created_at, ${APPROVED_AT_SQL}
+              member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, company_ids, task_approval, approval_delegate_id, delegate_perms, created_at, ${APPROVED_AT_SQL}
        FROM project ORDER BY created_at DESC`
     );
     res.json(rows.map(toProjectRow));
@@ -264,7 +267,7 @@ projectsRouter.post('/', async (req, res) => {
 
     const [[row]] = await pool.query<ProjectRowDb[]>(
       `SELECT id, code, title, description, department, type, abbreviation, priority, budget, owner_employee_ids,
-              member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, company_ids, task_approval, approval_delegate_id, created_at, ${APPROVED_AT_SQL}
+              member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, company_ids, task_approval, approval_delegate_id, delegate_perms, created_at, ${APPROVED_AT_SQL}
        FROM project WHERE id = ?`,
       [id]
     );
@@ -343,7 +346,7 @@ export async function applyProjectFields(id: string, p: any) {
 
   const [[row]] = await pool.query<ProjectRowDb[]>(
     `SELECT id, code, title, description, department, type, abbreviation, priority, budget, owner_employee_ids,
-            member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, company_ids, task_approval, approval_delegate_id, created_at, ${APPROVED_AT_SQL}
+            member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, company_ids, task_approval, approval_delegate_id, delegate_perms, created_at, ${APPROVED_AT_SQL}
      FROM project WHERE id = ?`,
     [id]
   );
@@ -362,7 +365,7 @@ projectsRouter.put('/:id', async (req, res) => {
     if (!existing) return res.status(404).json({ message: 'ไม่พบโครงการนี้' });
     const currentOwnerIds: string[] = existing.owner_employee_ids ? JSON.parse(existing.owner_employee_ids) : [];
     const validOwnerIds = await resolveValidOwnerIds(currentOwnerIds);
-    if (!isOwner(validOwnerIds, p.actorEmployeeId) && !(await canOverrideActor(p.actorEmployeeId))) {
+    if (!isOwner(validOwnerIds, p.actorEmployeeId) && !(await canOverrideActor(p.actorEmployeeId)) && !(await isProjectDelegate(req.params.id, req.actorId, 'edit'))) {
       return res.status(409).json({ message: 'ต้องขออนุมัติจากผู้รับผิดชอบหลักก่อนจึงจะแก้ไขได้', requiresApproval: true });
     }
 
@@ -416,7 +419,7 @@ export async function deleteProjectCascade(projectId: string): Promise<void> {
 export async function fetchProjectRow(id: string) {
   const [[row]] = await pool.query<ProjectRowDb[]>(
     `SELECT id, code, title, description, department, type, abbreviation, priority, budget, owner_employee_ids,
-            member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, company_ids, task_approval, approval_delegate_id, created_at, ${APPROVED_AT_SQL}
+            member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, company_ids, task_approval, approval_delegate_id, delegate_perms, created_at, ${APPROVED_AT_SQL}
      FROM project WHERE id = ?`,
     [id]
   );
@@ -424,26 +427,30 @@ export async function fetchProjectRow(id: string) {
 }
 
 
-// ตั้งค่าโครงการ (sql/067) — executives only: อนุมัติงานก่อนเริ่ม on/off + ผู้แทนผู้บริหารของโครงการนี้.
+// ตั้งค่าโครงการ (sql/067 + 068) — executives: อนุมัติงานก่อนเริ่ม on/off + ผู้แทนผู้บริหารของโครงการนี้ + what the delegate may do.
+// A delegate holding 'edit' may flip the switch only (never who the delegate is or their rights).
 // Turning it off lets every task still waiting go ahead (ones already ไม่อนุมัติ stay so).
 projectsRouter.put('/:id/settings', async (req, res) => {
-  if (!(await isExecutiveActor(req.actorId))) return res.status(403).json({ message: 'เฉพาะผู้บริหาร' });
+  const exec = await isExecutiveActor(req.actorId);
+  if (!exec && !(await isProjectDelegate(req.params.id, req.actorId, 'edit'))) return res.status(403).json({ message: 'เฉพาะผู้บริหารหรือผู้แทนที่ได้รับสิทธิ์' });
   const b = req.body ?? {};
   try {
-    const [[cur]] = await pool.query<RowDataPacket[]>('SELECT id FROM project WHERE id = ?', [req.params.id]);
+    const [[cur]] = await pool.query<RowDataPacket[]>('SELECT id, approval_delegate_id, delegate_perms FROM project WHERE id = ?', [req.params.id]);
     if (!cur) return res.status(404).json({ message: 'ไม่พบโครงการนี้' });
     const on = b.taskApproval === true;
-    let delegate: string | null = typeof b.approvalDelegateId === 'string' && b.approvalDelegateId ? b.approvalDelegateId : null;
-    if (delegate) {
+    let delegate: string | null = !exec ? cur.approval_delegate_id ?? null : typeof b.approvalDelegateId === 'string' && b.approvalDelegateId ? b.approvalDelegateId : null;
+    const perms = !exec ? parseDelegatePerms(cur.delegate_perms)
+      : Array.isArray(b.delegatePerms) ? DELEGATE_PERMS.filter((x) => b.delegatePerms.includes(x)) : parseDelegatePerms(cur.delegate_perms);
+    if (exec && delegate) {
       const [[e]] = await pool.query<RowDataPacket[]>('SELECT e.id FROM employee e LEFT JOIN login l ON l.employee_id = e.id WHERE e.id = ? AND COALESCE(l.is_active, 1) = 1', [delegate]);
       if (!e) delegate = null;
     }
     const now = nowBangkokDateTime();
-    await pool.query('UPDATE project SET task_approval = ?, approval_delegate_id = ?, updated_at = ? WHERE id = ?', [on ? 1 : 0, delegate, now, req.params.id]);
+    await pool.query('UPDATE project SET task_approval = ?, approval_delegate_id = ?, delegate_perms = ?, updated_at = ? WHERE id = ?', [on ? 1 : 0, delegate, JSON.stringify(perms), now, req.params.id]);
     if (!on) await pool.query("UPDATE project_task SET exec_ok = NULL, exec_ok_at = NULL WHERE project_id = ? AND exec_ok = 'wait'", [req.params.id]);
     const [[row]] = await pool.query<ProjectRowDb[]>(
       `SELECT id, code, title, description, department, type, abbreviation, priority, budget, owner_employee_ids,
-              member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, company_ids, task_approval, approval_delegate_id, created_at, ${APPROVED_AT_SQL}
+              member_employee_ids, member_duties, doc_folder_id, progress, start_date, end_date, status, created_by, parent_project_id, template_id, company_ids, task_approval, approval_delegate_id, delegate_perms, created_at, ${APPROVED_AT_SQL}
        FROM project WHERE id = ?`, [req.params.id]);
     res.json(toProjectRow(row));
   } catch (err) {

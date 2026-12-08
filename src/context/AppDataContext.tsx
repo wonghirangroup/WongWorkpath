@@ -121,7 +121,7 @@ interface AppDataContextValue {
   handleRefreshAccountData: () => Promise<void>;
   handleAddProject: (payload: CreateProjectPayload) => Promise<ProjectRow & { folderCreated: boolean }>;
   handleUpdateProject: (id: string, updates: Partial<ProjectRow>) => Promise<void>;
-  handleProjectSettings: (id: string, s: { taskApproval: boolean; approvalDelegateId: string | null }) => Promise<void>;
+  handleProjectSettings: (id: string, s: import('../lib/api').ProjectSettingsPayload) => Promise<void>;
   handleProjectApproval: (id: string, step: ProjectApprovalStep, text?: string) => Promise<void>;
   /** ผู้บริหาร: pending close / reopen requests (latest log row per project). Empty for everyone else. */
   projectRequests: ProjectApprovalLog[];
@@ -912,7 +912,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   };
 
   // ตั้งค่าโครงการ (sql/067) — turning approval off lets waiting tasks go ahead, so reload tasks too.
-  const handleProjectSettings = async (id: string, s: { taskApproval: boolean; approvalDelegateId: string | null }) => {
+  const handleProjectSettings = async (id: string, s: import('../lib/api').ProjectSettingsPayload) => {
     const updated = await updateProjectSettings(id, s);
     setProjects((prev) => prev.map((p) => (p.id === id ? updated : p)));
     if (!s.taskApproval) setProjectTasks(await fetchProjectTasks());
@@ -1134,7 +1134,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     };
     const base = { linkType: 'project' as const, linkId: updated.projectId };
     const execs = employees.filter((e) => e.accountType === 'executive').map((e) => e.id);
-    const delegateId = projects.find((p) => p.id === updated.projectId)?.approvalDelegateId;
+    const proj = projects.find((p) => p.id === updated.projectId);
+    const delegateId = proj?.approvalDelegateId && (proj.delegatePerms ?? ['task_start', 'flag']).includes('flag') ? proj.approvalDelegateId : undefined;
     const approvers = updated.fromExecutiveId ? [updated.fromExecutiveId] : [...execs, ...(delegateId ? [delegateId] : [])];
     if (action === 'submit') notifyEach(updated.reviewerEmployeeIds, { ...base, title: 'มีงานรอตรวจ', category: 'review', type: 'warning', message: `งาน "${updated.title}" ในโครงการ ${projectTitle} ถูกส่งมาให้ตรวจแล้ว` });
     if ((action === 'pass' || action === 'flag') && updated.reviewStage === 2) notifyEach(approvers, { ...base, title: 'มีงานรออนุมัติ', category: 'review', type: 'warning', message: `งานสำคัญ "${updated.title}" ในโครงการ ${projectTitle} รอคุณอนุมัติ` });

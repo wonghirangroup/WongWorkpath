@@ -1159,5 +1159,6 @@ export const updateCompany = (id: string, c: { name: string; color?: string }) =
 export const deleteCompany = (id: string) => apiCall<unknown>('DELETE', `/companies/${encodeURIComponent(id)}`, undefined, 'ลบบริษัทไม่สำเร็จ');
 
 // ─── ตั้งค่าโครงการ (sql/067): executives only ───
-export const updateProjectSettings = (id: string, s: { taskApproval: boolean; approvalDelegateId: string | null }) =>
+export interface ProjectSettingsPayload { taskApproval: boolean; approvalDelegateId?: string | null; delegatePerms?: import('./ownership').DelegatePerm[] }
+export const updateProjectSettings = (id: string, s: ProjectSettingsPayload) =>
   apiCall<ProjectRow>('PUT', `/projects/${encodeURIComponent(id)}/settings`, s, 'บันทึกตั้งค่าโครงการไม่สำเร็จ');

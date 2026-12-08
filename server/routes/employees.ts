@@ -270,7 +270,8 @@ employeesRouter.post('/', async (req, res) => {
     // Creating accounts is an Employee Management action — this route used to be open to anyone who
     // could reach the URL, including for privileged account types.
     const [[actor]] = await pool.query<RowDataPacket[]>('SELECT account_type FROM employee WHERE id = ?', [req.actorId]);
-    if (!actor || !isAdminLike(actor.account_type)) {
+    // ผู้บริหารดูได้อย่างเดียว เพิ่มบัญชีไม่ได้ (ผู้ใช้ 2569-12-08)
+    if (!actor || !isAdminLike(actor.account_type) || actor.account_type === 'executive') {
       return res.status(403).json({ message: 'ไม่มีสิทธิ์สร้างบัญชีพนักงาน' });
     }
     const typeError = await accountTypeChangeError(actor.account_type, null, accountType, null);

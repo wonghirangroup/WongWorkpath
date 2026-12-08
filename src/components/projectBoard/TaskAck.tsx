@@ -1,6 +1,7 @@
 // หัวหน้ารับทราบงาน (req 2569-12-03 ข้อ 1–2, server migration 063).
 // A task an employee creates waits for their ฝ่าย head (or deputy) — work goes on meanwhile, with a badge.
 // ไม่อนุมัติ = reason + confirm, and the task can't start or be sent until the head changes it to อนุมัติ.
+import { isProjectDelegate } from '../../lib/ownership';
 import { useState } from 'react';
 import { Check, Clock, RotateCcw, X } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
@@ -177,7 +178,7 @@ const execLive = (t: ProjectTaskItem) => t.execOk === 'wait' || t.execOk === 'no
 function useExecApprover() {
   const { currentUser, projects } = useAppData();
   return (t: ProjectTaskItem) => currentUser?.accountType === 'executive'
-    || (!!t.projectId && projects.find((p) => p.id === t.projectId)?.approvalDelegateId === currentUser?.id);
+    || (!!t.projectId && isProjectDelegate(projects.find((p) => p.id === t.projectId), currentUser?.id, 'task_start'));
 }
 
 function ExecChip({ task }: { task: ProjectTaskItem }) {

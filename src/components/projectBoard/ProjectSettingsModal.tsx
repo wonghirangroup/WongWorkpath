@@ -1,17 +1,30 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
 import { ApiError } from '../../lib/api';
 import PeoplePicker from '../ui/PeoplePicker';
 import { BTN, BTN_PRI } from '../ui/wp';
 import type { ProjectRow } from './types';
+import { isProjectDelegate, type DelegatePerm } from '../../lib/ownership';
+
+const PERMS: { id: DelegatePerm; label: string }[] = [
+  { id: 'task_start', label: 'อนุมัติงานก่อนเริ่ม' },
+  { id: 'flag', label: 'อนุมัติงานสำคัญ (ติดธง)' },
+  { id: 'close', label: 'อนุมัติปิด/เปิดโครงการ' },
+  { id: 'edit', label: 'แก้โครงการ + ตั้งค่า' },
+];
 
 // ตั้งค่าโครงการ (ผู้บริหารเท่านั้น, server sql/067):
 // · อนุมัติงานก่อนเริ่ม — on: every new task in this project waits for an executive or the delegate before it starts.
-// · ผู้แทนผู้บริหาร — may approve in place of an executive, for this project's tasks only.
+// · ผู้แทนผู้บริหาร — acts for an executive in this project only, with the rights ticked below (sql/068).
+// The delegate opens this too: read-only, except the switch when they hold 'edit'.
 export default function ProjectSettingsModal({ project, onClose, onNotice }: { project: ProjectRow; onClose: () => void; onNotice?: (msg: string) => void }) {
-  const { employees, handleProjectSettings } = useAppData();
+  const { employees, handleProjectSettings, currentUser } = useAppData();
+  const isExec = currentUser?.accountType === 'executive';
+  const canSwitch = isExec || isProjectDelegate(project, currentUser?.id, 'edit');
+  const [perms, setPerms] = useState<DelegatePerm[]>(project.delegatePerms ?? ['task_start', 'flag']);
+  const togglePerm = (id: DelegatePerm) => setPerms((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const [on, setOn] = useState(Boolean(project.taskApproval));
   const [delegate, setDelegate] = useState<string[]>(project.approvalDelegateId ? [project.approvalDelegateId] : []);
   const [busy, setBusy] = useState(false);
@@ -21,7 +34,7 @@ export default function ProjectSettingsModal({ project, onClose, onNotice }: { p
   const save = async () => {
     setBusy(true); setError('');
     try {
-      await handleProjectSettings(project.id, { taskApproval: on, approvalDelegateId: delegate[0] ?? null });
+      await handleProjectSettings(project.id, isExec ? { taskApproval: on, approvalDelegateId: delegate[0] ?? null, delegatePerms: perms } : { taskApproval: on });
       onNotice?.('บันทึกตั้งค่าโครงการแล้ว');
       onClose();
     } catch (err) {
@@ -47,23 +60,44 @@ export default function ProjectSettingsModal({ project, onClose, onNotice }: { p
               <p id="ps-approval" className="text-[14px] font-semibold text-ink">อนุมัติงานก่อนเริ่ม</p>
               <p className="text-[12.5px] text-[#6F6F6F]">เปิด = งานใหม่ในโครงการนี้ต้องรอผู้บริหารหรือผู้แทนอนุมัติก่อนเริ่ม</p>
             </div>
-            <button type="button" role="switch" aria-checked={on} aria-labelledby="ps-approval" onClick={() => setOn((v) => !v)}
-              className={`relative w-11 h-6 rounded-full shrink-0 cursor-pointer transition-colors ${on ? 'bg-brand' : 'bg-[#CBD5E1]'}`}>
+            <button type="button" role="switch" aria-checked={on} aria-labelledby="ps-approval" disabled={!canSwitch} onClick={() => setOn((v) => !v)}
+              className={`relative w-11 h-6 rounded-full shrink-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 transition-colors ${on ? 'bg-brand' : 'bg-[#CBD5E1]'}`}>
               <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-5' : ''}`} />
             </button>
           </div>
           {!on && project.taskApproval && <p className="-mt-3 text-[12.5px] text-ink-2">ปิดแล้ว งานที่รออนุมัติอยู่จะเริ่มได้ทันที</p>}
 
-          <div>
-            <PeoplePicker id="ps-delegate" label="ผู้แทนผู้บริหาร" people={people} value={delegate} onChange={(ids) => setDelegate(ids.slice(-1))} placeholder="ไม่มีผู้แทน" />
-            <p className="mt-1 text-[12.5px] text-[#6F6F6F]">อนุมัติงานแทนผู้บริหารได้ เฉพาะโครงการนี้</p>
-          </div>
+          {isExec ? (
+            <div>
+              <PeoplePicker id="ps-delegate" label="ผู้แทนผู้บริหาร" people={people} value={delegate} onChange={(ids) => setDelegate(ids.slice(-1))} placeholder="ไม่มีผู้แทน" />
+              <p className="mt-1 text-[12.5px] text-[#6F6F6F]">ทำแทนผู้บริหารได้ เฉพาะโครงการนี้</p>
+            </div>
+          ) : (
+            <p className="text-[13px] text-ink"><span className="font-semibold">คุณเป็นผู้แทนผู้บริหาร</span> ของโครงการนี้</p>
+          )}
+          {delegate.length > 0 && (
+            <fieldset>
+              <legend className="text-[13px] font-semibold text-ink mb-1.5">{isExec ? 'ผู้แทนทำอะไรได้บ้าง' : 'สิทธิ์ของคุณ'}</legend>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {PERMS.map((p) => {
+                  const checked = perms.includes(p.id);
+                  return (
+                    <label key={p.id} className={`flex items-center gap-2 h-9 px-3 rounded-[10px] border text-[13px] ${checked ? 'border-brand bg-brand-soft text-brand-ink' : 'border-line text-ink-2'} ${isExec ? 'cursor-pointer' : ''}`}>
+                      <input type="checkbox" className="sr-only" checked={checked} disabled={!isExec} onChange={() => togglePerm(p.id)} />
+                      <span className={`w-4 h-4 rounded flex items-center justify-center shrink-0 ${checked ? 'bg-brand text-white' : 'border border-line-2 bg-white'}`}>{checked && <Check size={12} strokeWidth={3} />}</span>
+                      {p.label}
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+          )}
           {error && <p role="alert" className="text-[13px] text-[#B42318] bg-[#FDF2F3] rounded-[10px] px-3.5 py-2.5">{error}</p>}
         </div>
 
         <div className="flex justify-end gap-2 px-5 py-3 border-t border-line">
-          <button type="button" className={BTN} onClick={onClose}>ยกเลิก</button>
-          <button type="button" className={BTN_PRI} disabled={busy} onClick={save}>{busy ? 'กำลังบันทึก…' : 'บันทึก'}</button>
+          <button type="button" className={BTN} onClick={onClose}>{canSwitch ? 'ยกเลิก' : 'ปิด'}</button>
+          {canSwitch && <button type="button" className={BTN_PRI} disabled={busy} onClick={save}>{busy ? 'กำลังบันทึก…' : 'บันทึก'}</button>}
         </div>
       </div>
     </div>,
