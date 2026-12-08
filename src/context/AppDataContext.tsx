@@ -29,6 +29,7 @@ import {
 } from '../lib/deadlineReminders';
 import { isResponsibleForProject } from '../lib/ownership';
 import type { ProjectRow, ProjectTaskItem, CustomProjectStatus, CustomProjectType } from '../components/projectBoard/types';
+import { reloadCompanies } from '../lib/companies';
 import { registerCustomStatusLabels, registerCustomTypeLabels } from '../components/projectBoard/statusMeta';
 
 // Client-side mirror of the server's own recomputeAncestorStatuses (server/routes/project-tasks.ts)
@@ -394,6 +395,45 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visibilityKey]);
 
+// รีเฟรชอัตโนมัติ (ผู้ใช้ 2569-12-08): no WebSocket here, so the shared data is pulled again every 30s while
+  // the tab is visible, the moment you come back to the tab, and right after a new notification arrives.
+  // A list that came back unchanged keeps its old reference, so nothing re-renders for nothing.
+  const liveRefreshRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    let busy = false;
+    const same = <T,>(set: React.Dispatch<React.SetStateAction<T>>) => (next: T) => {
+      if (!cancelled) set((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    };
+    const pull = () => {
+      if (busy || document.visibilityState !== 'visible') return;
+      busy = true;
+      Promise.allSettled([
+        fetchProjects().then(same(setProjects)),
+        fetchProjectTasks().then(same(setProjectTasks)),
+        fetchMeetings().then(same(setMeetings)),
+        fetchChangeRequests().then(same(setChangeRequests)),
+        fetchDocuments(userId).then(same(setDocuments)),
+        fetchEmployees().then(same(setEmployees)),
+        fetchOrgStructure().then(same(setOrgDivisions)),
+        reloadCompanies(),
+      ]).finally(() => { busy = false; });
+    };
+    liveRefreshRef.current = pull;
+    const interval = setInterval(pull, 30_000);
+    const onVisible = () => { if (document.visibilityState === 'visible') pull(); };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      cancelled = true;
+      liveRefreshRef.current = () => {};
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [userId]);
+
   // Notifications: fetched for the logged-in user and re-polled every 45s. There's no WebSocket
   // layer anywhere in this app, so a notification another user triggers (a task assigned to you,
   // a review result) only lands on this screen at the next poll — an explicitly accepted
@@ -405,6 +445,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     const fresh = incoming.filter((n) => !n.read && !seen.has(n.id));
     incoming.forEach((n) => seen.add(n.id));
     if (fresh.length > 0) setNotificationToast({ notification: fresh[0], moreCount: fresh.length - 1 });
+    // Something happened to me — pull the rest of the data now rather than at the next tick.
+    if (fresh.length > 0) liveRefreshRef.current();
   };
 
   useEffect(() => {
@@ -431,7 +473,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     };
 
     refresh();
-    const interval = setInterval(refresh, 45000);
+    const interval = setInterval(refresh, 20000);
     return () => {
       cancelled = true;
       clearInterval(interval);

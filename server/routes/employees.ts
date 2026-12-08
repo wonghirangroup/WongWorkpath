@@ -107,7 +107,8 @@ function isAdminLike(accountType: string): boolean {
 function canEditOrDeleteTarget(actorId: string | undefined, actorType: string | undefined, targetId: string, targetType: string): boolean {
   if (!actorId || !actorType) return false;
   if (actorId === targetId) return true;
-  if (actorType === 'superadmin' || actorType === 'executive') return true;
+  // ผู้บริหาร: view only for other people's accounts (ผู้ใช้ 2569-12-08) — superadmin edits.
+  if (actorType === 'superadmin') return true;
   if (actorType === 'admin') return !isAdminLike(targetType);
   return false;
 }
@@ -601,7 +602,7 @@ employeesRouter.delete('/:id', async (req, res) => {
       pool.query<RowDataPacket[]>('SELECT account_type FROM employee WHERE id = ?', [req.actorId]).then(([rows]) => rows),
     ]);
     if (!target) return res.status(404).json({ message: 'ไม่พบพนักงานนี้' });
-    if (!actor || !(actor.account_type === 'superadmin' || actor.account_type === 'executive' || (actor.account_type === 'admin' && !isAdminLike(target.account_type)))) {
+    if (!actor || !(actor.account_type === 'superadmin' || (actor.account_type === 'admin' && !isAdminLike(target.account_type)))) {
       return res.status(403).json({ message: 'ไม่มีสิทธิ์ลบพนักงานคนนี้' });
     }
 

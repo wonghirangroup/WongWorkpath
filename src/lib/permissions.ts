@@ -49,7 +49,8 @@ export function canDeleteProject(actor: Pick<Employee, 'accountType'>): boolean 
 // Admin/Super Admin/ผู้บริหาร ได้". Editing your own account is always allowed regardless of role.
 export function canEditOrDeleteTarget(actor: Pick<Employee, 'id' | 'accountType'>, target: Pick<Employee, 'id' | 'accountType'>): boolean {
   if (actor.id === target.id) return true;
-  if (actor.accountType === 'superadmin' || actor.accountType === 'executive') return true;
+  // ผู้บริหารดูข้อมูลพนักงานได้แต่แก้/ลบคนอื่นไม่ได้แล้ว — superadmin เป็นคนแก้ (ผู้ใช้ 2569-12-08).
+  if (actor.accountType === 'superadmin') return true;
   if (actor.accountType === 'admin') return !isAdminLike(target.accountType);
   return false;
 }
