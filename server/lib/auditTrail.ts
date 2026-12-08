@@ -18,7 +18,7 @@ const SKIP = new Set(['created_at', 'updated_at', 'last_updated', 'history', 'fi
 const MAX = 300;
 
 const TASK_ACTIONS: Record<string, string> = {
-  start: 'เริ่มทำ', submit: 'ส่งงาน', withdraw: 'ดึงงานคืน', pass: 'ตรวจผ่าน', approve: 'อนุมัติงาน', send_back: 'ส่งกลับแก้ไข', reopen: 'เปิดงานใหม่',
+  start: 'เริ่มทำ', submit: 'ส่งงาน', withdraw: 'ดึงงานคืน', exec_ok: 'อนุมัติให้เริ่มงาน', exec_reject: 'ไม่อนุมัติให้เริ่มงาน', exec_rerequest: 'ขออนุมัติเริ่มงานใหม่', pass: 'ตรวจผ่าน', approve: 'อนุมัติงาน', send_back: 'ส่งกลับแก้ไข', reopen: 'เปิดงานใหม่',
   flag: 'ตั้งเป็นงานสำคัญ', unflag: 'เอาออกจากงานสำคัญ', close_self: 'ปิดงาน', cancel: 'ลบงาน (เก็บประวัติ)', reassign: 'เปลี่ยนคนทำ',
   request_extension: 'ขอเลื่อนกำหนดส่ง', decide_extension: 'ตอบคำขอเลื่อนกำหนดส่ง', request_give_back: 'ขอคืนงาน', decide_give_back: 'ตอบคำขอคืนงาน',
   make_public: 'เปลี่ยนเป็นสาธารณะ', move_to_project: 'ย้ายเข้าโครงการ', add_relay: 'เพิ่มแผนกถัดไป', relay_back: 'ส่งกลับแผนกก่อนหน้า',
@@ -43,6 +43,7 @@ function targetOf(method: string, path: string, body: any): Target | undefined {
     case 'projects':
       if (sub === 'phases') return { area: 'project', table: 'project', id, nameCol: 'title', label: subId === 'close' ? 'ปิด Phase' : 'เริ่ม Phase ถัดไป', noDiff: true };
       if (sub === 'requirements') return { area: 'project', table: 'project', id, nameCol: 'title', label: subId ? 'ลบ requirement' : 'จด requirement', kind: subId ? 'DELETE' : 'CREATE', noDiff: true };
+      if (sub === 'settings') return { area: 'project', table: 'project', id, nameCol: 'title', label: 'ตั้งค่าโครงการ' };
       if (sub) return undefined;
       return { area: 'project', table: 'project', id, nameCol: 'title', kind };
     case 'project-approvals':

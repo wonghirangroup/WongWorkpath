@@ -1031,7 +1031,7 @@ export function rejectProject(projectId: string, reason: string): Promise<Projec
 // ─── วงจรงาน: every step change goes through POST /api/project-tasks/:id/actions (server checks who may) ──
 export type TaskActionName = 'start' | 'submit' | 'withdraw' | 'pass' | 'approve' | 'send_back' | 'reopen' | 'flag' | 'unflag' | 'close_self'
   | 'cancel' | 'reassign' | 'request_extension' | 'decide_extension' | 'request_give_back' | 'decide_give_back' | 'make_public' | 'move_to_project'
-  | 'add_relay' | 'relay_back' | 'accept' | 'split' | 'ack' | 'ack_reject' | 'ack_rerequest';
+  | 'add_relay' | 'relay_back' | 'accept' | 'split' | 'ack' | 'ack_reject' | 'ack_rerequest' | 'exec_ok' | 'exec_reject' | 'exec_rerequest';
 export interface TaskActionBody { note?: string; fileIds?: string[]; keepFileIds?: string[]; reviewerIds?: string[]; to?: string; date?: string; approve?: boolean; projectId?: string; divisions?: string[];
   items?: { title: string; assigneeId: string; important?: boolean }[] }
 
@@ -1157,3 +1157,7 @@ export const fetchCompanies = () => apiCall<Company[]>('GET', '/companies', unde
 export const createCompany = (c: { name: string; color?: string }) => apiCall<Company>('POST', '/companies', c, 'เพิ่มบริษัทไม่สำเร็จ');
 export const updateCompany = (id: string, c: { name: string; color?: string }) => apiCall<Company>('PUT', `/companies/${encodeURIComponent(id)}`, c, 'แก้บริษัทไม่สำเร็จ');
 export const deleteCompany = (id: string) => apiCall<unknown>('DELETE', `/companies/${encodeURIComponent(id)}`, undefined, 'ลบบริษัทไม่สำเร็จ');
+
+// ─── ตั้งค่าโครงการ (sql/067): executives only ───
+export const updateProjectSettings = (id: string, s: { taskApproval: boolean; approvalDelegateId: string | null }) =>
+  apiCall<ProjectRow>('PUT', `/projects/${encodeURIComponent(id)}/settings`, s, 'บันทึกตั้งค่าโครงการไม่สำเร็จ');

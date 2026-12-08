@@ -40,7 +40,9 @@ export function useTaskFlow(task: ProjectTaskItem | undefined) {
   // one with no executive behind it (e.g. a project owner flagged it) can be approved by any executive.
   const assigner = byId.get(task.creatorEmployeeId ?? '');
   const approver = assigner?.accountType === 'executive' ? assigner : undefined;
-  const canAct = current ? (current.kind === 'exec' ? isExecutive && (!approver || approver.id === me) : current.people.includes(me)) : false;
+  // ผู้แทนผู้บริหารของโครงการนี้ (ตั้งค่าโครงการ) takes the executive step too — except on a task an executive handed down.
+  const delegate = !!project?.approvalDelegateId && project.approvalDelegateId === me && !approver;
+  const canAct = current ? (current.kind === 'exec' ? (isExecutive && (!approver || approver.id === me)) || delegate : current.people.includes(me)) : false;
   const actor = current ? (current.kind === 'exec' ? (approver ? displayName(approver) : 'ผู้บริหาร') : names(current.people) || (current.kind === 'review' ? 'ผู้ตรวจ' : 'ผู้รับผิดชอบ')) : '';
   const noReviewer = (task.reviewerEmployeeIds ?? []).length === 0;
   const verb = current ? (current.kind === 'submit' ? (noReviewer ? 'ทำให้เสร็จ' : revising ? 'แก้ไขและส่งใหม่' : task.status === 'todo' ? 'เริ่มทำ' : 'ส่งงาน') : current.kind === 'review' ? 'ตรวจ' : 'อนุมัติ') : '';
@@ -254,8 +256,10 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
   // ── Body + footer depend on the step and on who is looking ──
   const gated = submitBlockedByApproval(project?.status);
   // หัวหน้าไม่อนุมัติ: nothing starts, gets sent or passes until the head changes it to อนุมัติ.
-  const ackBlocked = task.ackStatus === 'no';
-  const ACK_BLOCKED = 'หัวหน้าไม่อนุมัติ · เริ่มหรือส่งงานนี้ไม่ได้';
+  // + ตั้งค่าโครงการ → อนุมัติงานก่อนเริ่ม: waiting for / refused by an executive blocks the same way.
+  const execBlocked = task.execOk === 'wait' || task.execOk === 'no';
+  const ackBlocked = task.ackStatus === 'no' || execBlocked;
+  const ACK_BLOCKED = task.execOk === 'wait' ? 'รอผู้บริหารอนุมัติก่อนเริ่มงาน' : task.execOk === 'no' ? 'ผู้บริหารไม่อนุมัติ · เริ่มหรือส่งงานนี้ไม่ได้' : 'หัวหน้าไม่อนุมัติ · เริ่มหรือส่งงานนี้ไม่ได้';
   let body: ReactNode = null;
   let footLeft: ReactNode = null;
   let footBtns: ReactNode = null;
@@ -333,8 +337,8 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
     else footLeft = <>ตอนนี้อยู่ที่ <b className="font-semibold text-ink">{actor}</b> · ขั้นนี้คุณไม่ต้องทำอะไร</>;
   } else {
     body = sent || rejectBox ? <div className="space-y-3.5">{sent}{rejectBox}</div> : null;
-    if (canAct && isExecutive && ackBlocked) footLeft = ACK_BLOCKED;
-    else if (canAct && isExecutive) footBtns = decideBtns(<button type="button" className={BTN_PRI} disabled={busy} onClick={approve}><Check size={15} /> อนุมัติ</button>);
+    if (canAct && ackBlocked) footLeft = ACK_BLOCKED;
+    else if (canAct) footBtns = decideBtns(<button type="button" className={BTN_PRI} disabled={busy} onClick={approve}><Check size={15} /> อนุมัติ</button>);
     else footLeft = <>ตอนนี้อยู่ที่ <b className="font-semibold text-ink">{actor}</b> · ขั้นนี้คุณไม่ต้องทำอะไร</>;
   }
 

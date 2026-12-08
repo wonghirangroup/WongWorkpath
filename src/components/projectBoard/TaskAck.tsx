@@ -13,7 +13,7 @@ import { BTN_SM, CARD, CARD_H, CARD_TITLE, TONE } from '../ui/wp';
 const live = (t: ProjectTaskItem) => t.ackStatus === 'wait' || t.ackStatus === 'no';
 
 /** Small badge after a task's title — nothing once the head has acknowledged it. */
-export function AckChip({ task }: { task: ProjectTaskItem }) {
+function HeadAckChip({ task }: { task: ProjectTaskItem }) {
   if (!live(task)) return null;
   const no = task.ackStatus === 'no';
   return (
@@ -35,7 +35,7 @@ function useAck() {
 const errText = (err: unknown) => (err instanceof ApiError ? err.message : 'บันทึกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
 
 /** ไม่อนุมัติ — reason required, then confirm. Sits above the task popup. */
-function RejectDialog({ task, onClose, onDone }: { task: ProjectTaskItem; onClose: () => void; onDone: (msg: string) => void }) {
+function RejectDialog({ task, onClose, onDone, action = 'ack_reject' }: { task: ProjectTaskItem; onClose: () => void; onDone: (msg: string) => void; action?: 'ack_reject' | 'exec_reject' }) {
   const { nameOf, handleTaskAction } = useAck();
   const [why, setWhy] = useState('');
   const [busy, setBusy] = useState(false);
@@ -44,7 +44,7 @@ function RejectDialog({ task, onClose, onDone }: { task: ProjectTaskItem; onClos
     if (!why.trim()) { setError('กรุณาใส่เหตุผล'); return; }
     setBusy(true); setError('');
     try {
-      await handleTaskAction(task.id, 'ack_reject', { note: why.trim() });
+      await handleTaskAction(task.id, action, { note: why.trim() });
       onDone(`ไม่อนุมัติ "${task.title}" แล้ว · เปลี่ยนใจได้ในหน้างาน`);
       onClose();
     } catch (err) { setError(errText(err)); } finally { setBusy(false); }
@@ -80,7 +80,7 @@ function RejectDialog({ task, onClose, onDone }: { task: ProjectTaskItem; onClos
 }
 
 /** The note at the top of the task popup: who it waits on, and the head's / creator's buttons. */
-export function AckNote({ task, onNotice }: { task: ProjectTaskItem; onNotice: (msg: string) => void }) {
+function HeadAckNote({ task, onNotice }: { task: ProjectTaskItem; onNotice: (msg: string) => void }) {
   const { me, nameOf, isHeadOf, handleTaskAction } = useAck();
   const [rejecting, setRejecting] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -162,6 +162,127 @@ export function AckInbox() {
             <button type="button" onClick={() => openTaskPopup(t.id)} className={BTN_SM}>ดูงาน</button>
             <button type="button" disabled={busyId === t.id} onClick={() => ack(t)}
               className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-[9px] bg-brand hover:bg-brand-hover text-white text-[12.5px] font-semibold cursor-pointer disabled:opacity-50">รับทราบ</button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+// ── ตั้งค่าโครงการ → อนุมัติงานก่อนเริ่ม (server migration 067) ─────────────────────────────────────────
+// A task made in a project with the switch on waits for an executive or the project's delegate — and,
+// unlike the head's acknowledgement, can't start until one of them says yes.
+const execLive = (t: ProjectTaskItem) => t.execOk === 'wait' || t.execOk === 'no';
+
+function useExecApprover() {
+  const { currentUser, projects } = useAppData();
+  return (t: ProjectTaskItem) => currentUser?.accountType === 'executive'
+    || (!!t.projectId && projects.find((p) => p.id === t.projectId)?.approvalDelegateId === currentUser?.id);
+}
+
+function ExecChip({ task }: { task: ProjectTaskItem }) {
+  if (!execLive(task)) return null;
+  const no = task.execOk === 'no';
+  return (
+    <span className="inline-flex items-center px-1.5 rounded-md text-[11.5px] font-semibold whitespace-nowrap shrink-0"
+      style={no ? { backgroundColor: TONE.late.bg, color: TONE.late.fg } : { backgroundColor: TONE.draft.bg, color: TONE.draft.fg }}>
+      {no ? 'ผู้บริหารไม่อนุมัติ' : 'รอผู้บริหารอนุมัติ'}
+    </span>
+  );
+}
+
+function ExecNote({ task, onNotice }: { task: ProjectTaskItem; onNotice: (msg: string) => void }) {
+  const { me, nameOf, handleTaskAction } = useAck();
+  const canApprove = useExecApprover();
+  const [rejecting, setRejecting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  if (!execLive(task)) return null;
+  const approver = canApprove(task);
+  const mine = task.creatorEmployeeId === me || task.assigneeEmployeeIds.includes(me);
+  const run = async (action: 'exec_ok' | 'exec_rerequest', msg: string) => {
+    setBusy(true); setError('');
+    try { await handleTaskAction(task.id, action); onNotice(msg); } catch (err) { setError(errText(err)); } finally { setBusy(false); }
+  };
+  const approveBtn = (label: string) => (
+    <button type="button" disabled={busy} onClick={() => run('exec_ok', `อนุมัติ "${task.title}" แล้ว · เริ่มงานได้`)}
+      className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-[9px] bg-brand hover:bg-brand-hover text-white text-[12.5px] font-semibold cursor-pointer disabled:opacity-50"><Check size={14} /> {label}</button>
+  );
+  if (task.execOk === 'wait') {
+    return (
+      <div className="flex items-start gap-2.5 rounded-[10px] px-3.5 py-3" style={{ backgroundColor: TONE.work.bg }}>
+        <Clock size={17} className="shrink-0 mt-0.5" style={{ color: TONE.work.fg }} />
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-semibold text-ink">{approver ? `${nameOf(task.creatorEmployeeId)}สร้างงานนี้ · รอคุณอนุมัติ` : 'รอผู้บริหารอนุมัติก่อนเริ่มงาน'}</p>
+          <p className="text-[12.5px] text-ink-2">{approver ? 'อนุมัติแล้วคนทำจึงเริ่มงานได้' : 'โครงการนี้ตั้งให้งานใหม่ต้องได้รับอนุมัติก่อน'}</p>
+          {approver && (
+            <div className="flex flex-wrap gap-2 mt-2">
+              <button type="button" className={BTN_SM} disabled={busy} onClick={() => setRejecting(true)}>ไม่อนุมัติ</button>
+              {approveBtn('อนุมัติ')}
+            </div>
+          )}
+          {error && <p role="alert" className="mt-1.5 text-[12.5px] text-[#B42318]">{error}</p>}
+        </div>
+        {rejecting && <RejectDialog task={task} action="exec_reject" onClose={() => setRejecting(false)} onDone={onNotice} />}
+      </div>
+    );
+  }
+  return (
+    <div className="flex items-start gap-2.5 rounded-[10px] px-3.5 py-3" style={{ backgroundColor: TONE.late.bg }}>
+      <X size={17} className="shrink-0 mt-0.5" style={{ color: TONE.late.fg }} />
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] font-semibold" style={{ color: TONE.late.fg }}>{nameOf(task.execOkBy)}ไม่อนุมัติงานนี้</p>
+        {task.execOkReason && <p className="text-[13px] text-ink whitespace-pre-wrap">{task.execOkReason}</p>}
+        {(approver || mine) && (
+          <div className="flex flex-wrap gap-2 mt-2">
+            {approver ? approveBtn('เปลี่ยนเป็นอนุมัติ') : (
+              <button type="button" className={BTN_SM} disabled={busy} onClick={() => run('exec_rerequest', 'ส่งขออนุมัติอีกครั้งแล้ว')}><RotateCcw size={14} /> แก้แล้วขอใหม่</button>
+            )}
+          </div>
+        )}
+        {error && <p role="alert" className="mt-1.5 text-[12.5px] text-[#B42318]">{error}</p>}
+      </div>
+    </div>
+  );
+}
+
+/** Badges after a task's title: head acknowledgement + executive approval (nothing once both are done). */
+export function AckChip({ task }: { task: ProjectTaskItem }) {
+  return <><HeadAckChip task={task} /><ExecChip task={task} /></>;
+}
+
+/** Notes at the top of the task popup for both kinds of approval. */
+export function AckNote({ task, onNotice }: { task: ProjectTaskItem; onNotice: (msg: string) => void }) {
+  return <><ExecNote task={task} onNotice={onNotice} /><HeadAckNote task={task} onNotice={onNotice} /></>;
+}
+
+/** หน้าแรก (ผู้บริหาร / ผู้แทนของโครงการ): new tasks waiting for approval before they start. */
+export function ExecApprovalInbox() {
+  const { projectTasks, projects } = useAppData();
+  const { nameOf, handleTaskAction } = useAck();
+  const canApprove = useExecApprover();
+  const [busyId, setBusyId] = useState('');
+  const list = projectTasks.filter((t) => t.execOk === 'wait' && canApprove(t));
+  if (list.length === 0) return null;
+  const ok = async (t: ProjectTaskItem) => {
+    setBusyId(t.id);
+    try { await handleTaskAction(t.id, 'exec_ok'); } catch { openTaskPopup(t.id); } finally { setBusyId(''); }
+  };
+  return (
+    <section className={`${CARD} overflow-hidden`} id="t-exec-ok">
+      <div className={CARD_H}>
+        <h2 className={CARD_TITLE}>งานรออนุมัติก่อนเริ่ม <span className="text-ink-3 font-medium tabular-nums">{list.length}</span></h2>
+      </div>
+      <ul>
+        {list.map((t) => (
+          <li key={t.id} className="flex items-center gap-3 px-[18px] py-3 border-t border-line">
+            <button type="button" onClick={() => openTaskPopup(t.id)} className="min-w-0 flex-1 text-left cursor-pointer" title={t.title}>
+              <b className="block text-[14px] font-semibold text-ink truncate">{t.title}</b>
+              <span className="block text-[12.5px] text-ink-3 truncate">{nameOf(t.creatorEmployeeId)} · {projects.find((p) => p.id === t.projectId)?.title ?? 'โครงการ'}</span>
+            </button>
+            <button type="button" onClick={() => openTaskPopup(t.id)} className={BTN_SM}>ดูงาน</button>
+            <button type="button" disabled={busyId === t.id} onClick={() => ok(t)}
+              className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-[9px] bg-brand hover:bg-brand-hover text-white text-[12.5px] font-semibold cursor-pointer disabled:opacity-50">อนุมัติ</button>
           </li>
         ))}
       </ul>

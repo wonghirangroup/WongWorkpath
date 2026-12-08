@@ -44,6 +44,9 @@ interface ProjectTaskRowDb extends RowDataPacket {
   ack_head_id: string | null;
   ack_reason: string | null;
   ack_at: string | null;
+  exec_ok?: string | null;
+  exec_ok_reason?: string | null;
+  exec_ok_by?: string | null;
   unread_comment_count: number;
 }
 
@@ -120,6 +123,10 @@ function toProjectTask(r: ProjectTaskRowDb) {
     ackHeadId: r.ack_head_id ?? undefined,
     ackReason: r.ack_reason ?? undefined,
     ackAt: r.ack_at ?? undefined,
+    // ตั้งค่าโครงการ → อนุมัติงานก่อนเริ่ม (migration 067): wait / ok / no — undefined = no approval needed.
+    execOk: r.exec_ok === 'wait' || r.exec_ok === 'ok' || r.exec_ok === 'no' ? r.exec_ok : undefined,
+    execOkReason: r.exec_ok_reason ?? undefined,
+    execOkBy: r.exec_ok_by ?? undefined,
     // How many of this task's comments the CURRENT viewer hasn't seen yet (not the thread's total
     // size) — see the unread_comment_count subquery below and task_comment_read's own comment.
     commentCount: Number(r.unread_comment_count ?? 0),
@@ -132,7 +139,7 @@ function toProjectTask(r: ProjectTaskRowDb) {
 // always resolves unambiguously regardless of how many rows (one or the whole table) it selects.
 // No task_comment_read row for this employee+task = they've never opened it, so every comment in it
 // still counts (the '1970-01-01' fallback is older than anything real).
-const SELECT_FIELDS = `id, project_id, title, description, status, priority, assignee_employee_ids, reviewer_employee_ids, creator_employee_id, start_date, due_date, due_time, progress, checklist, submission_note, submission_file_ids, review_note, blocked_reason, parent_task_id, is_important, review_stage, from_executive_id, visibility, relay_legs, relay_leg, accepted_at, phase_no, ack_status, ack_head_id, ack_reason, ack_at,
+const SELECT_FIELDS = `id, project_id, title, description, status, priority, assignee_employee_ids, reviewer_employee_ids, creator_employee_id, start_date, due_date, due_time, progress, checklist, submission_note, submission_file_ids, review_note, blocked_reason, parent_task_id, is_important, review_stage, from_executive_id, visibility, relay_legs, relay_leg, accepted_at, phase_no, ack_status, ack_head_id, ack_reason, ack_at, exec_ok, exec_ok_reason, exec_ok_by,
   (SELECT COUNT(*) FROM task_comment tc WHERE tc.task_id = project_task.id
      AND tc.created_at > COALESCE((SELECT tcr.last_read_at FROM task_comment_read tcr WHERE tcr.employee_id = ? AND tcr.task_id = project_task.id), '1970-01-01 00:00:00')
   ) AS unread_comment_count`;
@@ -245,6 +252,25 @@ async function ackHeadFor(creatorId: string): Promise<string | null> {
   return info?.receiver && info.receiver !== creatorId ? info.receiver : null;
 }
 
+// ตั้งค่าโครงการ (migration 067): with อนุมัติงานก่อนเริ่ม on, a new task in the project waits for an executive or
+// the project's delegate — unless one of them made it. Returns who to notify, or null when no approval is needed.
+async function execGateFor(projectId: string | null, creatorId: string): Promise<string[] | null> {
+  if (!projectId) return null;
+  const [[p]] = await pool.query<RowDataPacket[]>('SELECT task_approval, approval_delegate_id FROM project WHERE id = ?', [projectId]);
+  if (!p || !Number(p.task_approval)) return null;
+  if (p.approval_delegate_id === creatorId || (await isExecutiveActor(creatorId))) return null;
+  const [rows] = await pool.query<RowDataPacket[]>(`SELECT e.id FROM employee e LEFT JOIN login l ON l.employee_id = e.id WHERE e.account_type = 'executive' AND COALESCE(l.is_active, 1) = 1`);
+  return [...rows.map((r) => r.id as string), ...(p.approval_delegate_id ? [p.approval_delegate_id as string] : [])];
+}
+async function canExecApprove(projectId: string | null, me: string): Promise<boolean> {
+  if (await isExecutiveActor(me)) return true;
+  if (!projectId) return false;
+  const [[p]] = await pool.query<RowDataPacket[]>('SELECT approval_delegate_id FROM project WHERE id = ?', [projectId]);
+  return p?.approval_delegate_id === me;
+}
+const EXEC_WAIT_MESSAGE = 'งานนี้รอผู้บริหารอนุมัติก่อนเริ่ม';
+const EXEC_NO_MESSAGE = 'ผู้บริหารไม่อนุมัติงานนี้ · เริ่มหรือส่งงานไม่ได้จนกว่าจะเปลี่ยนเป็นอนุมัติ';
+
 // Turns ฝ่าย names (as the site knows them) into new legs to append after `lastDivisionId`. Error text on failure.
 async function buildNextLegs(names: unknown, lastDivisionId: string | null): Promise<RelayLeg[] | string> {
   const list = Array.isArray(names) ? names.filter((x): x is string => typeof x === 'string' && !!x.trim()) : [];
@@ -327,23 +353,25 @@ projectTasksRouter.post('/', async (req, res) => {
     const now = nowBangkokDateTime();
     // หัวหน้ารับทราบ: a public task made by someone who isn't a head/deputy/executive waits for their head (work goes on meanwhile).
     const ackHead = visibility === 'public' ? await ackHeadFor(req.actorId as string) : null;
+    const execGate = await execGateFor(projectId, req.actorId as string);
     await pool.query(
       `INSERT INTO project_task
          (id, project_id, title, description, status, priority, assignee_employee_ids, reviewer_employee_ids,
-          creator_employee_id, start_date, due_date, due_time, progress, checklist, parent_task_id, is_important, from_executive_id, visibility, relay_legs, relay_leg, ack_status, ack_head_id, ack_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          creator_employee_id, start_date, due_date, due_time, progress, checklist, parent_task_id, is_important, from_executive_id, visibility, relay_legs, relay_leg, ack_status, ack_head_id, ack_at, exec_ok, exec_ok_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id, projectId, t.title.trim(), t.description?.trim() || null, status, priority,
         assigneeIds.length ? JSON.stringify(assigneeIds) : null, reviewerIds.length ? JSON.stringify(reviewerIds) : null,
         req.actorId, t.startDate || null, t.dueDate || null, t.dueTime || null, t.progress ?? 0,
         checklist.length ? JSON.stringify(checklist) : null, parentTaskId, isImportant && visibility === 'public' ? 1 : 0, fromExecutiveId, visibility,
         relayLegs ? JSON.stringify(relayLegs) : null, relayLegs ? 0 : null,
-        ackHead ? 'wait' : null, ackHead, ackHead ? now : null, now, now,
+        ackHead ? 'wait' : null, ackHead, ackHead ? now : null, execGate ? 'wait' : null, execGate ? now : null, now, now,
       ]
     );
     // ระยะเวลาการทำงาน: who the task went to, so the waiting clock knows whose it is.
     await logTaskEvent(id, req.actorId, 'created', null, { ids: assigneeIds });
     if (ackHead) await notifyTask([ackHead], req.actorId as string, 'มีงานใหม่รอคุณรับทราบ', `งาน "${t.title.trim()}"`, projectId);
+    if (execGate) await notifyTask(execGate, req.actorId as string, 'มีงานรออนุมัติก่อนเริ่ม', `งาน "${t.title.trim()}" ในโครงการรอคุณอนุมัติ`, projectId);
 
     // (The old "first task turns a ร่าง project into กำลังดำเนินการ" was removed 2569-12-01: a project only
     // starts once an executive approves it — server/routes/project-approvals.ts.)
@@ -485,7 +513,7 @@ export async function logTaskEvent(taskId: string, actorId: string | undefined |
 }
 
 const ACTIONS = ['start', 'submit', 'withdraw', 'pass', 'approve', 'send_back', 'reopen', 'flag', 'unflag', 'close_self',
-  'cancel', 'reassign', 'request_extension', 'decide_extension', 'request_give_back', 'decide_give_back', 'make_public', 'move_to_project', 'add_relay', 'relay_back', 'accept', 'split', 'ack', 'ack_reject', 'ack_rerequest'] as const;
+  'cancel', 'reassign', 'request_extension', 'decide_extension', 'request_give_back', 'decide_give_back', 'make_public', 'move_to_project', 'add_relay', 'relay_back', 'accept', 'split', 'ack', 'ack_reject', 'ack_rerequest', 'exec_ok', 'exec_reject', 'exec_rerequest'] as const;
 type TaskAction = (typeof ACTIONS)[number];
 const ACK_BLOCKED_MESSAGE = 'หัวหน้าไม่อนุมัติงานนี้ · เริ่มหรือส่งงานไม่ได้จนกว่าหัวหน้าจะเปลี่ยนเป็นอนุมัติ';
 
@@ -519,7 +547,7 @@ export async function taskActionHandler(req: Request, res: Response) {
   if (!ACTIONS.includes(action)) return res.status(400).json({ message: 'ไม่รู้จักคำสั่งนี้' });
   try {
     const [[t]] = await pool.query<RowDataPacket[]>(
-      'SELECT id, project_id, status, assignee_employee_ids, reviewer_employee_ids, creator_employee_id, visibility, is_important, review_stage, from_executive_id, parent_task_id, submission_file_ids, relay_legs, relay_leg, accepted_at, ack_status, ack_head_id, title FROM project_task WHERE id = ?', [req.params.id]);
+      'SELECT id, project_id, status, assignee_employee_ids, reviewer_employee_ids, creator_employee_id, visibility, is_important, review_stage, from_executive_id, parent_task_id, submission_file_ids, relay_legs, relay_leg, accepted_at, ack_status, ack_head_id, exec_ok, title FROM project_task WHERE id = ?', [req.params.id]);
     if (!t) return res.status(404).json({ message: 'ไม่พบงานนี้' });
     const assigneesAll: string[] = t.assignee_employee_ids ? JSON.parse(t.assignee_employee_ids) : [];
     if (t.visibility === 'private' && t.creator_employee_id !== me && !assigneesAll.includes(me)) return res.status(404).json({ message: 'ไม่พบงานนี้' });
@@ -528,7 +556,8 @@ export async function taskActionHandler(req: Request, res: Response) {
     const isExec = await isExecutiveActor(me);
     const stage = t.status === 'review' ? (Number(t.review_stage) || 1) : 0;
     // ขั้นผู้บริหาร (แบบ ข): the assigning executive only; anyone executive when nobody assigned it.
-    const canApprove = isExec && (!t.from_executive_id || t.from_executive_id === me);
+    // ผู้แทนผู้บริหารของโครงการ (067) may also take the executive step — not on a task an executive handed down.
+    const canApprove = isExec ? (!t.from_executive_id || t.from_executive_id === me) : (!t.from_executive_id && (await canExecApprove(t.project_id, me)));
     const deny = (m: string) => res.status(403).json({ message: m });
     const conflict = (m: string) => res.status(409).json({ message: m });
     const set: Record<string, unknown> = {};
@@ -542,6 +571,8 @@ export async function taskActionHandler(req: Request, res: Response) {
     if (['start', 'submit', 'close_self', 'split'].includes(action) && t.project_id && isApprovalGated(await projectStatusOf(t.project_id))) return deny(TASK_BLOCKED_BY_APPROVAL_MESSAGE);
     // หัวหน้าไม่อนุมัติ (ข้อ 2): the task can't move on until the head changes their mind.
     if (t.ack_status === 'no' && ['start', 'submit', 'close_self', 'split', 'pass', 'approve'].includes(action)) return conflict(ACK_BLOCKED_MESSAGE);
+    // อนุมัติงานก่อนเริ่ม (067): nothing starts or is sent until an executive / the project's delegate says yes.
+    if ((t.exec_ok === 'wait' || t.exec_ok === 'no') && ['start', 'submit', 'close_self', 'split', 'pass', 'approve'].includes(action)) return conflict(t.exec_ok === 'no' ? EXEC_NO_MESSAGE : EXEC_WAIT_MESSAGE);
     switch (action) {
       // ── หัวหน้ารับทราบ (ข้อ 1–2) — the head asked (or any executive) answers; the creator/doer asks again ──
       case 'ack':
@@ -568,6 +599,34 @@ export async function taskActionHandler(req: Request, res: Response) {
           await notifyTask(people, me, 'หัวหน้าไม่อนุมัติงาน', `ไม่อนุมัติงาน ${quoted}: ${note}`, t.project_id, 'warning');
           kind = 'ack_rejected';
         }
+        break;
+      }
+      case 'exec_ok':
+      case 'exec_reject': {
+        if (!t.exec_ok) return conflict('งานนี้ไม่ต้องให้ผู้บริหารอนุมัติ');
+        if (!(await canExecApprove(t.project_id, me))) return deny('เฉพาะผู้บริหารหรือผู้แทนของโครงการนี้');
+        const people = [t.creator_employee_id, ...assignees];
+        if (action === 'exec_ok') {
+          if (t.exec_ok === 'ok') return conflict('อนุมัติงานนี้แล้ว');
+          set.exec_ok = 'ok'; set.exec_ok_reason = null; set.exec_ok_by = me; set.exec_ok_at = nowBangkokDateTime();
+          await notifyTask(people, me, 'งานได้รับอนุมัติให้เริ่มแล้ว', `งาน "${t.title}" เริ่มทำได้แล้ว`, t.project_id, 'success');
+          kind = 'exec_ok';
+        } else {
+          if (!note) return res.status(400).json({ message: 'กรุณาระบุเหตุผล' });
+          if (t.exec_ok === 'no') return conflict('ไม่อนุมัติงานนี้ไปแล้ว');
+          set.exec_ok = 'no'; set.exec_ok_reason = note; set.exec_ok_by = me; set.exec_ok_at = nowBangkokDateTime();
+          await notifyTask(people, me, 'ผู้บริหารไม่อนุมัติงาน', `ไม่อนุมัติงาน "${t.title}": ${note}`, t.project_id, 'warning');
+          kind = 'exec_rejected';
+        }
+        break;
+      }
+      case 'exec_rerequest': {
+        if (t.exec_ok !== 'no') return conflict('งานนี้ไม่ได้ถูกไม่อนุมัติ');
+        if (t.creator_employee_id !== me && !assignees.includes(me)) return deny('เฉพาะคนสร้างหรือผู้รับผิดชอบงานนี้');
+        set.exec_ok = 'wait'; set.exec_ok_at = nowBangkokDateTime();
+        const who = await execGateFor(t.project_id, '') ?? [];
+        await notifyTask(who, me, 'มีงานรออนุมัติก่อนเริ่ม', `แก้งาน "${t.title}" แล้วขออนุมัติใหม่`, t.project_id);
+        kind = 'exec_rerequested';
         break;
       }
       case 'ack_rerequest':
@@ -778,6 +837,11 @@ export async function taskActionHandler(req: Request, res: Response) {
             set.ack_status = 'wait'; set.ack_head_id = head; set.ack_at = nowBangkokDateTime();
             await notifyTask([head], me, 'มีงานใหม่รอคุณรับทราบ', `งาน "${t.title}"`, p.id);
           }
+        }
+        // อนุมัติงานก่อนเริ่ม (067): moving into a project that has it on = waits like a new task there.
+        if (!t.exec_ok) {
+          const gate = await execGateFor(p.id, me);
+          if (gate) { set.exec_ok = 'wait'; set.exec_ok_at = nowBangkokDateTime(); await notifyTask(gate, me, 'มีงานรออนุมัติก่อนเริ่ม', `งาน "${t.title}" ย้ายเข้าโครงการ รอคุณอนุมัติ`, p.id); }
         }
         kind = 'moved_to_project';
         break;

@@ -8,7 +8,7 @@ import {
   AuditLog,
 } from '../types';
 import { DEFAULT_ORG_DIVISIONS, OrgDivisionData } from '../data/orgStructure';
-import { ApiError, fetchCurrentUser, getAuthToken, clearAuthToken, setSessionExpiredHandler, fetchEmployees, createEmployee, updateEmployeeRemote, changeSelfPassword, deleteEmployeeRemote, fetchCredentials, createCredential, updateCredentialRemote, deleteCredentialRemote, fetchProjects, createProject, updateProjectRemote, deleteProjectRemote, CreateProjectPayload, fetchMeetings, createMeeting, updateMeetingRemote, fetchProjectTasks, createProjectTask, updateProjectTaskRemote, deleteProjectTaskRemote, fetchProjectCustomStatuses, createProjectCustomStatus, deleteProjectCustomStatusRemote, fetchNotifications, createNotification, markNotificationRead, markAllNotificationsRead, CreateNotificationPayload, fetchChangeRequests, createChangeRequest, decideChangeRequest, ChangeRequest, fetchDocuments, createDocument, updateDocumentRemote, deleteDocumentRemote, fetchOrgStructure, addOrgDivision, renameOrgDivision, deleteOrgDivision, addOrgSection, renameOrgSection, deleteOrgSection, fetchAuditLogs, createAuditLog, fetchProjectCustomTypes, createProjectCustomType, deleteProjectCustomTypeRemote, fetchDeadlineReminders, setDeadlineReminderRemote, submitProjectApproval, withdrawProjectApproval, approveProject, rejectProject, taskActionRemote, saveMeetingNotesRemote, sendMeetingNotesRemote, TaskActionName, TaskActionBody, setDivisionHeadsRemote, handoverEmployeeRemote, projectApprovalStep, fetchProjectRequests, ProjectApprovalStep, ProjectApprovalLog, setEmployeeActiveRemote, HandoverSummary } from '../lib/api';
+import { ApiError, fetchCurrentUser, getAuthToken, clearAuthToken, setSessionExpiredHandler, fetchEmployees, createEmployee, updateEmployeeRemote, changeSelfPassword, deleteEmployeeRemote, fetchCredentials, createCredential, updateCredentialRemote, deleteCredentialRemote, fetchProjects, createProject, updateProjectRemote, deleteProjectRemote, CreateProjectPayload, fetchMeetings, createMeeting, updateMeetingRemote, fetchProjectTasks, createProjectTask, updateProjectTaskRemote, deleteProjectTaskRemote, fetchProjectCustomStatuses, createProjectCustomStatus, deleteProjectCustomStatusRemote, fetchNotifications, createNotification, markNotificationRead, markAllNotificationsRead, CreateNotificationPayload, fetchChangeRequests, createChangeRequest, decideChangeRequest, ChangeRequest, fetchDocuments, createDocument, updateDocumentRemote, deleteDocumentRemote, fetchOrgStructure, addOrgDivision, renameOrgDivision, deleteOrgDivision, addOrgSection, renameOrgSection, deleteOrgSection, fetchAuditLogs, createAuditLog, fetchProjectCustomTypes, createProjectCustomType, deleteProjectCustomTypeRemote, fetchDeadlineReminders, setDeadlineReminderRemote, submitProjectApproval, withdrawProjectApproval, approveProject, rejectProject, taskActionRemote, saveMeetingNotesRemote, sendMeetingNotesRemote, TaskActionName, TaskActionBody, setDivisionHeadsRemote, handoverEmployeeRemote, projectApprovalStep, fetchProjectRequests, ProjectApprovalStep, ProjectApprovalLog, setEmployeeActiveRemote, HandoverSummary, updateProjectSettings } from '../lib/api';
 import { nowTimestamp, formatThaiDateShort } from '../lib/datetime';
 import {
   ReminderMap,
@@ -120,6 +120,7 @@ interface AppDataContextValue {
   handleRefreshAccountData: () => Promise<void>;
   handleAddProject: (payload: CreateProjectPayload) => Promise<ProjectRow & { folderCreated: boolean }>;
   handleUpdateProject: (id: string, updates: Partial<ProjectRow>) => Promise<void>;
+  handleProjectSettings: (id: string, s: { taskApproval: boolean; approvalDelegateId: string | null }) => Promise<void>;
   handleProjectApproval: (id: string, step: ProjectApprovalStep, text?: string) => Promise<void>;
   /** ผู้บริหาร: pending close / reopen requests (latest log row per project). Empty for everyone else. */
   projectRequests: ProjectApprovalLog[];
@@ -868,6 +869,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       });
   };
 
+  // ตั้งค่าโครงการ (sql/067) — turning approval off lets waiting tasks go ahead, so reload tasks too.
+  const handleProjectSettings = async (id: string, s: { taskApproval: boolean; approvalDelegateId: string | null }) => {
+    const updated = await updateProjectSettings(id, s);
+    setProjects((prev) => prev.map((p) => (p.id === id ? updated : p)));
+    if (!s.taskApproval) setProjectTasks(await fetchProjectTasks());
+  };
+
   const handleUpdateProject = async (id: string, updates: Partial<ProjectRow>) => {
     const before = projects.find((p) => p.id === id);
     const updated = await updateProjectRemote(id, updates, currentUser?.id ?? '');
@@ -1084,7 +1092,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     };
     const base = { linkType: 'project' as const, linkId: updated.projectId };
     const execs = employees.filter((e) => e.accountType === 'executive').map((e) => e.id);
-    const approvers = updated.fromExecutiveId ? [updated.fromExecutiveId] : execs;
+    const delegateId = projects.find((p) => p.id === updated.projectId)?.approvalDelegateId;
+    const approvers = updated.fromExecutiveId ? [updated.fromExecutiveId] : [...execs, ...(delegateId ? [delegateId] : [])];
     if (action === 'submit') notifyEach(updated.reviewerEmployeeIds, { ...base, title: 'มีงานรอตรวจ', category: 'review', type: 'warning', message: `งาน "${updated.title}" ในโครงการ ${projectTitle} ถูกส่งมาให้ตรวจแล้ว` });
     if ((action === 'pass' || action === 'flag') && updated.reviewStage === 2) notifyEach(approvers, { ...base, title: 'มีงานรออนุมัติ', category: 'review', type: 'warning', message: `งานสำคัญ "${updated.title}" ในโครงการ ${projectTitle} รอคุณอนุมัติ` });
     if (updated.status === 'done' && (action === 'pass' || action === 'approve')) notifyEach(updated.assigneeEmployeeIds, { ...base, title: 'งานของคุณผ่านการตรวจแล้ว', category: 'review', type: 'success', message: `งาน "${updated.title}" ในโครงการ ${projectTitle} ผ่านการตรวจเรียบร้อย` });
@@ -1612,6 +1621,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     handleDeleteEmployee,
     handleAddProject,
     handleUpdateProject,
+    handleProjectSettings,
     handleProjectApproval,
     projectRequests,
     handleDeleteProject,

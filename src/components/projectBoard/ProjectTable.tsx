@@ -1,4 +1,7 @@
-import { ChevronRight, Trash2 } from 'lucide-react';
+import { ChevronRight, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import ProjectSettingsModal from './ProjectSettingsModal';
+import { useAppData } from '../../context/AppDataContext';
 import { Employee } from '../../types';
 import { ProjectRow } from './types';
 import { STATUS_DOT, STATUS_LABEL, STATUS_PILL } from './statusMeta';
@@ -32,8 +35,13 @@ export function StatusPill({ status, late }: { status: string; late?: boolean })
 // SYNCZAG mockup (2569-11-26): the whole row opens the project — no "ดูรายละเอียด" column.
 // Rendered bare: ProjectBoard wraps it in the same card as the tabs and toolbar.
 export default function ProjectTable({ rows, employees, onViewDetail, canDelete, onDelete }: ProjectTableProps) {
+  // ตั้งค่าโครงการ (ผู้บริหาร) — the gear beside the delete button.
+  const { currentUser } = useAppData();
+  const isExec = currentUser?.accountType === 'executive';
+  const [settingsFor, setSettingsFor] = useState<ProjectRow | null>(null);
   return (
     <>
+      {settingsFor && <ProjectSettingsModal project={rows.find((r) => r.id === settingsFor.id) ?? settingsFor} onClose={() => setSettingsFor(null)} />}
       {/* Phone: code + name + status as tappable rows. */}
       <ul className="md:hidden divide-y divide-line">
         {rows.map((row) => (
@@ -59,7 +67,7 @@ export default function ProjectTable({ rows, employees, onViewDetail, canDelete,
             <col className="w-[14%]" />
             <col className="w-[13%]" />
             <col className="w-[10%]" />
-            {canDelete && <col className="w-[4%]" />}
+            {canDelete && <col className={isExec ? "w-[84px]" : "w-[4%]"} />}
           </colgroup>
           <thead>
             <tr className="text-left text-[12px] font-medium text-ink-3 bg-soft border-y border-line whitespace-nowrap">
@@ -101,7 +109,15 @@ export default function ProjectTable({ rows, employees, onViewDetail, canDelete,
                   </td>
                   <td className={`px-3 py-3.5 whitespace-nowrap text-center text-[12.5px] ${overdue ? 'font-semibold text-[#B42318]' : 'text-ink-2'}`}>{row.endDate ?? 'ยังไม่กำหนด'}</td>
                   {canDelete && (
-                    <td className="pr-3 py-3.5 text-center">
+                    <td className="pr-3 py-3.5 text-center whitespace-nowrap">
+                      {isExec && (
+                        <Tooltip content="ตั้งค่าโครงการ">
+                          <button type="button" onClick={(e) => { e.stopPropagation(); setSettingsFor(row); }} aria-label={`ตั้งค่าโครงการ ${row.title}`}
+                            className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-ink-3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-ink hover:bg-soft cursor-pointer transition">
+                            <SlidersHorizontal size={15} />
+                          </button>
+                        </Tooltip>
+                      )}
                       <Tooltip content="ลบโครงการ">
                         <button
                           type="button"

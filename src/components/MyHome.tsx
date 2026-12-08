@@ -29,7 +29,7 @@ import ProgressBar from './dashboard/ProgressBar';
 import MeetingDetailModal from './projectBoard/MeetingDetailModal';
 import { openTaskPopup } from '../lib/taskPopup';
 import { meetingProvider } from './projectBoard/ProjectMeetingsTab';
-import { AckInbox } from './projectBoard/TaskAck';
+import { AckInbox, ExecApprovalInbox } from './projectBoard/TaskAck';
 import { CompanyTags } from './ui/CompanyTags';
 import { useOpenNotification } from '../lib/useOpenNotification';
 
@@ -451,6 +451,7 @@ function EmployeeHome() {
 
       <ChangeRequestQueue />
       <AckInbox />
+      <ExecApprovalInbox />
 
       {/* Two columns that end together: the shorter side's last card takes the remainder. */}
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] gap-3.5 items-stretch">

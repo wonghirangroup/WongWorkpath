@@ -3,7 +3,7 @@ import { consumeAddTask } from '../../lib/createIntent';
 import { motion } from 'motion/react';
 import { TabFade } from '../Motion';
 import { useNavigate } from 'react-router-dom';
-import { Settings2, FolderOpen, CheckCircle2, RotateCcw, Clock, Lock, X, ListChecks, Users2, Plus, Pencil, ArrowRight, BarChart3, Building2, CalendarDays, Flag, Gauge, LayoutGrid, Target, User as UserIcon, UserPlus, Wallet, type LucideIcon } from 'lucide-react';
+import { Settings2, SlidersHorizontal, FolderOpen, CheckCircle2, RotateCcw, Clock, Lock, X, ListChecks, Users2, Plus, Pencil, ArrowRight, BarChart3, Building2, CalendarDays, Flag, Gauge, LayoutGrid, Target, User as UserIcon, UserPlus, Wallet, type LucideIcon } from 'lucide-react';
 import { Employee, Meeting, LinkedDoc } from '../../types';
 import { ProjectRow, ProjectTaskItem, ProjectTaskStatus, CustomProjectStatus, CustomProjectType } from './types';
 import { STATUS_DOT, TASK_STATUS_LABEL, TASK_STATUS_COLOR, TASK_SUMMARY_ORDER, TASK_STATUS_ICON, resolveTaskDisplayStatus } from './statusMeta';
@@ -38,6 +38,7 @@ import PeopleCell from './PeopleCell';
 import PendingRequestCard from './PendingRequestCard';
 import DeleteRequestModal, { DeleteRequestTarget } from './DeleteRequestModal';
 import { CompanyTags } from '../ui/CompanyTags';
+import ProjectSettingsModal from './ProjectSettingsModal';
 import { PriorityBadge } from './PriorityPicker';
 
 type DetailTab = 'overview' | 'tasks' | 'team' | 'meetings' | 'phase' | 'timeline';
@@ -387,6 +388,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
   );
 
   const [manageOpen, setManageOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const manageRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!manageOpen) return;
@@ -489,6 +491,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
                   {[
                     { icon: UserPlus, label: 'เพิ่มสมาชิก', on: () => setIsAddOwnerOpen(true) },
                     { icon: Pencil, label: 'แก้ไขโครงการ', on: () => setIsEditProjectOpen(true) },
+                    ...(isExecutive ? [{ icon: SlidersHorizontal, label: 'ตั้งค่าโครงการ', on: () => setSettingsOpen(true) }] : []),
                     ...(canAskClose ? [{ icon: CheckCircle2, label: isExecutive ? 'ปิดโครงการ' : 'ส่งปิดโครงการ', on: () => approvalStep('close_request', isExecutive ? 'ปิดโครงการนี้?' : 'ส่งปิดโครงการให้ผู้บริหารอนุมัติ?') }] : []),
                     ...(isClosed ? [{ icon: RotateCcw, label: isExecutive ? 'เปิดโครงการอีกครั้ง' : 'ขอเปิดโครงการอีกครั้ง', on: () => approvalStep('reopen', isExecutive ? 'เปิดโครงการอีกครั้ง?' : 'ส่งคำขอเปิดโครงการอีกครั้ง?') }] : []),
                   ].map(({ icon: Icon, label, on }) => (
@@ -802,6 +805,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
 
       {taskModal}
       <DeleteRequestModal target={deleteReasonTarget} onClose={() => setDeleteReasonTarget(null)} />
+      {settingsOpen && <ProjectSettingsModal project={row} onClose={() => setSettingsOpen(false)} />}
 
       <EditProjectModal
         isOpen={isEditProjectOpen}

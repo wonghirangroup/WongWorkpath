@@ -69,6 +69,8 @@ export interface ProjectRow {
   parentProjectId?: string;
   templateId?: string; // แม่แบบการส่งงานที่ใช้ตอนสร้าง (server sql/055)
   companyIds?: string[]; // บริษัท (server sql/066) — แท็ก มีได้หลายบริษัท
+  taskApproval?: boolean; // ตั้งค่าโครงการ (sql/067): งานใหม่ต้องรอผู้บริหาร/ผู้แทนอนุมัติก่อนเริ่ม
+  approvalDelegateId?: string; // ผู้แทนผู้บริหาร เฉพาะโครงการนี้
   approvedAt?: string; // ผู้บริหารอนุมัติล่าสุดเมื่อ (project_approval_log) — ระยะเวลาการทำงานเริ่มนับดองไม่ก่อนนี้
 }
 
@@ -145,6 +147,10 @@ export interface ProjectTaskItem {
   ackHeadId?: string;
   ackReason?: string;
   ackAt?: string;
+  // ตั้งค่าโครงการ → อนุมัติงานก่อนเริ่ม (server migration 067): wait / ok / no — undefined = not needed.
+  execOk?: 'wait' | 'ok' | 'no';
+  execOkReason?: string;
+  execOkBy?: string;
   // Phase (server migration 060): the closed phase this task was filed under — undefined = the current one.
   phaseNo?: number;
   // Create only: ฝ่าย names to hand the task on to after the doer's own (the server builds relayLegs).
