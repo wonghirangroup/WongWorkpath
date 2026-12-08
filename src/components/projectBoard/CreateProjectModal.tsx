@@ -844,26 +844,7 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
                           onChange={setAssigneeIds}
                           placeholder="ค้นหาแล้วเลือกเพิ่มได้หลายคน..."
                         />
-                        {assigneeEmps.length > 0 && (
-                          <div className="mt-2 space-y-1.5">
-                            {assigneeEmps.map((emp) => (
-                              <div key={emp.id} className="flex items-center gap-2">
-                                <Tooltip content={displayName(emp)}>
-                                  <span className="text-[11px] text-[#6F6F6F] w-20 truncate shrink-0">
-                                    {displayName(emp)}
-                                  </span>
-                                </Tooltip>
-                                <input
-                                  type="text"
-                                  placeholder="หน้าที่ในโครงการนี้..."
-                                  value={memberDuties[emp.id] ?? ''}
-                                  onChange={(e) => setMemberDuties((prev) => ({ ...prev, [emp.id]: e.target.value }))}
-                                  className="flex-1 p-1.5 text-xs border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
-                                />
-                              </div>
-                            ))}
-                          </div>
-                        )}
+                        {/* หน้าที่ในโครงการ inputs removed 2569-12-08 (ผู้ใช้) */}
                       </div>
 
                       <div className="grid grid-cols-2 gap-3">

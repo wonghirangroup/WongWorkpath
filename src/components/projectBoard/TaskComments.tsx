@@ -7,6 +7,7 @@ import { useAppData } from '../../context/AppDataContext';
 import { formatRelativeTimeTh } from '../../lib/datetime';
 import { canManageEmployees } from '../../lib/permissions';
 import { fetchTaskComments, createTaskComment, deleteTaskCommentRemote, ApiError } from '../../lib/api';
+import { takeTaskComments } from '../../lib/taskDetailCache';
 
 // A task's "ความคิดเห็น" thread — shared by TaskDetailModal (popup) and TaskDetailView (full page).
 // Open to anyone who can see the task (reading is company-wide), not gated behind task ownership.
@@ -26,6 +27,9 @@ export default function TaskComments({ taskId, employees, maxHeightClass = 'max-
 
   useEffect(() => {
     let cancelled = false;
+    // Already loaded by the task popup before it opened (lib/taskDetailCache) — use that, no second fetch.
+    const ready = takeTaskComments(taskId);
+    if (ready) { setComments(ready); setLoading(false); handleTaskCommentCountChange(taskId, 0); return; }
     setLoading(true);
     fetchTaskComments(taskId)
       .then((rows) => {

@@ -150,7 +150,8 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
   // that click deletes right away or has to go through the same request/approve flow as everyone
   // else editing an owned project — the two checks are independent (see the plan's design decision 3).
   const deleteTargetProject = deleteTarget ? projects.find((p) => p.id === deleteTarget.id) : undefined;
-  const deleteCanDirectly = !deleteTargetProject || isExecutive || isOwner(resolveValidIds(deleteTargetProject.ownerEmployeeIds, employees), currentUserId);
+  const isSuper = useAppData().currentUser?.accountType === 'superadmin';
+  const deleteCanDirectly = !deleteTargetProject || isExecutive || isSuper || isOwner(resolveValidIds(deleteTargetProject.ownerEmployeeIds, employees), currentUserId);
   const deletePendingRequest = deleteTarget
     ? changeRequests.find((r) => r.entityType === 'project' && r.entityId === deleteTarget.id && r.status === 'pending')
     : undefined;

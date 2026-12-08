@@ -29,6 +29,8 @@ import ProgressBar from './dashboard/ProgressBar';
 import MeetingDetailModal from './projectBoard/MeetingDetailModal';
 import { openTaskPopup } from '../lib/taskPopup';
 import { meetingProvider } from './projectBoard/ProjectMeetingsTab';
+import { AckInbox } from './projectBoard/TaskAck';
+import { useOpenNotification } from '../lib/useOpenNotification';
 
 // "หน้าของฉัน" — the personal home page after login. It only SUMMARISES and NAVIGATES: every number
 // comes from the same project/task data as the rest of the app (lib/myWork.ts holds the bucket rules
@@ -341,6 +343,7 @@ export default function MyHome() {
 function EmployeeHome() {
   const { currentUser, projects, projectTasks, meetings, notifications, employees, setTaskSelectedProjectId, handleMarkNotificationRead } = useAppData();
   const navigate = useNavigate();
+  const openNotification = useOpenNotification();
   const me = currentUser?.id ?? '';
   const today = todayISO();
   const [viewingMeeting, setViewingMeeting] = useState<Meeting | null>(null);
@@ -445,6 +448,7 @@ function EmployeeHome() {
       </section>
 
       <ChangeRequestQueue />
+      <AckInbox />
 
       {/* Two columns that end together: the shorter side's last card takes the remainder. */}
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] gap-3.5 items-stretch">
@@ -523,7 +527,7 @@ function EmployeeHome() {
               <ul className="px-2 pb-2">
                 {recent.map((n) => (
                   <li key={n.id}>
-                    <button type="button" onClick={() => { if (!n.read) handleMarkNotificationRead(n.id); navigate(`/notifications/${encodeURIComponent(n.id)}`); }}
+                    <button type="button" onClick={() => openNotification(n)}
                       className="group w-full text-left rounded-[10px] px-2.5 py-2.5 hover:bg-soft cursor-pointer flex items-start gap-2.5">
                       <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${n.read ? 'bg-line-2' : 'bg-brand'}`} aria-label={n.read ? undefined : 'ยังไม่อ่าน'} />
                       <span className="min-w-0 flex-1">

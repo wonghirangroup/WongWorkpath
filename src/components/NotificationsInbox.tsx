@@ -7,6 +7,7 @@ import { LinkedDoc } from '../types';
 import { formatThaiDateTimeShort } from '../lib/datetime';
 import { KIND_VISUAL, NotifDetail, buildDetail, fileSize, fileTag, notificationTarget, toggleStar, useStars } from '../lib/notificationDetail';
 import EmployeeAvatar from './EmployeeAvatar';
+import { useOpenNotification } from '../lib/useOpenNotification';
 
 // การแจ้งเตือน — a mail-style inbox (/notifications) and a reading page (/notifications/:id).
 // Read state is the server's (shared with the bell panel); stars are this browser's only for now.
@@ -63,6 +64,7 @@ function BackHeader({ crumb, title, subtitle, onBack }: { crumb: string; title: 
 // ── (2) Inbox ───────────────────────────────────────────────────────────────────────────────────
 export function NotificationsList() {
   const navigate = useNavigate();
+  const openNotification = useOpenNotification();
   const { handleMarkAllNotificationsRead, handleMarkNotificationRead, currentUser } = useAppData();
   const details = useDetails();
   const stars = useStars();
@@ -74,7 +76,7 @@ export function NotificationsList() {
     starred: details.filter((d) => stars.includes(d.n.id)).length,
   };
   const shown = details.filter((d) => tab === 'all' || (tab === 'unread' ? !d.n.read : tab === 'files' ? d.files.length > 0 : stars.includes(d.n.id)));
-  const open = (d: NotifDetail) => { if (!d.n.read) handleMarkNotificationRead(d.n.id); navigate(`/notifications/${encodeURIComponent(d.n.id)}`, { state: { dir: 'forward' } }); };
+  const open = (d: NotifDetail) => openNotification(d.n);
 
   return (
     <Slide k="list">
@@ -192,8 +194,12 @@ export function NotificationReader() {
   const go = (i: number) => { const t = details[i]; if (t) navigate(`/notifications/${encodeURIComponent(t.n.id)}`, { replace: true, state: { dir: i < index ? 'back' : 'forward' } }); };
   const v = KIND_VISUAL[d.kind];
   const starred = stars.includes(d.n.id);
-  const openProject = () => { if (d.project) { setTaskSelectedProjectId(d.project.id); navigate(d.task ? `/tasks?task=${encodeURIComponent(d.task.id)}` : '/tasks'); } };
-  const primary = !d.project ? null
+  // The button at the bottom goes to whatever the notification is about — task (popup), meeting or project (ผู้ใช้ 2569-12-08:
+  // LINE opens this page first, like an e-mail, then this button takes you there).
+  const target = notificationTarget(d, { projectTasks, meetings });
+  const openProject = () => { if (!target) return; if (d.project && target.startsWith('/tasks')) setTaskSelectedProjectId(d.project.id); navigate(target); };
+  const primary = !target ? null
+    : d.kind === 'meeting' ? 'ดูนัดประชุม'
     : d.kind === 'review' ? 'ไปตรวจงานนี้' : d.kind === 'revise' ? 'แก้ไขงาน' : d.task ? 'ไปที่งานนี้' : 'ไปที่โครงการ';
   const paragraphs = [d.n.message, d.quote && `เหตุผลจากผู้ตรวจ: ${d.quote}`, d.dueLabel].filter(Boolean) as string[];
 

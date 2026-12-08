@@ -10,6 +10,8 @@ export interface ActorContext {
   isExecutive: boolean;
   // admin / superadmin / executive — the accounts that reach Employee Management.
   isAdminLike: boolean;
+  // superadmin: every project's Drive files (edit/delete anything — req 2569-12-03 ข้อ 4). Not ส่วนตัว files, not the vault.
+  isSuperadmin: boolean;
   // Projects this person owns or is a member of ("รับผิดชอบ"). Empty for executives, who see every
   // project — use canSeeProject rather than reading this directly.
   projectIds: Set<string>;
@@ -29,7 +31,7 @@ export async function loadActorContext(actorId: string): Promise<ActorContext> {
     }
   }
   const isAdminLike = isExecutive || employee?.account_type === 'admin' || employee?.account_type === 'superadmin';
-  return { id: actorId, department: employee?.department ?? null, isExecutive, isAdminLike, projectIds };
+  return { id: actorId, department: employee?.department ?? null, isExecutive, isAdminLike, isSuperadmin: employee?.account_type === 'superadmin', projectIds };
 }
 
 export function canSeeProject(ctx: ActorContext, projectId: string | null | undefined): boolean {
@@ -46,7 +48,7 @@ export function canAddToProject(ctx: ActorContext, projectId: string | null | un
 // A doc scoped 'ส่วนตัว' belongs to whoever created it and nobody else — not even an executive. A
 // doc scoped 'โครงการ' belongs to that project's people (executives see every project).
 export function canSeeDocument(ctx: ActorContext, doc: { scope: string; creator_employee_id: string | null; project_id: string | null }): boolean {
-  return doc.scope === 'ส่วนตัว' ? doc.creator_employee_id === ctx.id : canSeeProject(ctx, doc.project_id);
+  return doc.scope === 'ส่วนตัว' ? doc.creator_employee_id === ctx.id : Boolean(doc.project_id && ctx.isSuperadmin) || canSeeProject(ctx, doc.project_id);
 }
 
 // 'ส่วนตัว' only to its creator; 'ทีม' to the same department (executives: every team); 'โครงการ' to

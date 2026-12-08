@@ -3,7 +3,7 @@ import { consumeAddTask } from '../../lib/createIntent';
 import { motion } from 'motion/react';
 import { TabFade } from '../Motion';
 import { useNavigate } from 'react-router-dom';
-import { Settings2, CheckCircle2, RotateCcw, Clock, Lock, X, ListChecks, Users2, Plus, Pencil, ArrowRight, BarChart3, Building2, CalendarDays, Flag, Gauge, LayoutGrid, Target, User as UserIcon, UserPlus, Wallet, type LucideIcon } from 'lucide-react';
+import { Settings2, FolderOpen, CheckCircle2, RotateCcw, Clock, Lock, X, ListChecks, Users2, Plus, Pencil, ArrowRight, BarChart3, Building2, CalendarDays, Flag, Gauge, LayoutGrid, Target, User as UserIcon, UserPlus, Wallet, type LucideIcon } from 'lucide-react';
 import { Employee, Meeting, LinkedDoc } from '../../types';
 import { ProjectRow, ProjectTaskItem, ProjectTaskStatus, CustomProjectStatus, CustomProjectType } from './types';
 import { STATUS_DOT, TASK_STATUS_LABEL, TASK_STATUS_COLOR, TASK_SUMMARY_ORDER, TASK_STATUS_ICON, resolveTaskDisplayStatus } from './statusMeta';
@@ -165,9 +165,11 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
   // the modal itself decides between saving directly and filing a change request.
   const [isAddOwnerOpen, setIsAddOwnerOpen] = useState(false);
   const [taskFilter, setTaskFilter] = useState<TaskFilter>('all');
-  const { handleProjectApproval } = useAppData();
+  const { handleProjectApproval, setDocCurrentFolderId, currentUser } = useAppData();
+  const isSuper = currentUser?.accountType === 'superadmin';
   // Short notice above the tabs (project requests, delete-request clash, …).
   const [handoffNotice, setHandoffNotice] = useState('');
+  const [makingFolder, setMakingFolder] = useState(false);
   // อนุมัติโครงการ: until ผู้บริหาร approves, tasks can be planned but not started or submitted.
   const projectGated = isApprovalGated(row.status);
   // Planning stays open while the project waits for approval (the server keeps those tasks at ยังไม่เริ่ม).
@@ -249,7 +251,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
   const deleteTaskFlow = async (t: ProjectTaskItem) => {
     const pending = !t.parentTaskId && changeRequests.some((r) => r.entityType === 'project_task' && r.entityId === t.id && r.status === 'pending');
     if (pending) { setHandoffNotice('งานนี้มีคำขอลบรออนุมัติอยู่แล้ว'); return; }
-    const requiresReason = !isExecutive && !t.parentTaskId && !isOwner(resolveValidIds(t.assigneeEmployeeIds, employees), currentUserId);
+    const requiresReason = !isExecutive && !isSuper && !t.parentTaskId && !isOwner(resolveValidIds(t.assigneeEmployeeIds, employees), currentUserId);
     if (requiresReason) {
       setDeleteReasonTarget({ label: 'ลบงาน', itemLabel: t.title, onConfirm: (reason) => onRequestChange('project_task', t.id, 'delete', undefined, reason) });
       return;
@@ -445,7 +447,33 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
               </button>
             )}
             <span className="text-[12.5px] text-ink-3 tabular-nums">งานเสร็จ {doneCount}/{counts.total}</span>
-            <div className="relative ml-auto" ref={manageRef}>
+            {/* req 2569-12-03 ข้อ 3: ไป Drive โฟลเดอร์ของโครงการนี้เลย (เฉพาะเมื่อมีโฟลเดอร์และคนนี้เห็นได้) */}
+            {/* 2569-12-08 (ผู้ใช้): shown on every project — no folder yet = the owner/ผู้บริหาร/superadmin's click makes one named after the project. */}
+            {(() => {
+              const folderSeen = !!row.docFolderId && documents.some((d) => d.id === row.docFolderId);
+              const canMake = !row.docFolderId && (isExecutive || isSuper || isOwner(resolveValidIds(row.ownerEmployeeIds ?? [], employees), currentUserId));
+              const off = !folderSeen && !canMake;
+              const hint = off ? (row.docFolderId ? 'คุณไม่มีสิทธิ์เปิดโฟลเดอร์นี้' : 'ยังไม่มีโฟลเดอร์เอกสาร · เจ้าของโครงการกดสร้างได้') : canMake ? 'สร้างโฟลเดอร์เอกสารของโครงการนี้แล้วเปิด' : undefined;
+              const open = async () => {
+                if (folderSeen) { setDocCurrentFolderId(row.docFolderId!); navigate('/docs', { state: { fromProjectId: row.id } }); return; }
+                if (!canMake || makingFolder) return;
+                setMakingFolder(true);
+                try {
+                  const id = await onCreateFolder(row.title, null, undefined, row.id);
+                  await onUpdateProject({ docFolderId: id });
+                  setDocCurrentFolderId(id); navigate('/docs', { state: { fromProjectId: row.id } });
+                } catch (err) {
+                  setHandoffNotice(err instanceof Error ? err.message : 'สร้างโฟลเดอร์ไม่สำเร็จ');
+                } finally { setMakingFolder(false); }
+              };
+              return (
+                <button type="button" onClick={open} disabled={off || makingFolder} title={hint}
+                  className="ml-auto inline-flex items-center gap-1.5 h-10 px-4 rounded-[10px] border border-line-2 bg-white text-ink text-[13.5px] font-semibold hover:bg-soft cursor-pointer disabled:cursor-not-allowed disabled:text-ink-3 disabled:hover:bg-white">
+                  <FolderOpen size={15} /> {makingFolder ? 'กำลังสร้างโฟลเดอร์…' : 'เอกสารโครงการ'}
+                </button>
+              );
+            })()}
+            <div className="relative" ref={manageRef}>
               <button type="button" onClick={() => setManageOpen((v) => !v)} aria-haspopup="menu" aria-expanded={manageOpen}
                 className="inline-flex items-center gap-1.5 h-10 px-4 rounded-[10px] border border-line-2 bg-white text-ink text-[13.5px] font-semibold hover:bg-soft cursor-pointer">
                 <Settings2 size={15} /> จัดการโครงการ

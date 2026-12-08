@@ -34,6 +34,21 @@ export async function isExecutiveActor(actorId: string | undefined | null): Prom
   return row?.account_type === 'executive';
 }
 
+// superadmin (req 2569-12-03 ข้อ 4): edits and deletes anything directly, like ผู้บริหาร — but never other people's
+// private tasks/meetings (those routes answer 404 first), never the password vault, and never workflow steps
+// (ตรวจ/อนุมัติ/ส่งงานแทน — ผู้ใช้เลือก 8 ธ.ค.). Use this only on edit/delete gates.
+export async function isSuperadminActor(actorId: string | undefined | null): Promise<boolean> {
+  if (!actorId) return false;
+  const [[row]] = await pool.query<RowDataPacket[]>('SELECT account_type FROM employee WHERE id = ?', [actorId]);
+  return row?.account_type === 'superadmin';
+}
+/** ผู้บริหาร or superadmin — may edit/delete without the owner's approval. */
+export async function canOverrideActor(actorId: string | undefined | null): Promise<boolean> {
+  if (!actorId) return false;
+  const [[row]] = await pool.query<RowDataPacket[]>('SELECT account_type FROM employee WHERE id = ?', [actorId]);
+  return row?.account_type === 'executive' || row?.account_type === 'superadmin';
+}
+
 // Anyone who can reach Employee Management's full view (admin/superadmin/executive) — mirrors the
 // client's canManageEmployees. Decides employee-entity change requests (name/nickname changes).
 export async function isEmployeeManagerActor(actorId: string | undefined | null): Promise<boolean> {

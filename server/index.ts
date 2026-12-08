@@ -19,9 +19,11 @@ import { reviewTemplatesRouter } from './routes/review-templates.ts';
 import { projectApprovalsRouter } from './routes/project-approvals.ts';
 import { projectPhasesRouter } from './routes/project-phases.ts';
 import { lineCallback, lineRouter } from './routes/line.ts';
+import { lineWebhook } from './routes/lineWebhook.ts';
 import { startDeadlineScheduler } from './lib/deadlineScheduler.ts';
 import { assertDbConnection } from './db.ts';
 import { requireAuth } from './lib/auth.ts';
+import { auditMiddleware } from './lib/auditTrail.ts';
 
 const app = express();
 const port = Number(process.env.PORT ?? 4000);
@@ -34,6 +36,8 @@ app.use(cors({ origin: corsOrigin }));
 // Raised from 2mb to cover Doc Vault's own 3MB raw-file cap (MAX_FILE_BYTES in DocVault.tsx) once
 // base64-encoded (~37% inflation, so ~4.1mb) plus the rest of the JSON payload — 2mb was already
 // tight for an avatar upload and would silently reject a near-cap file attachment.
+// LINE webhook (card buttons): needs the raw body to check LINE's signature, so it sits before express.json.
+app.post('/api/line/webhook', express.raw({ type: '*/*', limit: '1mb' }), lineWebhook);
 app.use(express.json({ limit: '6mb' }));
 
 app.get('/api/health', async (_req, res) => {
@@ -51,6 +55,8 @@ app.use('/api/auth', authRouter);
 // LINE Login sends the browser back here — public, the signed state says who started it.
 app.get('/api/line/callback', lineCallback);
 app.use('/api', requireAuth);
+// บันทึกกิจกรรม: every successful add / edit / delete below is logged with before → after (server/lib/auditTrail.ts).
+app.use('/api', auditMiddleware);
 app.use('/api/employees', employeesRouter);
 app.use('/api/credentials', credentialsRouter);
 app.use('/api/projects', projectsRouter);

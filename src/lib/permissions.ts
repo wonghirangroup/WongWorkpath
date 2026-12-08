@@ -33,6 +33,12 @@ function isAdminLike(accountType: AccountType): boolean {
 // Who can delete a project from "จัดการงานและโครงการ" — a wider circle than canManageEmployees
 // above, since executives (who never reach Employee Management) still need to be able to clean up
 // projects.
+// superadmin edits/deletes tasks, projects, meetings and project files directly like ผู้บริหาร (req 2569-12-03 ข้อ 4) —
+// never other people's private items, the vault, or workflow steps. Mirrors server canOverrideActor.
+export function canOverrideOwnership(actor: Pick<Employee, 'accountType'> | null | undefined): boolean {
+  return actor?.accountType === 'executive' || actor?.accountType === 'superadmin';
+}
+
 export function canDeleteProject(actor: Pick<Employee, 'accountType'>): boolean {
   return actor.accountType === 'admin' || actor.accountType === 'superadmin' || actor.accountType === 'executive';
 }
@@ -61,9 +67,12 @@ export function canEditOrDeleteTarget(actor: Pick<Employee, 'id' | 'accountType'
 export const EXECUTIVE_ONLY_NAV = ['approvals', 'assign', 'flows'];
 // Back-office menus of admin/superadmin (2569-12-01) — executives reach the same sections as tabs in จัดการพนักงาน.
 export const ADMIN_ONLY_NAV = ['admin', 'org', 'logs'];
+export const SUPERADMIN_WORK_NAV = ['tasks', 'calendar', 'docs'];
 
 export function isNavAllowedByRole(actor: Pick<Employee, 'accountType'>, navId: string): boolean {
   if (actor.accountType === 'admin' || actor.accountType === 'superadmin') {
+    // superadmin also opens the work pages it may edit/delete in (req 2569-12-03 ข้อ 4, mockup v105) — no หน้าของฉัน/รายงาน.
+    if (actor.accountType === 'superadmin' && SUPERADMIN_WORK_NAV.includes(navId)) return true;
     return navId === 'employees' || navId === 'settings' || ADMIN_ONLY_NAV.includes(navId);
   }
   if (ADMIN_ONLY_NAV.includes(navId)) return false;

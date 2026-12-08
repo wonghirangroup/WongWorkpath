@@ -4,7 +4,7 @@ import { pool, withTransaction } from '../db.ts';
 import { nowBangkokDateTime, formatThaiDateShort, daysUntilBangkokDate } from '../lib/datetime.ts';
 import { customStatusIds } from './project-custom-statuses.ts';
 import { customTypeIds } from './project-custom-types.ts';
-import { isOwner, isExecutiveActor, isProjectDeleterActor, resolveValidOwnerIds } from '../lib/ownership.ts';
+import { isOwner, isExecutiveActor, isProjectDeleterActor, resolveValidOwnerIds, canOverrideActor } from '../lib/ownership.ts';
 import { newId } from '../lib/ids.ts';
 import { projectStatusChangeError } from '../lib/projectApproval.ts';
 import { toLinkedDoc, SELECT_FIELDS as DOCUMENT_SELECT_FIELDS, type DocumentRowDb } from './documents.ts';
@@ -351,7 +351,7 @@ projectsRouter.put('/:id', async (req, res) => {
     if (!existing) return res.status(404).json({ message: 'ไม่พบโครงการนี้' });
     const currentOwnerIds: string[] = existing.owner_employee_ids ? JSON.parse(existing.owner_employee_ids) : [];
     const validOwnerIds = await resolveValidOwnerIds(currentOwnerIds);
-    if (!isOwner(validOwnerIds, p.actorEmployeeId) && !(await isExecutiveActor(p.actorEmployeeId))) {
+    if (!isOwner(validOwnerIds, p.actorEmployeeId) && !(await canOverrideActor(p.actorEmployeeId))) {
       return res.status(409).json({ message: 'ต้องขออนุมัติจากผู้รับผิดชอบหลักก่อนจึงจะแก้ไขได้', requiresApproval: true });
     }
 
@@ -425,7 +425,7 @@ projectsRouter.delete('/:id', async (req, res) => {
     if (!existing) return res.status(404).json({ message: 'ไม่พบโครงการนี้' });
     const currentOwnerIds: string[] = existing.owner_employee_ids ? JSON.parse(existing.owner_employee_ids) : [];
     const validOwnerIds = await resolveValidOwnerIds(currentOwnerIds);
-    if (!isOwner(validOwnerIds, deleteActorId) && !(await isExecutiveActor(deleteActorId))) {
+    if (!isOwner(validOwnerIds, deleteActorId) && !(await canOverrideActor(deleteActorId))) {
       return res.status(409).json({ message: 'ต้องขออนุมัติจากผู้รับผิดชอบหลักก่อนจึงจะลบได้', requiresApproval: true });
     }
 

@@ -103,8 +103,14 @@ export interface AuditLog {
   user: string;
   role: string; // ตำแหน่งของผู้ทำรายการ ณ เวลาที่บันทึก log
   department: string; // แผนกของผู้ทำรายการ ณ เวลาที่บันทึก log ('' เมื่อไม่ทราบ)
-  action: string; // e.g. "VIEW_CREDENTIAL", "CREATE_TASK"
+  action: string; // server rows (migration 064): CREATE / UPDATE / DELETE · older rows: codes like "ADD_PROJECT"
   details: string;
+  // Server-written rows only (migration 064): who, which page, which thing, and each changed field before → after.
+  actorId?: string;
+  area?: string;
+  entityId?: string;
+  entityName?: string;
+  changes?: { f: string; b: string | null; a: string | null }[];
 }
 
 // A plain discussion comment on a project_task row (top-level task or งานย่อย — both are the same

@@ -726,7 +726,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // Prepends locally right away so the Log tab still feels instant, then persists to the real
   // table in the background — same fire-and-forget shape as pushNotification above. A failure to
   // save server-side never blocks or rolls back the action that triggered this log entry.
+  // Since migration 064 the server logs every add / edit / delete itself (with before → after) — the page only
+  // still writes what the server can't see: sign-in/out and change requests (their text names the task/project).
+  const CLIENT_LOGGED = new Set(['LOGIN', 'LOGOUT', 'REQUEST_EDIT', 'REQUEST_DELETE', 'APPROVE_CHANGE_REQUEST', 'REJECT_CHANGE_REQUEST']);
   const handleLogAudit = (action: string, details: string, actor: Employee | null = currentUser) => {
+    if (!CLIENT_LOGGED.has(action)) return;
     const newLog: AuditLog = {
       id: 'LOG_' + Date.now(),
       timestamp: nowTimestamp(),

@@ -4,7 +4,7 @@ import { pool, withTransaction } from '../db.ts';
 import { sendLineForNotification } from '../lib/line.ts';
 import { nowBangkokDateTime } from '../lib/datetime.ts';
 import { newId } from '../lib/ids.ts';
-import { isExecutiveActor } from '../lib/ownership.ts';
+import { isExecutiveActor, canOverrideActor } from '../lib/ownership.ts';
 import { isApprovalGated } from '../lib/projectApproval.ts';
 
 // Phase ของโครงการ (ข้อ 5, sql/060) — mounted on /api/projects next to projectsRouter.
@@ -168,7 +168,7 @@ projectPhasesRouter.delete('/:id/requirements/:reqId', async (req, res) => {
     if (!p) return res.status(404).json({ message: 'ไม่พบโครงการ' });
     const [[q]] = await pool.query<RowDataPacket[]>('SELECT created_by, used_phase_no FROM project_requirement WHERE id = ? AND project_id = ?', [req.params.reqId, p.id]);
     if (!q) return res.status(404).json({ message: 'ไม่พบ requirement' });
-    if (q.created_by !== me && !p.owners.includes(me) && !(await isExecutiveActor(me))) return res.status(403).json({ message: 'ลบได้เฉพาะคนจดหรือเจ้าของโครงการ' });
+    if (q.created_by !== me && !p.owners.includes(me) && !(await canOverrideActor(me))) return res.status(403).json({ message: 'ลบได้เฉพาะคนจดหรือเจ้าของโครงการ' });
     if (q.used_phase_no !== null) return res.status(409).json({ message: 'requirement นี้ถูกใช้ไปแล้ว' });
     await pool.query('DELETE FROM project_requirement WHERE id = ?', [req.params.reqId]);
     res.status(204).end();

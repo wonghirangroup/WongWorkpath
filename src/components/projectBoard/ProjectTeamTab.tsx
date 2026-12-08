@@ -78,7 +78,8 @@ export default function ProjectTeamTab({ row, owners, members, tasks, onAssign, 
   const [profile, setProfile] = useState<Employee | null>(null);
   const [openRow, setOpenRow] = useState<string | null>(null);
   const tasksOf = (id: string) => tasks.filter((t) => t.assigneeEmployeeIds.includes(id));
-  const dutyOf = (e: Employee, isOwner: boolean) => row.memberDuties?.[e.id] || (isOwner ? 'ดูแลงานรวมและความคืบหน้าโครงการ' : 'ยังไม่ได้ระบุหน้าที่');
+  // หน้าที่ในโครงการ (free text) was dropped 2569-12-08 (ผู้ใช้) — show the person's place in the project instead.
+  const dutyOf = (_e: Employee, isOwner: boolean) => (isOwner ? 'ผู้รับผิดชอบหลัก' : 'ผู้รับผิดชอบร่วม');
   const everyone = [...owners.map((e) => ({ e, isOwner: true })), ...members.map((e) => ({ e, isOwner: false }))];
 
   const personCard = (e: Employee, isOwner: boolean) => {
@@ -184,7 +185,7 @@ export default function ProjectTeamTab({ row, owners, members, tasks, onAssign, 
               <thead>
                 <tr className="text-xs text-[#515151] border-b border-slate-100">
                   <th className="text-left font-semibold py-2">สมาชิก</th>
-                  <th className="text-left font-semibold py-2">งานที่รับผิดชอบ</th>
+                  <th className="text-left font-semibold py-2">บทบาท</th>
                   <th className="text-right font-semibold py-2 pr-8">จำนวนงาน</th>
                 </tr>
               </thead>

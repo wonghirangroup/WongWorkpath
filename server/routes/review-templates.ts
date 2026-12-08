@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import { pool } from '../db.ts';
 import { nowBangkokDateTime } from '../lib/datetime.ts';
+import { isSuperadminActor } from '../lib/ownership.ts';
 
 // แม่แบบการส่งงาน (2569-12-01) — see sql/055_review_templates.sql.
 // Everyone signed in can read them (the project wizard lists them); only an executive creates, edits or
@@ -40,6 +41,7 @@ function cleanSteps(raw: unknown): Step[] | string {
   return steps;
 }
 
+// superadmin may edit/delete templates too (req 2569-12-03 ข้อ 4) — creating stays with ผู้บริหาร.
 async function isExecutive(actorId: string | undefined): Promise<boolean> {
   if (!actorId) return false;
   const [[row]] = await pool.query<RowDataPacket[]>('SELECT account_type FROM employee WHERE id = ?', [actorId]);
@@ -96,7 +98,7 @@ reviewTemplatesRouter.post('/', async (req, res) => {
 // Editing changes the template for projects created from now on; projects already using it keep their tasks.
 reviewTemplatesRouter.put('/:id', async (req, res) => {
   try {
-    if (!(await isExecutive(req.actorId))) return res.status(403).json({ message: 'เฉพาะผู้บริหารเท่านั้นที่แก้แม่แบบได้' });
+    if (!(await isExecutive(req.actorId)) && !(await isSuperadminActor(req.actorId))) return res.status(403).json({ message: 'เฉพาะผู้บริหารเท่านั้นที่แก้แม่แบบได้' });
     const data = await readBody(req.body);
     if (typeof data === 'string') return res.status(400).json({ message: data });
     const [result] = await pool.query<ResultSetHeader>('UPDATE review_template SET name = ?, department = ?, steps = ?, updated_at = ? WHERE id = ?',
@@ -112,7 +114,7 @@ reviewTemplatesRouter.put('/:id', async (req, res) => {
 // Not the default one, and not while any project still uses it.
 reviewTemplatesRouter.delete('/:id', async (req, res) => {
   try {
-    if (!(await isExecutive(req.actorId))) return res.status(403).json({ message: 'เฉพาะผู้บริหารเท่านั้นที่ลบแม่แบบได้' });
+    if (!(await isExecutive(req.actorId)) && !(await isSuperadminActor(req.actorId))) return res.status(403).json({ message: 'เฉพาะผู้บริหารเท่านั้นที่ลบแม่แบบได้' });
     const t = await readOne(req.params.id);
     if (!t) return res.status(404).json({ message: 'ไม่พบแม่แบบนี้' });
     if (t.isDefault) return res.status(409).json({ message: 'ลบแม่แบบค่าเริ่มต้นไม่ได้' });

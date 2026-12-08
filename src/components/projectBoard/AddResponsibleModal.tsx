@@ -10,6 +10,7 @@ import { ApiError, ChangeRequest } from '../../lib/api';
 import { isOwner, resolveValidIds } from '../../lib/ownership';
 import { useEscapeToClose } from '../../lib/useEscapeToClose';
 import { useConfirm } from '../../context/ConfirmContext';
+import { useAppData } from '../../context/AppDataContext';
 
 export interface ResponsibleUpdates {
   ownerEmployeeIds: string[];
@@ -52,7 +53,8 @@ export default function AddResponsibleModal({
   employees, currentUserId, isExecutive, changeRequests, onSave, onRequestChange,
 }: AddResponsibleModalProps) {
   const confirm = useConfirm();
-  const canEditDirectly = isExecutive || isOwner(resolveValidIds(currentOwnerIds, employees), currentUserId);
+  const isSuper = useAppData().currentUser?.accountType === 'superadmin';
+  const canEditDirectly = isExecutive || isSuper || isOwner(resolveValidIds(currentOwnerIds, employees), currentUserId);
   const pendingRequest = changeRequests.find(
     (r) => r.entityType === 'project' && r.entityId === projectId && r.status === 'pending'
   );

@@ -18,9 +18,9 @@ import { formatThousands } from '../../lib/numberFormat';
 import { isOwner, resolveValidIds } from '../../lib/ownership';
 import { useConfirm } from '../../context/ConfirmContext';
 import Dropdown from '../Dropdown';
-import Tooltip from '../Tooltip';
 import DeadlineReminderField, { useSavedReminder } from '../DeadlineReminderField';
 import { reminderLimit } from '../../lib/deadlineReminders';
+import { useAppData } from '../../context/AppDataContext';
 
 interface EditProjectModalProps {
   isOpen: boolean;
@@ -67,7 +67,8 @@ export default function EditProjectModal({ isOpen, onClose, row, employees, onSa
   // resolveValidIds also treats an owner who's since been deleted as "no owner", same as the UI's
   // own "ยังไม่มี" display already does, so a dangling reference can't permanently lock a project.
   // ผู้บริหาร always saves directly.
-  const canEditDirectly = isExecutive || isOwner(resolveValidIds(row.ownerEmployeeIds, employees), currentUserId);
+  const isSuper = useAppData().currentUser?.accountType === 'superadmin';
+  const canEditDirectly = isExecutive || isSuper || isOwner(resolveValidIds(row.ownerEmployeeIds, employees), currentUserId);
   const pendingRequest = changeRequests.find(
     (r) => r.entityType === 'project' && r.entityId === row.id && r.status === 'pending'
   );
@@ -91,7 +92,7 @@ export default function EditProjectModal({ isOpen, onClose, row, employees, onSa
     setOwnerIds(ids);
     setMemberIds((prev) => prev.filter((id) => !ids.includes(id)));
   };
-  const [memberDuties, setMemberDuties] = useState<Record<string, string>>(row.memberDuties ?? {});
+  const memberDuties = row.memberDuties ?? {}; // kept as-is (no longer editable — 2569-12-08)
   const [priority, setPriority] = useState<Priority | null>(row.priority ?? null);
   const [status, setStatus] = useState<string>(row.status);
   const [budget, setBudget] = useState(row.budget !== null ? String(row.budget) : '');
@@ -162,7 +163,6 @@ export default function EditProjectModal({ isOpen, onClose, row, employees, onSa
     }
   };
 
-  const chosenMembers = employees.filter((e) => memberIds.includes(e.id));
   // My own reminder for this project's end date — saved immediately, never part of the edit/approval flow.
   const savedReminder = useSavedReminder('project', row.id);
 
@@ -332,26 +332,7 @@ export default function EditProjectModal({ isOpen, onClose, row, employees, onSa
                     <div>
                       <PeoplePicker id="ep-members" label="ผู้รับผิดชอบร่วม" people={employees} value={memberIds} onChange={setMemberIds}
                         multiple meId={currentUserId} placeholder="เลือกคน" disabled={Object.fromEntries(ownerIds.map((id) => [id, 'ผู้รับผิดชอบหลัก']))} />
-                      {chosenMembers.length > 0 && (
-                        <div className="mt-2 space-y-1.5">
-                          {chosenMembers.map((emp) => (
-                            <div key={emp.id} className="flex items-center gap-2">
-                              <Tooltip content={displayName(emp)}>
-                                <span className="text-[11px] text-[#6F6F6F] w-20 truncate shrink-0">
-                                  {displayName(emp)}
-                                </span>
-                              </Tooltip>
-                              <input
-                                type="text"
-                                placeholder="หน้าที่ในโครงการนี้..."
-                                value={memberDuties[emp.id] ?? ''}
-                                onChange={(e) => setMemberDuties((prev) => ({ ...prev, [emp.id]: e.target.value }))}
-                                className="flex-1 p-1.5 text-xs border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                      {/* หน้าที่ในโครงการ inputs removed 2569-12-08 (ผู้ใช้) */}
                     </div>
 
                     {/* Budget and my own end-date reminder share one row — a separate row for the reminder

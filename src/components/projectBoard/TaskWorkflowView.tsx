@@ -4,6 +4,7 @@ import { AlertTriangle, Check, CheckCircle2, Download, ExternalLink, ListTree, P
 import { useAppData } from '../../context/AppDataContext';
 import { Employee, LinkedDoc } from '../../types';
 import { ApiError, fetchTaskEvents, TaskEvent } from '../../lib/api';
+import { takeTaskEvents } from '../../lib/taskDetailCache';
 import { displayName } from '../../lib/people';
 import { getItemVisual } from '../../lib/docFiles';
 import TaskSubmitForm from './TaskSubmitForm';
@@ -11,7 +12,9 @@ import TaskDuration from './TaskDuration';
 import { ProjectTaskItem } from './types';
 import { flowPosition, flowSteps, workflowStep } from '../../lib/taskWorkflow';
 import { submitBlockedByApproval } from '../../lib/projectApproval';
-import { BTN, BTN_PRI } from '../ui/wp';
+import { BTN, BTN_PRI, TONE } from '../ui/wp';
+import { AckNote } from './TaskAck';
+import { daysUntil, isOverdue } from '../../lib/myWork';
 
 // The submission route inside the task popup (mockup 2569-11-30):
 //   body   = stepper + whatever the person looking has to fill in (ส่งงาน form / what was sent / why it came back)
@@ -44,6 +47,9 @@ export function useTaskFlow(task: ProjectTaskItem | undefined) {
   const waiting = finished ? 'งานเสร็จแล้ว' : canAct ? `รอคุณ${verb}` : `รอ${actor}${verb}`;
   return { project, steps, pos, finished, current, revising, canAct, actor, waiting, names, byId, isExecutive, me };
 }
+
+// Stepper label once a step is behind the task ('solo' = the one step of a task with no reviewer).
+const PASSED: Record<'start' | 'submit' | 'review' | 'exec' | 'solo' | 'end', string> = { end: 'เสร็จ', start: 'เริ่มงานแล้ว', submit: 'ส่งงานแล้ว', review: 'ตรวจผ่านแล้ว', exec: 'อนุมัติแล้ว', solo: 'ทำเสร็จแล้ว' };
 
 function openDoc(doc: LinkedDoc) {
   if (doc.kind === 'link' && doc.url) { window.open(doc.url, '_blank', 'noopener,noreferrer'); return; }
@@ -82,19 +88,20 @@ const EVENT_LABEL: Record<string, string> = {
   made_public: 'เปลี่ยนเป็นสาธารณะ', moved_to_project: 'ย้ายเข้าโครงการ',
   relayed: 'ตรวจผ่าน · ส่งต่อแผนก', relayed_back: 'ส่งกลับแผนกก่อนหน้า', relay_added: 'เพิ่มแผนกถัดไป',
   accepted: 'รับงาน', split: 'แตกงาน',
+  ack_ok: 'รับทราบงาน', ack_rejected: 'ไม่อนุมัติงาน', ack_changed: 'เปลี่ยนเป็นอนุมัติ', ack_rerequested: 'แก้แล้วขอรับทราบใหม่',
 };
 // ส่งต่อแผนก events carry which ฝ่าย — shown after the label.
 const eventDetail = (ev: TaskEvent) =>
   ev.data?.to ? ` → ${ev.data.to}` : ev.data?.divisions?.length ? ` ${ev.data.divisions.join(' › ')}` : ev.data?.count ? ` ${ev.data.count} งานย่อย` : '';
 export function TaskHistory({ task }: { task: ProjectTaskItem }) {
   const { employees } = useAppData();
-  const [events, setEvents] = useState<TaskEvent[] | null>(null);
+  const [events, setEvents] = useState<TaskEvent[] | null>(() => takeTaskEvents(task.id) ?? null);
   // Reload whenever the task changes (a step was just taken).
   useEffect(() => {
     let live = true;
     fetchTaskEvents(task.id).then((e) => { if (live) setEvents(e); }).catch(() => { if (live) setEvents(null); });
     return () => { live = false; };
-  }, [task.id, task.status, task.reviewStage, task.isImportant, task.relayLeg, task.relayLegs?.length, task.acceptedAt, task.assigneeEmployeeIds.join()]);
+  }, [task.id, task.status, task.reviewStage, task.isImportant, task.relayLeg, task.relayLegs?.length, task.acceptedAt, task.ackStatus, task.assigneeEmployeeIds.join()]);
   if (events && events.length > 0) {
     return (
       <>
@@ -102,7 +109,7 @@ export function TaskHistory({ task }: { task: ProjectTaskItem }) {
       <ol className="space-y-2.5">
         {events.map((ev) => {
           const who = employees.find((e) => e.id === ev.actorId);
-          const bad = ev.kind === 'send_back' || ev.kind === 'reopen' || ev.kind === 'relayed_back' || ev.kind === 'cancelled';
+          const bad = ev.kind === 'send_back' || ev.kind === 'reopen' || ev.kind === 'relayed_back' || ev.kind === 'cancelled' || ev.kind === 'ack_rejected';
           const d = new Date(ev.at);
           return (
             <li key={ev.id} className="flex gap-2.5">
@@ -176,25 +183,43 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
   // A topic an executive handed down (not a subtask) — รับงาน / แตกงาน.
   const topicFromExec = Boolean(task.fromExecutiveId) && !task.parentTaskId;
 
-  // ── Stepper ──
+  // ── Stepper ── same words + colours as ติดตามสถานะ (ผู้ใช้ 2569-12-08): the step you're on is named by the task's status
+  // (ยังไม่เริ่ม / กำลังทำ / รอตรวจ / รอผู้บริหารอนุมัติ), passed steps are green in the past tense, a closing "เสร็จ" step,
+  // ต้องแก้ไข = orange, past due while working = red + "ล่าช้า X วัน".
+  const solo = steps.length === 1;
+  const NOW_LABEL = { start: 'ยังไม่เริ่ม', submit: 'กำลังทำ', solo: 'กำลังทำ', review: 'รอตรวจ', exec: 'รอผู้บริหารอนุมัติ', end: 'เสร็จ' } as const;
+  const viewSteps: { kind: keyof typeof PASSED; people: string[] }[] = [
+    { kind: 'start', people: task.assigneeEmployeeIds },
+    ...steps.map((s) => ({ people: s.people, kind: (solo && s.kind === 'submit' ? 'solo' : s.kind) as keyof typeof PASSED })),
+    { kind: 'end', people: [] },
+  ];
+  const viewPos = finished ? viewSteps.length : task.status === 'todo' ? 0 : pos + 1;
+  const late = !finished && task.status === 'in_progress' && isOverdue(task);
   const stepper = (
     <ol className="flex items-start" aria-label="ขั้นตอนของงาน">
-      {steps.map((s, i) => {
-        const done = i < pos;
-        const active = i === pos;
-        const back = active && s.kind === 'submit' && revising;
-        const who = s.kind === 'exec' ? (names(executives.map((e) => e.id)) || 'ผู้บริหาร') : names(s.people) || 'ยังไม่ได้เลือก';
+      {viewSteps.map((s, i) => {
+        const done = i < viewPos;
+        const active = i === viewPos;
+        const working = active && (s.kind === 'submit' || s.kind === 'solo');
+        const back = working && revising;
+        const red = working && late;
+        const who = s.kind === 'end' ? '' : s.kind === 'exec' ? (names(executives.map((e) => e.id)) || 'ผู้บริหาร') : names(s.people) || 'ยังไม่ได้เลือก';
+        const label = done ? PASSED[s.kind] : back ? 'ต้องแก้ไข' : NOW_LABEL[s.kind];
+        const tone = red ? TONE.late : back ? TONE.revise : null;
         return (
           <li key={i} className="flex-1 flex flex-col items-center text-center relative min-w-0" aria-current={active ? 'step' : undefined}>
             {/* The line runs up to the current step (mockup: "เส้นต้องวิ่งถึงขั้นปัจจุบัน"). */}
-            {i > 0 && <span aria-hidden className={`absolute top-3.5 h-0.5 -translate-y-1/2 rounded-full ${i <= pos ? 'bg-brand' : 'bg-line'}`} style={{ left: 'calc(-50% + 16px)', right: 'calc(50% + 16px)' }} />}
+            {i > 0 && <span aria-hidden className="absolute top-3.5 h-0.5 -translate-y-1/2 rounded-full" style={{ left: 'calc(-50% + 16px)', right: 'calc(50% + 16px)', backgroundColor: i <= viewPos ? TONE.done.dot : 'var(--color-line)' }} />}
             <span className={`relative z-1 w-7 h-7 rounded-full flex items-center justify-center text-[12.5px] font-bold ${
-              done ? 'bg-ink text-white' : back ? 'bg-[#E59A1A] text-white' : active ? 'bg-brand text-white sz-beat shadow-[0_0_0_4px_var(--color-brand-soft)]' : 'bg-white border-[1.5px] border-line-2 text-ink-3'
-            }`}>
+              done || tone ? 'text-white' : active ? 'bg-brand text-white sz-beat shadow-[0_0_0_4px_var(--color-brand-soft)]' : 'bg-white border-[1.5px] border-line-2 text-ink-3'
+            }`} style={done ? { backgroundColor: TONE.done.dot } : tone ? { backgroundColor: tone.dot, boxShadow: `0 0 0 4px ${tone.bg}` } : undefined}>
               {done ? <Check size={14} strokeWidth={3} /> : back ? <RotateCcw size={13} /> : i + 1}
             </span>
-            <span className={`mt-1.5 px-1 text-[12.5px] font-semibold leading-tight ${active || done ? 'text-ink' : 'text-ink-3'}`}>{s.label}{back ? ' (แก้ไข)' : ''}</span>
-            <span className="text-[11.5px] text-ink-3 truncate max-w-full px-1">{who}</span>
+            <span className={`mt-1.5 px-1 text-[12.5px] font-semibold leading-tight ${active || done ? 'text-ink' : 'text-ink-3'}`}
+              style={tone ? { color: tone.fg } : finished && s.kind === 'end' ? { color: TONE.done.fg } : undefined}>{label}</span>
+            {red
+              ? <span className="mt-0.5 px-1.5 rounded-md text-[11.5px] font-medium" style={{ color: TONE.late.fg, backgroundColor: TONE.late.bg }}>ล่าช้า {-daysUntil(task.dueDateISO!)} วัน</span>
+              : who && <span className="text-[11.5px] text-ink-3 truncate max-w-full px-1">{who}</span>}
           </li>
         );
       })}
@@ -227,6 +252,9 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
 
   // ── Body + footer depend on the step and on who is looking ──
   const gated = submitBlockedByApproval(project?.status);
+  // หัวหน้าไม่อนุมัติ: nothing starts, gets sent or passes until the head changes it to อนุมัติ.
+  const ackBlocked = task.ackStatus === 'no';
+  const ACK_BLOCKED = 'หัวหน้าไม่อนุมัติ · เริ่มหรือส่งงานนี้ไม่ได้';
   let body: ReactNode = null;
   let footLeft: ReactNode = null;
   let footBtns: ReactNode = null;
@@ -249,6 +277,9 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
     if (!canAct) {
       body = sentBackNote;
       footLeft = <>ตอนนี้อยู่ที่ <b className="font-semibold text-ink">{actor}</b> · ขั้นนี้คุณไม่ต้องทำอะไร</>;
+    } else if (ackBlocked) {
+      body = sentBackNote;
+      footLeft = ACK_BLOCKED;
     } else if (gated) {
       footLeft = 'โครงการยังไม่ได้รับอนุมัติ · ส่งงานได้หลังผู้บริหารอนุมัติ';
     } else if (noReviewer) {
@@ -291,16 +322,19 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
     }
   } else if (current.kind === 'review') {
     body = sent || rejectBox ? <div className="space-y-3.5">{sent}{rejectBox}</div> : null;
-    if (canAct) footBtns = decideBtns(<button type="button" className={BTN_PRI} disabled={busy} onClick={pass}><Check size={15} /> {passLabel}</button>);
+    if (canAct && ackBlocked) footLeft = ACK_BLOCKED;
+    else if (canAct) footBtns = decideBtns(<button type="button" className={BTN_PRI} disabled={busy} onClick={pass}><Check size={15} /> {passLabel}</button>);
     else footLeft = <>ตอนนี้อยู่ที่ <b className="font-semibold text-ink">{actor}</b> · ขั้นนี้คุณไม่ต้องทำอะไร</>;
   } else {
     body = sent || rejectBox ? <div className="space-y-3.5">{sent}{rejectBox}</div> : null;
-    if (canAct && isExecutive) footBtns = decideBtns(<button type="button" className={BTN_PRI} disabled={busy} onClick={approve}><Check size={15} /> อนุมัติ</button>);
+    if (canAct && isExecutive && ackBlocked) footLeft = ACK_BLOCKED;
+    else if (canAct && isExecutive) footBtns = decideBtns(<button type="button" className={BTN_PRI} disabled={busy} onClick={approve}><Check size={15} /> อนุมัติ</button>);
     else footLeft = <>ตอนนี้อยู่ที่ <b className="font-semibold text-ink">{actor}</b> · ขั้นนี้คุณไม่ต้องทำอะไร</>;
   }
 
   return (
     <div className="space-y-4">
+      <AckNote task={task} onNotice={onNotice} />
       <div className="rounded-[14px] border border-line bg-white px-3 py-4">{stepper}</div>
       {(body || error) && (
         <section className="rounded-[14px] border border-line bg-white p-4 space-y-3">

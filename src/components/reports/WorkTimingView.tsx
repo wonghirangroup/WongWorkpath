@@ -4,7 +4,7 @@ import { useAppData } from '../../context/AppDataContext';
 import { fetchTimingEvents, TimingEvent } from '../../lib/api';
 import { buildStints, clockStart, formatSpan, nowClock, Stint, WORK_DAY_MS } from '../../lib/workDuration';
 import { isApprovalGated } from '../../lib/projectApproval';
-import { needsRevision } from '../../lib/myWork';
+import { daysUntil, isOverdue, needsRevision } from '../../lib/myWork';
 import { openTaskPopup } from '../../lib/taskPopup';
 import { displayName } from '../../lib/people';
 import type { ProjectTaskItem } from '../projectBoard/types';
@@ -36,7 +36,7 @@ function Avatar({ e, size = 26 }: { e?: Employee; size?: number }) {
 // "5 วัน" → big number + small unit.
 function Big({ ms }: { ms: number }) {
   const text = formatSpan(ms);
-  if (!/^\d/.test(text)) return <b className="text-[14px] font-semibold">{text}</b>; // "ไม่ถึง 1 ชม." stays one size
+  if (!/^\d/.test(text)) return <b className="text-[14px] font-semibold">{text}</b>; // safety net — every span starts with a number now
   const [n, ...u] = text.split(' ');
   return <><b className="text-[19px] font-semibold tabular-nums">{n}</b><span className="text-[12.5px] font-medium"> {u.join(' ')}</span></>;
 }
@@ -112,7 +112,7 @@ export default function WorkTimingView() {
   const Row = ({ it }: { it: Item }) => {
     const doer = it.s.doers[0];
     const stuck = it.kind === 'stale' && it.s.phaseMs > STUCK;
-    const label = it.kind === 'stale' ? 'ดองมาแล้ว' : it.kind === 'doing' ? (needsRevision(it.t) ? 'แก้มาแล้ว' : 'ทำมาแล้ว') : waitingLabel(it);
+    const label = it.kind === 'stale' ? 'ยังไม่เริ่มมา' : it.kind === 'doing' ? (needsRevision(it.t) ? 'แก้มาแล้ว' : 'ทำงานมา') : waitingLabel(it);
     const started = it.s.startedAt !== undefined ? ` → เริ่ม ${day(it.s.startedAt)}` : '';
     const sub = it.kind === 'stale' ? `ได้รับ ${day(it.s.assignedAt)} · ยังไม่กดเริ่ม`
       : `${it.kind === 'waiting' ? `ของ${nm(doer)} · ` : ''}ได้รับ ${day(it.s.assignedAt)}${started}${it.kind === 'doing' && needsRevision(it.t) ? ' · ถูกส่งกลับให้แก้' : ''}`;
@@ -125,6 +125,7 @@ export default function WorkTimingView() {
           <span className="block text-[13px] font-medium text-ink truncate">{role !== 'emp' && `${nm(doer)} · `}{it.t.title}</span>
           <span className="block text-[12px] text-ink-3 truncate">{sub}</span>
           {it.kind !== 'stale' && <span className="block text-[12px] truncate" style={it.s.waitMs > STUCK ? { color: TONE.late.fg } : { color: 'var(--color-ink-3)' }}>ใช้เวลากว่าจะเริ่ม {formatSpan(it.s.waitMs)}</span>}
+          {it.kind === 'doing' && isOverdue(it.t) && <span className="block text-[12px] font-medium truncate" style={{ color: TONE.late.fg }}>ล่าช้า {-daysUntil(it.t.dueDateISO!)} วัน · เลยกำหนดส่งแล้ว</span>}
         </span>
         <span className="text-right leading-tight whitespace-nowrap" style={stuck ? { color: TONE.late.fg } : undefined}>
           <small className="block text-[11.5px] text-ink-3" style={stuck ? { color: TONE.late.fg } : undefined}>{label}</small>
@@ -134,7 +135,7 @@ export default function WorkTimingView() {
     );
   };
   const GROUPS: [Kind, string, string, string][] = [
-    ['stale', 'ดองงาน', 'ได้รับงานแล้ว แต่ยังไม่กดเริ่ม', TONE.late.dot],
+    ['stale', 'ยังไม่เริ่มงาน', 'ได้รับงานแล้ว แต่ยังไม่กดเริ่ม', TONE.late.dot],
     ['doing', 'กำลังทำ', 'นับจากวันที่กดเริ่ม (หรือวันที่ถูกส่งกลับให้แก้)', TONE.work.dot],
     ['waiting', 'รอคนอื่น', 'ส่งงานแล้ว รอผู้ตรวจ / ผู้บริหาร', TONE.review.dot],
   ];
@@ -151,7 +152,7 @@ export default function WorkTimingView() {
               </h3>
               <p className="text-[12.5px] text-ink-3 mt-0.5">{desc}</p>
             </div>
-            {xs.length ? xs.slice(0, LIMIT).map((it) => <Row key={it.t.id} it={it} />) : <p className="px-4 py-5 text-[13px] text-ink-3">{k === 'stale' ? 'ไม่มีงานดอง' : 'ไม่มีงาน'}</p>}
+            {xs.length ? xs.slice(0, LIMIT).map((it) => <Row key={it.t.id} it={it} />) : <p className="px-4 py-5 text-[13px] text-ink-3">{k === 'stale' ? 'ทุกงานเริ่มแล้ว' : 'ไม่มีงาน'}</p>}
           </section>
         );
       })}
@@ -175,7 +176,7 @@ export default function WorkTimingView() {
     <section className={`${CARD} overflow-hidden`}>
       <div className={CARD_H}><div><h2 className={CARD_TITLE}>{title}</h2><p className="text-[12.5px] text-ink-3 mt-0.5">{sub}</p></div></div>
       <div className={`${COLS} hidden md:grid px-4 py-2 bg-soft border-y border-line text-[12px] text-ink-3`}>
-        <span /><span className="text-center leading-tight">ดองงานอยู่<br />ได้รับแล้ว ยังไม่เริ่ม</span><span className="text-center">กำลังทำ</span><span className="text-center">ส่งแล้ว รอคนอื่น</span><span className="text-center">งานรอเขาตรวจ/อนุมัติ</span><span className="text-center leading-tight">ดองเฉลี่ย<br />30 วันล่าสุด</span>
+        <span /><span className="text-center leading-tight">ยังไม่เริ่มงาน<br />ได้รับแล้ว ยังไม่กดเริ่ม</span><span className="text-center">กำลังทำ</span><span className="text-center">ส่งแล้ว รอคนอื่น</span><span className="text-center">งานรอเขาตรวจ/อนุมัติ</span><span className="text-center leading-tight">กว่าจะเริ่มเฉลี่ย<br />30 วันล่าสุด</span>
       </div>
       {rows.map((r) => {
         const mine = items.filter((it) => it.s.doers.some((d) => r.ids.includes(d)));
@@ -184,11 +185,11 @@ export default function WorkTimingView() {
           <button key={r.key} type="button" onClick={() => onPick(r.key)}
             className={`${COLS} w-full px-4 py-2.5 border-b border-line last:border-b-0 text-left text-[13px] cursor-pointer ${on === r.key ? 'bg-brand-soft' : 'hover:bg-soft'}`}>
             <span className="col-span-2 md:col-span-1 min-w-0">{r.head}</span>
-            <Cell xs={mine.filter((x) => x.kind === 'stale')} warn label="ดองงานอยู่" />
+            <Cell xs={mine.filter((x) => x.kind === 'stale')} warn label="ยังไม่เริ่มงาน" />
             <Cell xs={mine.filter((x) => x.kind === 'doing')} label="กำลังทำ" />
             <Cell xs={mine.filter((x) => x.kind === 'waiting')} label="ส่งแล้ว รอคนอื่น" />
             <Cell xs={check} warn label="รอเขาตรวจ/อนุมัติ" />
-            <span className="min-w-0 md:text-center tabular-nums"><span className="md:hidden block text-[11px] text-ink-3">ดองเฉลี่ย 30 วัน</span>{r.avg === null ? <span className="text-ink-3">—</span> : formatSpan(r.avg)}</span>
+            <span className="min-w-0 md:text-center tabular-nums"><span className="md:hidden block text-[11px] text-ink-3">กว่าจะเริ่มเฉลี่ย 30 วัน</span>{r.avg === null ? <span className="text-ink-3">—</span> : formatSpan(r.avg)}</span>
           </button>
         );
       })}
@@ -207,7 +208,7 @@ export default function WorkTimingView() {
         <table className="w-full min-w-[640px] table-fixed text-[13px] border-collapse">
           <colgroup><col className="w-[18%]" /><col className="w-[22%]" /><col /><col /><col /><col />{withReview && <col />}</colgroup>
           <thead><tr className="text-[12px] text-ink-3 bg-soft border-y border-line">
-            <th className="pl-4 pr-2 py-2 text-left font-medium" /><th className="px-2 py-2 text-left font-medium leading-tight">ดองงานเฉลี่ย<br /><span className="font-normal">ได้รับ → กดเริ่ม</span></th>
+            <th className="pl-4 pr-2 py-2 text-left font-medium" /><th className="px-2 py-2 text-left font-medium leading-tight">กว่าจะเริ่มเฉลี่ย<br /><span className="font-normal">ได้รับ → กดเริ่ม</span></th>
             <th className="px-2 py-2 font-medium leading-tight">ทำงานเฉลี่ย<br /><span className="font-normal">เริ่ม → ส่ง</span></th><th className="px-2 py-2 font-medium">รอตรวจเฉลี่ย</th><th className="px-2 py-2 font-medium">รวมต่องาน</th><th className="px-2 py-2 font-medium">ถูกส่งกลับแก้</th>
             {withReview && <th className="px-2 py-2 font-medium">ตรวจงานคนอื่น</th>}
           </tr></thead>
@@ -235,10 +236,10 @@ export default function WorkTimingView() {
   const scopeIds = role === 'emp' ? [me] : team.length ? team : employees.filter(active).map((e) => e.id);
   const avgAll = average(doneOf(scopeIds));
   const kpi: [string, string, string, boolean?][] = [
-    ['งานที่ดองอยู่ตอนนี้', `${stale.length}`, stale[0] ? `นานสุด ${formatSpan(stale[0].s.phaseMs)}${role !== 'emp' ? ` · ${nm(stale[0].s.doers[0])}` : ''}` : 'ไม่มีงานดอง', !!stale[0] && stale[0].s.phaseMs > STUCK],
+    ['งานที่ยังไม่เริ่มตอนนี้', `${stale.length}`, stale[0] ? `นานสุด ${formatSpan(stale[0].s.phaseMs)}${role !== 'emp' ? ` · ${nm(stale[0].s.doers[0])}` : ''}` : 'ทุกงานเริ่มแล้ว', !!stale[0] && stale[0].s.phaseMs > STUCK],
     ['กำลังทำอยู่', `${doing.length}`, doing.length ? `ใช้เวลากว่าจะเริ่มเฉลี่ย ${formatSpan(doing.reduce((n, x) => n + x.s.waitMs, 0) / doing.length)}` : 'ไม่มี'],
     ['ส่งแล้ว รอคนอื่น', `${waiting.length}`, waiting[0] ? `นานสุด ${formatSpan(waiting[0].s.phaseMs)} · ${waitingLabel(waiting[0]).replace('มาแล้ว', '')}` : 'ไม่มี'],
-    ['ทำเสร็จเฉลี่ย', avgAll ? formatSpan(avgAll.total) : '—', avgAll ? `ต่องาน · ในนั้นดองงาน ${formatSpan(avgAll.wait)}` : 'ยังไม่มีงานเสร็จใน 30 วัน'],
+    ['ทำเสร็จเฉลี่ย', avgAll ? formatSpan(avgAll.total) : '—', avgAll ? `ต่องาน · ในนั้นรอเริ่ม ${formatSpan(avgAll.wait)}` : 'ยังไม่มีงานเสร็จใน 30 วัน'],
   ];
   const myDiv = currentUser?.division;
   const divNames = orgDivisions.map((d) => d.name).filter((n) => employees.some((e) => e.division === n && active(e)));
@@ -274,7 +275,7 @@ export default function WorkTimingView() {
 
       {role === 'exec' && (
         <>
-          {matrix('รายฝ่าย · ฝ่ายไหนดองงานอยู่', 'กดฝ่ายเพื่อดูรายคน', divNames.map((n) => {
+          {matrix('รายฝ่าย · ฝ่ายไหนมีงานยังไม่เริ่ม', 'กดฝ่ายเพื่อดูรายคน', divNames.map((n) => {
             const ids = employees.filter((e) => e.division === n && active(e)).map((e) => e.id);
             const head = orgDivisions.find((d) => d.name === n)?.headEmployeeId;
             return { key: n, ids, avg: average(doneOf(ids))?.wait ?? null,
@@ -282,15 +283,15 @@ export default function WorkTimingView() {
           }), (k) => { setScope(scope === k ? '' : k); setPick(null); }, scope || null)}
           <section className={`${CARD} overflow-hidden`}>
             <div className="px-4 pt-3.5 pb-2.5 border-b border-line">
-              <h3 className="flex items-center gap-2 text-[15px] font-bold text-ink"><i className="w-2.5 h-2.5 rounded-[3px]" style={{ backgroundColor: TONE.late.dot }} />ดองนานสุดในบริษัทตอนนี้<span className="ml-auto text-[12.5px] font-medium text-ink-3">5 อันดับ</span></h3>
+              <h3 className="flex items-center gap-2 text-[15px] font-bold text-ink"><i className="w-2.5 h-2.5 rounded-[3px]" style={{ backgroundColor: TONE.late.dot }} />ยังไม่เริ่มนานสุดในบริษัท<span className="ml-auto text-[12.5px] font-medium text-ink-3">5 อันดับ</span></h3>
               <p className="text-[12.5px] text-ink-3 mt-0.5">ได้รับงานแล้ว แต่ยังไม่กดเริ่ม</p>
             </div>
             {of('stale', items).slice(0, LIMIT).map((it) => <Row key={it.t.id} it={it} />)}
-            {!of('stale', items).length && <p className="px-4 py-5 text-[13px] text-ink-3">ไม่มีงานดอง</p>}
+            {!of('stale', items).length && <p className="px-4 py-5 text-[13px] text-ink-3">ทุกงานเริ่มแล้ว</p>}
           </section>
         </>
       )}
-      {team.length > 0 && matrix(role === 'lead' ? 'คนในทีม · ตอนนี้ใครดองงานอยู่' : `คนใน${scope}`, 'เรียงจากคนที่ดองงานนานสุด · กดชื่อเพื่อดูงานของคนนั้น', personRows(team), (k) => setPick(pick === k ? null : k), pick)}
+      {team.length > 0 && matrix(role === 'lead' ? 'คนในทีม · ตอนนี้ใครยังไม่เริ่มงาน' : `คนใน${scope}`, 'เรียงจากงานที่ยังไม่เริ่มนานสุด · กดชื่อเพื่อดูงานของคนนั้น', personRows(team), (k) => setPick(pick === k ? null : k), pick)}
 
       {role !== 'emp' && (
         <div className="flex flex-wrap items-center gap-2.5 pt-1">

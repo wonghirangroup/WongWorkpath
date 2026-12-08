@@ -13,6 +13,11 @@ interface AuditLogRowDb extends RowDataPacket {
   department: string;
   action: string;
   details: string;
+  actor_id: string | null;
+  area: string | null;
+  entity_id: string | null;
+  entity_name: string | null;
+  changes: string | null;
 }
 
 function toAuditLog(row: AuditLogRowDb) {
@@ -24,6 +29,12 @@ function toAuditLog(row: AuditLogRowDb) {
     department: row.department,
     action: row.action,
     details: row.details,
+    // migration 064 — server-written rows only (older rows were written by the page and have none of these).
+    actorId: row.actor_id ?? undefined,
+    area: row.area ?? undefined,
+    entityId: row.entity_id ?? undefined,
+    entityName: row.entity_name ?? undefined,
+    changes: row.changes ? (() => { try { return JSON.parse(row.changes as string); } catch { return undefined; } })() : undefined,
   };
 }
 
@@ -36,7 +47,7 @@ auditLogsRouter.get('/', async (req, res) => {
     const [[actor]] = await pool.query<RowDataPacket[]>('SELECT account_type FROM employee WHERE id = ?', [req.actorId]);
     if (!actor || !['admin', 'superadmin', 'executive'].includes(actor.account_type)) return res.json([]);
 
-    const [rows] = await pool.query<AuditLogRowDb[]>('SELECT * FROM audit_log ORDER BY timestamp DESC');
+    const [rows] = await pool.query<AuditLogRowDb[]>('SELECT * FROM audit_log ORDER BY timestamp DESC LIMIT 5000');
     res.json(rows.map(toAuditLog));
   } catch (err) {
     console.error('GET /api/audit-logs failed:', err);

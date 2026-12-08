@@ -10,6 +10,7 @@ import LogoutConfirmModal from './LogoutConfirmModal';
 import { BrandMark, Wordmark } from '../brand/Brand';
 import { formatRelativeTimeTh } from '../../lib/datetime';
 import { KIND_VISUAL, buildDetail, dayGroup, fileSize, fileTag, richParts } from '../../lib/notificationDetail';
+import { useOpenNotification } from '../../lib/useOpenNotification';
 
 // Intl's 'short' weekday for th-TH falls back to the full name (e.g. "พุธ"), not the
 // period-abbreviated form ("พ.") used elsewhere in the app, so it's mapped by hand here.
@@ -39,6 +40,7 @@ export default function Header({ title, subtitle, isMobileMenuOpen, onToggleMobi
     [notifications, projects, projectTasks, employees, documents],
   );
   const navigate = useNavigate();
+  const openNotification = useOpenNotification();
   const [showNotificationPane, setShowNotificationPane] = useState(false);
   const bellButtonRef = useRef<HTMLButtonElement>(null);
   const notificationPaneRef = useRef<HTMLDivElement>(null);
@@ -285,7 +287,7 @@ export default function Header({ title, subtitle, isMobileMenuOpen, onToggleMobi
                             <li key={d.n.id}>
                               <button
                                 type="button"
-                                onClick={() => { if (unread) handleMarkNotificationRead(d.n.id); setShowNotificationPane(false); navigate(`/notifications/${encodeURIComponent(d.n.id)}`); }}
+                                onClick={() => { setShowNotificationPane(false); openNotification(d.n); }}
                                 className="relative w-full text-left flex items-start gap-3 pl-5 pr-4 py-3 cursor-pointer hover:bg-slate-50 transition-colors"
                               >
                                 {unread && <span aria-label="ยังไม่อ่าน" className="absolute left-2 top-[22px] w-[7px] h-[7px] rounded-full bg-[#DC2626]" />}

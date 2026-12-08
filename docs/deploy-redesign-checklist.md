@@ -29,6 +29,7 @@
   `DEADLINE_SCHEDULER=on` ใส่**เฉพาะบน VPS** (ตัวเตือนใกล้ครบกำหนดจากเซิร์ฟเวอร์) — ห้ามใส่ในเครื่องพัฒนา เพราะต่อ DB จริง
 - [ ] LINE Developers → LINE Login channel → Callback URL = `https://workpath-api.wonghiran.com/api/line/callback` และตั้ง **Linked OA** = OA ของบริษัท (ให้ระบบชวนแอดเพื่อนตอนเชื่อม)
 - [ ] หลังขึ้น: ตั้งค่า → แจ้งเตือนทาง LINE → เชื่อมต่อ LINE → ส่งข้อความทดสอบ ต้องเด้งใน LINE
+- [ ] **ปุ่มในการ์ด LINE (8 ธ.ค.):** LINE Developers → Messaging API channel → Webhook URL = `https://workpath-api.wonghiran.com/api/line/webhook` → กด Verify → เปิด **Use webhook** (ใช้ `LINE_MESSAGING_CHANNEL_SECRET` ที่มีอยู่แล้ว ไม่ต้องเพิ่มค่าใหม่) · ทำ**หลัง** push backend (ก่อนหน้านั้น Verify จะไม่ผ่าน)
 
 ## ก่อนขึ้น (วันขึ้นระบบ)
 

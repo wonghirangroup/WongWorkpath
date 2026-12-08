@@ -1031,7 +1031,7 @@ export function rejectProject(projectId: string, reason: string): Promise<Projec
 // ─── วงจรงาน: every step change goes through POST /api/project-tasks/:id/actions (server checks who may) ──
 export type TaskActionName = 'start' | 'submit' | 'pass' | 'approve' | 'send_back' | 'reopen' | 'flag' | 'unflag' | 'close_self'
   | 'cancel' | 'reassign' | 'request_extension' | 'decide_extension' | 'request_give_back' | 'decide_give_back' | 'make_public' | 'move_to_project'
-  | 'add_relay' | 'relay_back' | 'accept' | 'split';
+  | 'add_relay' | 'relay_back' | 'accept' | 'split' | 'ack' | 'ack_reject' | 'ack_rerequest';
 export interface TaskActionBody { note?: string; fileIds?: string[]; reviewerIds?: string[]; to?: string; date?: string; approve?: boolean; projectId?: string; divisions?: string[];
   items?: { title: string; assigneeId: string; important?: boolean }[] }
 

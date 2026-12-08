@@ -189,7 +189,8 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   // of) still saves directly; anyone else's edit files a change_request instead (see
   // ProjectDetail's "คำขอที่รอดำเนินการ" panel for the owner-facing approve/reject side). งานย่อย
   // is exempt from this gate entirely — only the main task needs approval, per the product decision.
-  const canEditDirectly = Boolean(isExecutive) || !editingTask || Boolean(editingTask.parentTaskId) || isOwner(resolveValidIds(editingTask.assigneeEmployeeIds, employees), currentUserId);
+  const isSuper = useAppData().currentUser?.accountType === 'superadmin';
+  const canEditDirectly = Boolean(isExecutive) || isSuper || !editingTask || Boolean(editingTask.parentTaskId) || isOwner(resolveValidIds(editingTask.assigneeEmployeeIds, employees), currentUserId);
   // A "หัวข้อ" (or any task with 1+ subtasks) has its status fully derived server-side — see
   // project-tasks.ts's recomputeAncestorStatuses — manual status/ติดปัญหา controls are hidden
   // here rather than left to silently no-op against the server's own override.

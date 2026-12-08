@@ -4,7 +4,7 @@ import { pool } from '../db.ts';
 import { sendLineForNotification } from '../lib/line.ts';
 import { nowBangkokDateTime } from '../lib/datetime.ts';
 import { newId } from '../lib/ids.ts';
-import { isEmployeeManagerActor } from '../lib/ownership.ts';
+import { isEmployeeManagerActor, isSuperadminActor } from '../lib/ownership.ts';
 
 export const meetingsRouter = Router();
 
@@ -242,7 +242,7 @@ meetingsRouter.put('/:id/notes', async (req, res) => {
   try {
     const [[m]] = await pool.query<MeetingRowDb[]>('SELECT id, visibility, created_by, attendee_ids, status FROM meeting WHERE id = ?', [req.params.id]);
     if (!m || !canSeeMeeting(m, me)) return res.status(404).json({ message: 'ไม่พบการประชุมนี้' });
-    if (!inMeeting(m, me)) return res.status(403).json({ message: 'เขียนบันทึกได้เฉพาะคนนัดและผู้เข้าร่วม' });
+    if (!inMeeting(m, me) && !(await isSuperadminActor(me))) return res.status(403).json({ message: 'เขียนบันทึกได้เฉพาะคนนัดและผู้เข้าร่วม' });
     if (m.status === 'cancelled') return res.status(409).json({ message: 'การประชุมนี้ถูกยกเลิกแล้ว' });
     if (fileIds.length) {
       const [docs] = await pool.query<RowDataPacket[]>('SELECT id FROM document WHERE id IN (?)', [fileIds]);

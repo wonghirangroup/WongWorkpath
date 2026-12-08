@@ -2,18 +2,14 @@ import { ProjectRow, ProjectTaskItem } from '../components/projectBoard/types';
 
 // Jira-style task keys (mockup 2569-11-24): a short project prefix + the task's running number inside
 // its project, e.g. "GS-3". Not stored in the DB yet — derived the same way on every screen:
-//  · prefix = initials of the first two Latin words of the project title ("Grow store" → GS),
-//    otherwise "P" + the number at the end of the project code (WP-69-P-003 → P003)
+//  · prefix = the project code (see projectKeyPrefix)
 //  · number = order of creation within the project (numeric id order), starting at 1.
 // ⚠️ When the backend stores a real key, use that instead (a deleted task shifts later numbers here).
 
+// 2569-12-08 (ผู้ใช้): prefix = the project's own code (PRJ-001 → "PRJ-001-4") — letters from the title gave odd keys like "E2-4".
 export function projectKeyPrefix(p: Pick<ProjectRow, 'title' | 'code'> | undefined): string {
   if (!p) return 'T';
-  const words = p.title.match(/[A-Za-z][A-Za-z0-9]*/g) ?? [];
-  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-  const tail = p.code?.match(/(\d+)\s*$/)?.[1];
-  return tail ? `P${tail}` : 'P';
+  return p.code?.trim() || 'P';
 }
 
 const byCreation = (a: ProjectTaskItem, b: ProjectTaskItem) => {

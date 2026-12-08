@@ -14,6 +14,7 @@ import Tooltip from '../Tooltip';
 import PeopleCell from './PeopleCell';
 import ProgressBar from '../dashboard/ProgressBar';
 import CommentCountBadge from '../CommentCountBadge';
+import { AckChip } from './TaskAck';
 
 export type TaskStatusFilter = 'all' | ProjectTaskStatus;
 type AssigneeFilter = string; // 'all' | 'me' | 'none' | employee id
@@ -274,6 +275,7 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
                     </button>
                   )}
                   <p className="min-w-0 flex-1 text-sm font-bold text-[#272220] line-clamp-2">{t.title}</p>
+                  <AckChip task={t} />
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold" style={{ backgroundColor: `${color}14`, color }}>
@@ -341,6 +343,7 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
                               {kids.length > 0 && (
                                 <span className="text-[11px] font-medium text-[#515151] bg-slate-100 rounded-full px-1.5 py-0.5 shrink-0">งานย่อย {kids.length}</span>
                               )}
+                              <AckChip task={t} />
                               {!!t.commentCount && (
                                 <span className="relative inline-flex text-[#6F6F6F] shrink-0 w-4 h-4" aria-label={`ความคิดเห็นใหม่ ${t.commentCount}`}>
                                   <MessageSquare size={14} />

@@ -139,6 +139,11 @@ export interface ProjectTaskItem {
   relayLeg?: number;
   // รับงานแล้ว (server migration 059): when the doer accepted a topic an executive handed them.
   acceptedAt?: string;
+  // หัวหน้ารับทราบ (server migration 063): wait / ok / no — undefined = no acknowledgement needed.
+  ackStatus?: 'wait' | 'ok' | 'no';
+  ackHeadId?: string;
+  ackReason?: string;
+  ackAt?: string;
   // Phase (server migration 060): the closed phase this task was filed under — undefined = the current one.
   phaseNo?: number;
   // Create only: ฝ่าย names to hand the task on to after the doer's own (the server builds relayLegs).

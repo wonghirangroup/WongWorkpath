@@ -26,6 +26,8 @@ import { BTN, BTN_PRI, NOT_READY, TONE } from '../ui/wp';
 import { ApiError, TaskRequest, fetchTaskRequests } from '../../lib/api';
 import PeoplePicker from '../ui/PeoplePicker';
 import { formatThaiDateShort } from '../../lib/datetime';
+import { AckChip } from './TaskAck';
+import { preloadTaskDetail } from '../../lib/taskDetailCache';
 
 // The one task popup (mockup 2569-11-30). Header: เลขงาน · โปรเจกต์ · small tags, the title, then the status
 // and who it waits for on one line; ✎ edit, ⋯ (everything else), ×. Body: left = route + what to fill in +
@@ -83,6 +85,14 @@ export default function TaskPopup() {
   // One small form at a time above the body: เปิดงานใหม่ · ขอเลื่อน · ขอคืนงาน · เปลี่ยนคนทำ · ลบ (เหตุผล) · ย้ายเข้าโครงการ · ไม่อนุมัติคำขอ.
   type Form = 'reopen' | 'ext' | 'give' | 'reassign' | 'cancel' | 'move' | 'decline_ext' | 'decline_give' | 'relay' | 'relay_back' | 'split';
   const [form, setForm] = useState<Form | null>(null);
+  // Comments + history load BEFORE the card shows, so it opens complete (cap 0.8 s so a slow network never stalls it).
+  const [readyId, setReadyId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!taskId) { setReadyId(null); return; }
+    let live = true;
+    Promise.race([preloadTaskDetail(taskId), new Promise((r) => setTimeout(r, 800))]).then(() => { if (live) setReadyId(taskId); });
+    return () => { live = false; };
+  }, [taskId]);
   // แตกงาน rows: title + doer + 🚩 each.
   type SplitRow = { title: string; ids: string[]; important: boolean };
   const [splitRows, setSplitRows] = useState<SplitRow[]>([]);
@@ -145,6 +155,8 @@ export default function TaskPopup() {
     const canTick = isExec || isAssignee || isProjectOwner;
     // Who answers requests / reassigns / deletes with history — mirrors managesTask() on the server.
     const manages = isExec || isCreator || isReviewer || isProjectOwner || task.fromExecutiveId === me;
+    // superadmin: edit / reassign / delete any task it can see (private ones never reach it) — not workflow steps.
+    const isSuper = currentUser?.accountType === 'superadmin';
     // Started, sent or reviewed already → deleting keeps its history (a reason is required).
     const worked = task.status !== 'todo' || Boolean(task.submissionFileIds?.length);
     const openForm = (f: Form) => {
@@ -200,15 +212,15 @@ export default function TaskPopup() {
         { key: 'ext', label: 'ขอเลื่อนกำหนดส่ง', Icon: CalendarClock, onClick: () => openForm('ext') },
         { key: 'give', label: 'ขอคืนงาน', Icon: Undo2, onClick: () => openForm('give') },
       ] : []),
-      ...(!done && manages ? [{ key: 'reassign', label: 'เปลี่ยนคนทำ', Icon: UserRoundCog, onClick: () => openForm('reassign') }] : []),
+      ...(!done && (manages || isSuper) ? [{ key: 'reassign', label: 'เปลี่ยนคนทำ', Icon: UserRoundCog, onClick: () => openForm('reassign') }] : []),
       ...(standalone && isCreator && task.visibility === 'private' ? [{ key: 'public', label: 'เปลี่ยนเป็นสาธารณะ', Icon: Globe, onClick: () => { void run('make_public', {}, 'เปลี่ยนเป็นสาธารณะแล้ว'); } }] : []),
       ...(standalone && isCreator && !task.parentTaskId ? [{ key: 'move', label: 'ย้ายเข้าโครงการ', Icon: FolderInput, onClick: () => openForm('move') }] : []),
       ...(!done && !standalone && !task.parentTaskId && (isAssignee || isReviewer || manages) ? [{ key: 'relay', label: 'ส่งต่อให้แผนกอื่น', Icon: Share2, onClick: () => openForm('relay') }] : []),
       ...(!done && (task.relayLeg ?? 0) > 0 && (isAssignee || isReviewer || isExec) ? [{ key: 'relay_back', label: 'ส่งกลับแผนกก่อนหน้า', Icon: Undo2, onClick: () => openForm('relay_back') }] : []),
       ...(done && (isReviewer || isExec) ? [{ key: 'reopen', label: 'เปิดงานใหม่', Icon: RotateCcw, onClick: () => setReopening(true) }] : []),
-      ...(worked && manages ? [{ key: 'del', label: 'ลบงาน', Icon: Trash2, danger: true, onClick: () => openForm('cancel') }] : []),
+      ...(worked && (manages || isSuper) ? [{ key: 'del', label: 'ลบงาน', Icon: Trash2, danger: true, onClick: () => openForm('cancel') }] : []),
       ...(!worked && projectActions ? [{ key: 'del', label: 'ลบงาน', Icon: Trash2, onClick: () => projectActions.onDelete(task), danger: true }] : []),
-      ...(!worked && standalone && isCreator ? [{ key: 'del', label: 'ลบงาน', Icon: Trash2, danger: true, onClick: () => { void (async () => {
+      ...(!worked && standalone && (isCreator || isSuper) ? [{ key: 'del', label: 'ลบงาน', Icon: Trash2, danger: true, onClick: () => { void (async () => {
         if (!(await confirm({ title: 'ลบงานนี้?', message: `"${task.title}" จะถูกลบถาวร`, confirmLabel: 'ลบงาน', tone: 'danger' }))) return;
         try { await handleDeleteProjectTask(task.id); closeTaskPopup(); } catch (err) { if (err instanceof ApiError && err.status === 409) openForm('cancel'); else setFormError(err instanceof ApiError ? err.message : 'ลบไม่สำเร็จ'); }
       })(); } }] : []),
@@ -247,17 +259,18 @@ export default function TaskPopup() {
               {task.visibility === 'private' && <span className="ml-1 px-1.5 rounded-md bg-soft-2 text-ink-2 text-[11.5px] font-semibold">ส่วนตัว</span>}
               {fromExec && <span className="ml-1 px-1.5 rounded-md bg-brand-soft text-brand-ink text-[11.5px] font-semibold">จากผู้บริหาร</span>}
               {isImportant(task) && <span className="px-1.5 rounded-md border border-[#F3C1C8] bg-[#FDF2F3] text-[#B42318] text-[11.5px] font-semibold">สำคัญ</span>}
+              <AckChip task={task} />
             </p>
             <h2 className="mt-0.5 text-[19px] font-bold text-ink leading-snug break-words">{task.title}</h2>
             <p className="mt-1.5 flex flex-wrap items-center gap-2 text-[13px]">
               <span className="inline-flex items-center gap-1.5 h-6 px-2 rounded-full text-[12px] font-semibold" style={{ backgroundColor: pill.bg, color: pill.fg }}>
                 <i className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: pill.dot }} />{pill.l}
               </span>
-              <span className={flow.canAct ? 'font-semibold text-brand-ink' : 'text-ink-3'}>{flow.waiting}</span>
+              {task.ackStatus === 'no' ? <span className="text-ink-3">รอหัวหน้าเปลี่ยนเป็นอนุมัติ</span> : !flow.finished && <span className={flow.canAct ? 'font-semibold text-brand-ink' : 'text-ink-3'}>{flow.waiting}</span>}
             </p>
           </div>
           <div className="flex items-center gap-0.5 shrink-0">
-            {((projectActions) || (standalone && (isCreator || isAssignee))) && !done && (
+            {((projectActions) || (standalone && (isCreator || isAssignee || isSuper))) && !done && (
               <Tooltip content="แก้ไขงาน"><button type="button" onClick={() => (projectActions ? projectActions.onEdit(task) : openStandaloneTask({ editTaskId: task.id }))} className={iconBtn} aria-label="แก้ไขงาน"><Pencil size={16} /></button></Tooltip>
             )}
             {menu.length > 0 && (
@@ -508,6 +521,7 @@ export default function TaskPopup() {
       {taskId && (
         <motion.div key="task-popup" className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-0 sm:p-6" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
           <div className="absolute inset-0 bg-[rgba(15,19,26,.42)]" onClick={closeTaskPopup} />
+          {readyId === taskId && (
           <motion.div
             role="dialog"
             aria-modal="true"
@@ -525,6 +539,7 @@ export default function TaskPopup() {
               </div>
             )}
           </motion.div>
+          )}
         </motion.div>
       )}
     </AnimatePresence>,

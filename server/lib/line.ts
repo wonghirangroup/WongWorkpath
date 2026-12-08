@@ -1,5 +1,7 @@
 import type { RowDataPacket } from 'mysql2';
 import { pool } from '../db.ts';
+import { isApprovalGated } from './projectApproval.ts';
+import { cardFactsFor, type CardFacts } from './lineCard.ts';
 
 // แจ้งเตือนผ่าน LINE (3 ธ.ค. 2569) — the same notifications the site shows, pushed to the person's LINE when they
 // linked it (Settings → การแจ้งเตือน) and haven't switched that topic off. Messaging API + LINE Login sit under the
@@ -16,7 +18,8 @@ export const isLineTopic = (v: unknown): v is LineTopic => typeof v === 'string'
 const BY_TITLE: Record<string, LineTopic> = {
   'ได้รับมอบหมายงานใหม่': 'new_task', 'คุณได้รับงาน': 'new_task', 'คุณได้รับงานย่อย': 'new_task', 'มีงานส่งต่อมาที่ฝ่ายของคุณ': 'new_task',
   'งานของคุณถูกตีกลับ': 'sent_back', 'งานถูกส่งกลับจากฝ่ายถัดไป': 'sent_back',
-  'มีงานรอตรวจ': 'to_review', 'มีงานรออนุมัติ': 'to_review',
+  'มีงานรอตรวจ': 'to_review', 'มีงานรออนุมัติ': 'to_review', 'มีงานใหม่รอคุณรับทราบ': 'to_review', 'มีงานขอรับทราบอีกครั้ง': 'to_review',
+  'หัวหน้าไม่อนุมัติงาน': 'sent_back', 'หัวหน้าเปลี่ยนเป็นอนุมัติแล้ว': 'approved',
   'งานของคุณผ่านการตรวจแล้ว': 'approved', 'งานของคุณผ่านแล้ว': 'approved', 'โครงการได้รับอนุมัติแล้ว': 'approved',
   'อนุมัติเลื่อนกำหนดส่งแล้ว': 'approved', 'คำขอของคุณได้รับการอนุมัติแล้ว': 'approved',
   'มีความคิดเห็นใหม่': 'comment',
@@ -80,7 +83,7 @@ const HEADER_BY_TITLE: Record<string, [string, string?]> = {
  * The card: coloured header with the topic · who sent it in bold (ผู้ใช้ขอ 3 ธ.ค. เหมือนตัวอย่าง "ศิริพร (เหมียว)")
  * — or, for system reminders with no sender, the task/meeting name · the detail · one button.
  */
-export function buildNotificationFlex(topic: LineTopic, title: string, message: string, url: string, sender?: string | null) {
+export function buildNotificationFlex(topic: LineTopic, title: string, message: string, url: string, sender?: string | null, buttons?: CardButton[], facts?: CardFacts | null) {
   const [header, override] = HEADER_BY_TITLE[title.trim()] ?? [STYLE[topic].header];
   const color = override ?? STYLE[topic].color;
   // The thing it's about — the first "quoted" name in the message (งาน "…", การประชุม "…"), else the title.
@@ -95,16 +98,115 @@ export function buildNotificationFlex(topic: LineTopic, title: string, message: 
       size: 'kilo',
       header: { type: 'box', layout: 'vertical', backgroundColor: color, paddingAll: '14px', paddingStart: '18px',
         contents: [{ type: 'text', text: header, color: '#FFFFFF', weight: 'bold', size: 'md', wrap: true }] },
-      body: { type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: '18px', contents: [
+      body: facts ? factsBody(facts) : { type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: '18px', contents: [
         { type: 'text', text: headline, weight: 'bold', size: 'lg', color: '#0B1B36', wrap: true, maxLines: 3 },
         { type: 'text', text: detail, size: 'sm', color: '#5B6B86', wrap: true, maxLines: 6 },
         { type: 'text', text: 'SYNCZAG · Wong Workpath', size: 'xxs', color: '#8A97AD', margin: 'lg' },
       ] },
-      footer: { type: 'box', layout: 'vertical', paddingAll: '14px', paddingTop: '0px', contents: [
-        { type: 'button', style: 'primary', color, height: 'md', action: { type: 'uri', label: STYLE[topic].button, uri: url } },
-      ] },
+      footer: { type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: '14px', paddingTop: '0px', contents: buttons?.length
+        ? buttons.map((b) => ({
+          type: 'button', height: b.kind === 'link' ? 'sm' : 'md',
+          ...(b.kind === 'act' ? { style: 'primary', color } : b.kind === 'web' ? { style: 'secondary', color: '#EEF1F5' } : { style: 'link', color }),
+          action: b.data ? { type: 'postback', label: b.label, data: b.data } : { type: 'uri', label: b.label, uri: b.uri ?? url },
+        }))
+        : [{ type: 'button', style: 'primary', color, height: 'md', action: { type: 'uri', label: STYLE[topic].button, uri: url } }] },
     },
   };
+}
+
+// Body as a "หัวข้อ : ค่า" table (ผู้ใช้ 2569-12-08): the thing's name, then one row per fact with a hairline between,
+// late = red, then an optional note box (เหตุผล / ข้อความ).
+function factsBody(f: CardFacts) {
+  const rows = f.rows.flatMap((r, i) => [
+    ...(i > 0 ? [{ type: 'separator', color: '#EEF1F5' }] : []),
+    { type: 'box', layout: 'horizontal', paddingTop: '8px', paddingBottom: '8px', contents: [
+      { type: 'text', text: r.label, size: 'sm', color: '#6F7C93', flex: 3 },
+      { type: 'text', text: r.value || '-', size: 'sm', wrap: true, flex: 7,
+        color: r.tone === 'late' ? '#C92A2A' : '#0B1B36', weight: r.tone ? 'bold' : 'regular' },
+    ] },
+  ]);
+  return { type: 'box', layout: 'vertical', paddingAll: '18px', paddingTop: '16px', contents: [
+    { type: 'text', text: f.headline, weight: 'bold', size: 'lg', color: '#0B1B36', wrap: true, maxLines: 3 },
+    { type: 'box', layout: 'vertical', margin: 'md', contents: rows },
+    ...(f.note ? [{ type: 'box', layout: 'vertical', margin: 'md', paddingAll: '10px', cornerRadius: '8px', backgroundColor: '#F4F6FA', contents: [
+      { type: 'text', text: f.note.label, size: 'xs', color: '#6F7C93' },
+      { type: 'text', text: f.note.text, size: 'sm', color: '#0B1B36', wrap: true, maxLines: 5 },
+    ] }] : []),
+  ] };
+}
+
+// ── ปุ่มในการ์ด (req 2569-12-03 ข้อ 6, ตามแบบใน mockup v104) ──
+// act = done right inside LINE (postback → server/routes/lineWebhook.ts, which checks the person's rights again and
+// offers เลิกทำ) · web = needs a reason, opens the task on the site · link = just open it.
+// Only when the notification really is about a task waiting on THIS person — found by its quoted name + their role.
+export interface CardButton { kind: 'act' | 'web' | 'link'; label: string; data?: string; uri?: string }
+
+const ACK_TITLES = ['มีงานใหม่รอคุณรับทราบ', 'มีงานขอรับทราบอีกครั้ง'];
+const NEW_TASK_TITLES = ['ได้รับมอบหมายงานใหม่', 'คุณได้รับงาน', 'คุณได้รับงานย่อย', 'มีงานส่งต่อมาที่ฝ่ายของคุณ', 'มีงานถูกโอนมาให้คุณ'];
+const has = (col: string) => `JSON_CONTAINS(COALESCE(${col}, '[]'), JSON_QUOTE(?))`;
+
+async function findTask(name: string, where: string, args: unknown[]): Promise<RowDataPacket | undefined> {
+  const [[t]] = await pool.query<RowDataPacket[]>(
+    `SELECT t.id, t.status, t.from_executive_id, t.parent_task_id, t.accepted_at, t.ack_status, p.status AS project_status
+     FROM project_task t LEFT JOIN project p ON p.id = t.project_id
+     WHERE t.title = ? AND t.status <> 'cancelled' AND ${where} ORDER BY t.updated_at DESC LIMIT 1`, [name, ...args]);
+  return t;
+}
+
+export async function lineButtonsFor(title: string, message: string, targetId: string, url: string): Promise<CardButton[] | undefined> {
+  const name = /"([^"]{1,200})"/.exec(message)?.[1];
+  if (!name) return undefined;
+  const t = title.trim();
+  const open: CardButton = { kind: 'link', label: 'เปิดดูงาน', uri: url };
+  const act = (label: string, action: string, id: string): CardButton => ({ kind: 'act', label, data: `a=${action}&t=${id}` });
+  if (ACK_TITLES.includes(t)) {
+    const k = await findTask(name, `t.ack_status = 'wait' AND t.ack_head_id = ?`, [targetId]);
+    return k ? [act('รับทราบ', 'ack', k.id), { kind: 'web', label: 'ไม่อนุมัติ (ใส่เหตุผล)', uri: url }, open] : undefined;
+  }
+  if (t === 'มีงานรอตรวจ') {
+    const k = await findTask(name, `t.status = 'review' AND t.review_stage <= 1 AND ${has('t.reviewer_employee_ids')}`, [targetId]);
+    return k && k.ack_status !== 'no' ? [act('ตรวจผ่าน', 'pass', k.id), { kind: 'web', label: 'ส่งกลับแก้ไข (ใส่เหตุผล)', uri: url }, open] : undefined;
+  }
+  if (t === 'มีงานรออนุมัติ') {
+    const k = await findTask(name, `t.status = 'review' AND t.review_stage = 2 AND (t.from_executive_id IS NULL OR t.from_executive_id = ?)`, [targetId]);
+    return k && k.ack_status !== 'no' ? [act('อนุมัติ', 'approve', k.id), { kind: 'web', label: 'ส่งกลับแก้ไข (ใส่เหตุผล)', uri: url }, open] : undefined;
+  }
+  if (NEW_TASK_TITLES.includes(t)) {
+    const k = await findTask(name, `t.status = 'todo' AND ${has('t.assignee_employee_ids')}`, [targetId]);
+    if (!k || k.ack_status === 'no' || isApprovalGated(k.project_status)) return undefined;
+    const topic = k.from_executive_id && !k.parent_task_id && !k.accepted_at;
+    return [...(topic ? [act('รับงาน', 'accept', k.id)] : []), act('เริ่มทำเลย', 'start', k.id), open];
+  }
+  return undefined;
+}
+
+/** A meeting invite/reminder: join straight from LINE when the meeting has an online link. */
+async function meetingButtons(title: string, message: string, targetId: string, url: string): Promise<CardButton[] | undefined> {
+  const name = /"([^"]{1,200})"/.exec(message)?.[1];
+  if (!name || /ยกเลิก|บันทึก/.test(title)) return undefined;
+  const [[m]] = await pool.query<RowDataPacket[]>(
+    `SELECT meeting_link FROM meeting WHERE title = ? AND (status IS NULL OR status <> 'cancelled') AND (created_by = ? OR ${has('attendee_ids')})
+     ORDER BY date DESC LIMIT 1`, [name, targetId, targetId]).catch(() => [[undefined]] as never);
+  const link = typeof m?.meeting_link === 'string' ? m.meeting_link.trim() : '';
+  return /^https?:\/\//i.test(link) ? [{ kind: 'act', label: 'เข้าร่วมประชุม', uri: link }, { kind: 'link', label: 'ดูนัดประชุม', uri: url }] : undefined;
+}
+
+/** Reply to a postback (within a minute of the tap). */
+export async function replyLineMessages(replyToken: string, messages: unknown[]): Promise<boolean> {
+  const token = process.env.LINE_MESSAGING_ACCESS_TOKEN;
+  if (!token || !replyToken) return false;
+  try {
+    const res = await fetch('https://api.line.me/v2/bot/message/reply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ replyToken, messages: messages.slice(0, 5) }),
+    });
+    if (!res.ok) console.error('LINE reply failed:', res.status, (await res.text().catch(() => '')).slice(0, 300));
+    return res.ok;
+  } catch (err) {
+    console.error('LINE reply error:', (err as Error).message);
+    return false;
+  }
 }
 
 /** Push messages (text or flex) to a LINE user id. Returns whether LINE accepted them. */
@@ -144,11 +246,14 @@ export async function pushLineText(lineUserId: string, text: string): Promise<bo
 }
 
 // The card's button: through the LIFF app (signs in automatically inside LINE — same app as the rich menu), then
-// /notifications/<id>?go=1, which marks it read and jumps straight to that task / project / meeting
-// (ผู้ใช้ขอ 3 ธ.ค.). The LIFF id isn't a secret — it's in every rich-menu link. LINE_LIFF_ID=off → plain web link.
+// /notifications/<id> — the reading page. The LIFF id isn't a secret — it's in every rich-menu link. LINE_LIFF_ID=off → plain web link.
 const LIFF_ID = process.env.LINE_LIFF_ID ?? '2012959175-JJGhiVzA';
 export function notificationLink(id: string): string {
-  const path = `/notifications/${encodeURIComponent(id)}?go=1`;
+  // The notification's own reading page first, like an e-mail (ผู้ใช้ 2569-12-08) — its button then opens the task/meeting/project.
+  return webLink(`/notifications/${encodeURIComponent(id)}`);
+}
+/** Any page of the site, opened through LIFF (signed in automatically inside LINE). */
+export function webLink(path: string): string {
   return LIFF_ID && LIFF_ID !== 'off'
     ? `https://liff.line.me/${LIFF_ID}?to=${encodeURIComponent(path)}`
     : `${webBase()}${path}`;
@@ -176,7 +281,12 @@ export async function sendLineForNotification(n: { id: string; targetEmployeeId:
     const [[emp]] = await pool.query<RowDataPacket[]>('SELECT line_user_id, line_muted_topics FROM employee WHERE id = ?', [n.targetEmployeeId]);
     if (!emp?.line_user_id || parseMutedTopics(emp.line_muted_topics).includes(topic)) return;
     const url = notificationLink(n.id);
-    await pushLineMessages(emp.line_user_id, [buildNotificationFlex(topic, n.title, n.message, url, await senderName(n.actorId, n.targetEmployeeId))]);
+    const buttons = topic === 'meeting'
+      ? await meetingButtons(n.title, n.message, n.targetEmployeeId, url)
+      : await lineButtonsFor(n.title, n.message, n.targetEmployeeId, url).catch(() => undefined);
+    const sender = await senderName(n.actorId, n.targetEmployeeId);
+    const facts = await cardFactsFor(topic, n.title, n.message, n.targetEmployeeId, sender, n.actorId);
+    await pushLineMessages(emp.line_user_id, [buildNotificationFlex(topic, n.title, n.message, url, sender, buttons, facts)]);
   } catch (err) {
     console.error('sendLineForNotification failed:', (err as Error).message);
   }

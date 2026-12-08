@@ -17,10 +17,13 @@ import { TONE } from '../ui/wp';
 // ยังไม่เริ่ม → กำลังทำ → รอตรวจ → เสร็จ (ต้องแก้ไข sits on กำลังทำ). "ตามคน" = what each person
 // is on right now. Status only changes through the buttons inside the task popup.
 // ระยะเวลาการทำงาน (mockup v101, ผู้ใช้โอเค 2569-12-03): under each step, how long the task sat there — passed steps just
-// the number, the current one "ดอง / ทำ / แก้ / รอ + เวลา", เสร็จ "รวม X". Dots: passed = green ✓ · now = blue ·
+// the number, the current one "(ยังไม่เริ่ม) / ทำงาน / แก้ / รอ + เวลา" + "ล่าช้า X วัน" when past due (req 2569-12-03: no more "ดอง"), เสร็จ "รวม X". Dots: passed = green ✓ · now = blue ·
 // ต้องแก้ไข = light orange · ดอง/รอตรวจ over 5 working days = red (no amber level — it would read as ต้องแก้ไข).
 
 const STEPS = ['ยังไม่เริ่ม', 'กำลังทำ', 'รอตรวจ', 'เสร็จ'] as const;
+// A passed (green) step reads in the past tense (ผู้ใช้ 2569-12-08) — "ยังไม่เริ่ม" under a ✓ looked wrong.
+const passedLabel = (t: ProjectTaskItem, i: number) =>
+  i === 0 ? 'เริ่มงานแล้ว' : i === 1 ? 'ส่งงานแล้ว' : i === 2 ? (t.reviewerEmployeeIds?.length ? 'ตรวจผ่านแล้ว' : 'ไม่ต้องตรวจ') : STEPS[i];
 const stepOf = (t: ProjectTaskItem) => (t.status === 'done' ? 3 : t.status === 'review' ? 2 : t.status === 'todo' ? 0 : 1);
 const STUCK_MS = 5 * WORK_DAY_MS;
 
@@ -31,14 +34,18 @@ function Avatar({ e, size = 22 }: { e: Employee; size?: number }) {
 /** The text under step i — null when there is nothing to say (no history yet, or a step not reached). */
 function stepTime(s: Stint | undefined, i: number, at: number, back: boolean): { text: string; now: boolean; stuck: boolean } | null {
   if (!s || i > at) return null;
+  // Wording (ผู้ใช้ 2569-12-08): every line reads as a whole phrase — "ใช้เวลาทำ 2 วัน", "ทำมาแล้ว 3 ชม." — never a bare number.
   if (at === 3) {
-    if (i === 3) return { text: `รวม ${formatSpan(s.totalMs)}`, now: false, stuck: false };
+    if (i === 3) return { text: `ใช้เวลารวม ${formatSpan(s.totalMs)}`, now: false, stuck: false };
   } else if (i === at) {
     const stuck = (i === 0 || i === 2) && s.phaseMs > STUCK_MS;
-    return { text: `${i === 0 ? 'ดอง' : i === 1 ? (back ? 'แก้' : 'ทำ') : 'รอ'} ${formatSpan(s.phaseMs)}`, now: true, stuck };
+    const lead = i === 0 ? 'ผ่านมา' : i === 1 ? (back ? 'แก้มาแล้ว' : 'ทำมาแล้ว') : 'รอมาแล้ว';
+    return { text: `${lead} ${formatSpan(s.phaseMs)}`, now: true, stuck };
   }
   const v = i === 0 ? s.waitMs : i === 1 ? s.workMs : s.reviewMs;
-  return v > 0 ? { text: formatSpan(v), now: false, stuck: false } : null;
+  if (v <= 0) return null;
+  if (i === 0) return null; // nothing under เริ่มงานแล้ว (ผู้ใช้ 2569-12-08)
+  return { text: `${i === 1 ? 'ใช้เวลาทำ' : 'ใช้เวลาตรวจ'} ${formatSpan(v)}`, now: false, stuck: false };
 }
 
 function Track({ t, s }: { t: ProjectTaskItem; s?: Stint }) {
@@ -49,8 +56,10 @@ function Track({ t, s }: { t: ProjectTaskItem; s?: Stint }) {
       {STEPS.map((label, i) => {
         const done = i < at || (i === 3 && at === 3);
         const now = i === at && at !== 3;
-        const time = stepTime(s, i, at, back);
-        const tone = now && back ? TONE.revise : now && time?.stuck ? TONE.late : null;
+        // Past due while working (ผู้ใช้ 2569-12-08): the dot + label go red and the only line is "ล่าช้า X วัน".
+        const late = now && i === 1 && isOverdue(t);
+        const time = late ? null : stepTime(s, i, at, back);
+        const tone = late ? TONE.late : now && back ? TONE.revise : now && time?.stuck ? TONE.late : null;
         const finished = i === 3 && at === 3;
         return (
           <li key={label} className="flex-1 relative flex flex-col items-center min-w-0">
@@ -62,12 +71,15 @@ function Track({ t, s }: { t: ProjectTaskItem; s?: Stint }) {
               {now && back && <RotateCcw size={9} className="text-white" />}
             </span>
             <span className={`mt-1 text-[11px] leading-tight truncate max-w-full ${now || finished ? 'font-semibold' : ''} ${now && !tone ? 'text-ink' : !now && !finished ? 'text-ink-3' : ''}`}
-              style={finished ? { color: TONE.done.fg } : tone ? { color: tone.fg } : undefined}>{now && back ? 'ต้องแก้ไข' : label}</span>
+              style={finished ? { color: TONE.done.fg } : tone ? { color: tone.fg } : undefined}>{now && back ? 'ต้องแก้ไข' : done && !finished ? passedLabel(t, i) : label}</span>
             {time && (
               <span className={`mt-0.5 text-[11px] leading-tight tabular-nums truncate max-w-full ${time.now || finished ? 'font-medium' : 'text-ink-3'} ${time.stuck ? 'px-1.5 rounded-md' : ''}`}
                 style={time.stuck ? { color: TONE.late.fg, backgroundColor: TONE.late.bg } : back && time.now ? { color: TONE.revise.fg } : finished ? { color: TONE.done.fg } : time.now ? { color: TONE.work.fg } : undefined}>
                 {time.text}
               </span>
+            )}
+            {late && (
+              <span className="mt-0.5 px-1.5 rounded-md text-[11px] leading-tight font-medium truncate max-w-full" style={{ color: TONE.late.fg, backgroundColor: TONE.late.bg }}>ล่าช้า {-daysUntil(t.dueDateISO!)} วัน</span>
             )}
           </li>
         );
@@ -188,7 +200,7 @@ export default function ProjectTracker({ tasks, employees, onOpen }: Props) {
                           <button type="button" onClick={() => onOpen(t)} className="w-full flex items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[13px] hover:bg-soft cursor-pointer">
                             <i className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: tone.dot }} />
                             <span className={`min-w-0 flex-1 truncate ${t === now ? 'font-semibold text-ink' : 'text-ink-2'}`}>{t.title}</span>
-                            {s && <span className={`shrink-0 text-[11px] tabular-nums ${stuck ? 'font-medium' : 'text-ink-3'}`} style={stuck ? { color: TONE.late.fg } : undefined}>{t.status === 'todo' ? 'ดอง ' : ''}{formatSpan(s.phaseMs)}</span>}
+                            {s && <span className={`shrink-0 text-[11px] tabular-nums ${stuck ? 'font-medium' : 'text-ink-3'}`} style={stuck ? { color: TONE.late.fg } : undefined}>{t.status === 'todo' ? 'ยังไม่เริ่ม ' : t.status === 'in_progress' ? (needsRevision(t) ? 'แก้ ' : 'ทำงาน ') : ''}{formatSpan(s.phaseMs)}{t.status === 'in_progress' && isOverdue(t) ? ` · ล่าช้า ${-daysUntil(t.dueDateISO!)} วัน` : ''}</span>}
                           </button>
                         </li>
                       );

@@ -5,6 +5,7 @@ import { Meeting } from '../../types';
 import { ProjectRow, ProjectTaskItem } from '../projectBoard/types';
 import { daysUntil, isDueSoon, isOverdue, needsRevision, todayISO } from '../../lib/myWork';
 import { BTN_ROW, CARD, CARD_H, CARD_TITLE, LINK, TONE } from '../ui/wp';
+import { AckChip } from '../projectBoard/TaskAck';
 
 /* Pieces shared by หน้าของฉัน for every role (SYNCZAG mockup 2569-11-26). */
 
@@ -85,6 +86,7 @@ export function TaskRow({ t, project, action, onOpen, sub }: { t: ProjectTaskIte
         <b className="block text-[14px] font-semibold text-ink truncate">{t.title}</b>
         <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12.5px] text-ink-3">
           {isImportant(t) && <><span className="font-semibold text-[#B42318]">สำคัญ</span><span aria-hidden>·</span></>}
+          <AckChip task={t} />
           {sub ?? <><span className="truncate max-w-56">{project?.title ?? (t.projectId ? 'โครงการ' : 'งานเดี่ยว')}</span><span aria-hidden>·</span><span className={late ? 'text-[#B42318]' : ''}>{dueText(t.dueDateISO)}</span></>}
         </span>
       </button>

@@ -167,7 +167,8 @@ export function buildStints(events: ClockEvent[], currentDoers: string[], taskDo
 
 /** "3 ชม." below one working day, then whole days "2 วัน" (no decimals — ผู้ใช้ขอ 2569-12-03) · 1 วัน = 9 ชม.ทำงาน. */
 export function formatSpan(ms: number): string {
-  if (ms < HOUR) return ms <= 0 ? '0 ชม.' : 'ไม่ถึง 1 ชม.';
+  // Under an hour = minutes (ผู้ใช้ 2569-12-08: no more "ไม่ถึง 1 ชม.").
+  if (ms < HOUR) return `${Math.max(ms > 0 ? 1 : 0, Math.round(ms / 60_000))} นาที`;
   if (ms < WORK_DAY_MS) return `${Math.round(ms / HOUR)} ชม.`;
   return `${Math.round(ms / WORK_DAY_MS)} วัน`;
 }

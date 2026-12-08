@@ -21,7 +21,7 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
   // The caller may hold a copy from when it opened — read the live one so a save shows straight away.
   const meeting = meetings.find((m) => m.id === opened.id) ?? opened;
   const me = currentUser?.id ?? '';
-  const canWrite = meeting.createdBy === me || meeting.attendeeIds.includes(me);
+  const canWrite = meeting.createdBy === me || meeting.attendeeIds.includes(me) || currentUser?.accountType === 'superadmin';
   const [text, setText] = useState(meeting.notes ?? '');
   const [links, setLinks] = useState(meeting.notesLinks ?? []);
   const [fileIds, setFileIds] = useState(meeting.notesFileIds ?? []);

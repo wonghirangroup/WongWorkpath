@@ -31,6 +31,7 @@ import AdminOverview from './AdminOverview';
 import RemoveEmployeeModal from './RemoveEmployeeModal';
 import PageFooter from './PageFooter';
 import ThaiDatePicker from './ThaiDatePicker';
+import ActivityLog from './admin/ActivityLog';
 import Pagination from './Pagination';
 import PendingRequestCard from './projectBoard/PendingRequestCard';
 import { useEscapeToClose } from '../lib/useEscapeToClose';
@@ -428,67 +429,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
           </div>
         </div>
       </div>
-      ) : activeTab === 'logs' ? (
-        <div className="flex flex-col lg:flex-row gap-3 lg:items-center">
-          <div className="relative w-full lg:w-137.5 lg:flex-none">
-            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-            <input
-              type="text"
-              value={logSearchTerm}
-              onChange={(e) => setLogSearchTerm(e.target.value)}
-              placeholder="ค้นหา Log (ผู้ใช้ / การกระทำ / รายละเอียด)"
-              className="w-full h-10 pl-9 pr-9 bg-white border border-slate-200 rounded-xl text-[13px] font-normal focus:outline-none focus:border-[#0066FF]"
-            />
-            {logSearchTerm && (
-              <Tooltip content="ล้างคำค้นหา">
-                <button
-                  type="button"
-                  onClick={() => setLogSearchTerm('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800 cursor-pointer"
-                  aria-label="ล้างคำค้นหา"
-                >
-                  <X size={15} />
-                </button>
-              </Tooltip>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="w-40">
-              <ThaiDatePicker value={logDateFilter} onChange={setLogDateFilter} compact placeholder="กรองตามวันที่" />
-            </div>
-            <div className="w-36 h-10">
-              <Dropdown<string>
-                value={logDepartmentFilter}
-                onChange={setLogDepartmentFilter}
-                options={[
-                  { value: '__all__', label: 'ทุกแผนก' },
-                  ...orgSections.map((d) => ({ value: d, label: d }))
-                ]}
-              />
-            </div>
-            <div className="w-44 h-10">
-              <Dropdown<string>
-                value={logActionFilter}
-                onChange={setLogActionFilter}
-                options={[
-                  { value: '__all__', label: 'ทุกการกระทำ' },
-                  ...logActionOptions.map((a) => ({ value: a, label: a }))
-                ]}
-              />
-            </div>
-            {(logDateFilter || logDepartmentFilter !== '__all__' || logActionFilter !== '__all__') && (
-              <button
-                type="button"
-                onClick={() => { setLogDateFilter(''); setLogDepartmentFilter('__all__'); setLogActionFilter('__all__'); }}
-                className="text-[12px] text-slate-500 hover:text-[#0066FF] underline cursor-pointer"
-              >
-                ล้างตัวกรอง
-              </button>
-            )}
-          </div>
-        </div>
-      ) : activeTab === 'org' ? (
+      ) : activeTab === 'logs' ? null /* บันทึกกิจกรรม has its own filters (ActivityLog) */ : activeTab === 'org' ? (
         <div className="flex flex-col lg:flex-row gap-3 lg:items-center">
           <div className="w-full lg:w-137.5 lg:flex-none">
             <EmployeeLocateSearch employees={employees} onSelect={(id) => orgChartRef.current?.focusOnEmployee(id)} />
@@ -775,77 +716,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
           onDeleteSection={handleDeleteSection}
         />
       ) : (
-      <>
-        {filteredLogs.length === 0 ? (
-          <div className="bg-white border border-slate-100 rounded-2xl p-10 text-center text-slate-500 text-sm">
-            {auditLogs.length === 0 ? 'ยังไม่มีบันทึกกิจกรรม' : 'ไม่พบรายการที่ตรงกับการค้นหา'}
-          </div>
-        ) : (
-          <div ref={tableWrapRef} style={{ maxHeight: tableMaxHeight }} className="bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] flex flex-col overflow-hidden">
-            {/* Only the rows scroll; the page bar below stays put at the card's foot. */}
-            <div ref={logScrollRef} className="flex-1 min-h-0 overflow-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-[#F9F9F9] text-[12px] font-semibold text-[#000000] border-b border-[#EDEEEF]">
-                  <th className="px-4 py-3 whitespace-nowrap sticky top-0 z-20 bg-[#F9F9F9]">เวลา</th>
-                  <th className="px-4 py-3 whitespace-nowrap sticky top-0 z-20 bg-[#F9F9F9]">ผู้ใช้</th>
-                  <th className="px-4 py-3 whitespace-nowrap sticky top-0 z-20 bg-[#F9F9F9]">ตำแหน่ง</th>
-                  <th className="px-4 py-3 whitespace-nowrap sticky top-0 z-20 bg-[#F9F9F9]">การกระทำ</th>
-                  <th className="px-4 py-3 sticky top-0 z-20 bg-[#F9F9F9]">รายละเอียด</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pagedLogs.map((log) => (
-                  <tr
-                    key={log.id}
-                    data-markable-id={log.id}
-                    onClick={() => setMarkedId(log.id)}
-                    className={`border-b border-[#EDEEEF] last:border-b-0 cursor-pointer ${markedId === log.id ? 'bg-slate-200' : 'bg-white hover:bg-slate-50'}`}
-                  >
-                    <td className="px-4 py-3 whitespace-nowrap text-[12px] font-normal text-[#6F6F6F]">{formatThaiDateTimeShort(log.timestamp)}</td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      {(() => {
-                        // `log.user` is a name snapshot taken at log time (see handleLogAudit), not
-                        // a stored employee id, so the avatar is a best-effort lookup by current
-                        // nickname/name — falls back to the plain initial-circle when nobody matches
-                        // (e.g. the employee was later renamed or deleted).
-                        const actor = employees.find((e) => (e.nickname || e.name) === log.user);
-                        return (
-                          <div className="flex items-center gap-2">
-                            {actor?.avatar ? (
-                              <img src={actor.avatar} alt="" className="w-6 h-6 rounded-full object-cover shrink-0 bg-slate-50 border border-slate-100" />
-                            ) : (
-                              <div
-                                className="w-6 h-6 rounded-full flex items-center justify-center text-white font-bold text-[11px] shrink-0"
-                                style={{ backgroundColor: getAvatarColor(log.user) }}
-                              >
-                                {log.user.trim().charAt(0).toUpperCase()}
-                              </div>
-                            )}
-                            <span className="text-[13px] font-bold text-slate-900">{log.user}</span>
-                          </div>
-                        );
-                      })()}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-[12px] font-normal text-[#6F6F6F]">{log.role}</td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <span className="inline-block text-[11px] font-semibold text-[#0066FF] bg-[#E8F1FF] px-2 py-0.5 rounded-full">{log.action}</span>
-                    </td>
-                    <td className="px-4 py-3 text-[12px] font-normal text-[#6F6F6F]">{log.details}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            </div>
-            <div className="shrink-0 flex flex-col sm:flex-row items-center justify-between gap-2 px-4 py-2.5 border-t border-[#EDEEEF] bg-white">
-              <p className="text-[12px] text-[#6F6F6F]">
-                แสดง {logPageStart + 1}–{logPageStart + pagedLogs.length} จาก {filteredLogs.length} รายการ
-              </p>
-              {totalLogPages > 1 && <Pagination currentPage={currentLogPage} totalPages={totalLogPages} onPage={setLogPage} />}
-            </div>
-          </div>
-        )}
-      </>
+        <ActivityLog auditLogs={auditLogs} employees={employees} />
       )}
       </TabFade>
 

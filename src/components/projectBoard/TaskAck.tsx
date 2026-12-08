@@ -1,0 +1,170 @@
+// หัวหน้ารับทราบงาน (req 2569-12-03 ข้อ 1–2, server migration 063).
+// A task an employee creates waits for their ฝ่าย head (or deputy) — work goes on meanwhile, with a badge.
+// ไม่อนุมัติ = reason + confirm, and the task can't start or be sent until the head changes it to อนุมัติ.
+import { useState } from 'react';
+import { Check, Clock, RotateCcw, X } from 'lucide-react';
+import { useAppData } from '../../context/AppDataContext';
+import { ApiError } from '../../lib/api';
+import { openTaskPopup } from '../../lib/taskPopup';
+import { displayName } from '../../lib/people';
+import type { ProjectTaskItem } from './types';
+import { BTN_SM, CARD, CARD_H, CARD_TITLE, TONE } from '../ui/wp';
+
+const live = (t: ProjectTaskItem) => t.ackStatus === 'wait' || t.ackStatus === 'no';
+
+/** Small badge after a task's title — nothing once the head has acknowledged it. */
+export function AckChip({ task }: { task: ProjectTaskItem }) {
+  if (!live(task)) return null;
+  const no = task.ackStatus === 'no';
+  return (
+    <span className="inline-flex items-center px-1.5 rounded-md text-[11.5px] font-semibold whitespace-nowrap shrink-0"
+      style={no ? { backgroundColor: TONE.late.bg, color: TONE.late.fg } : { backgroundColor: TONE.draft.bg, color: TONE.draft.fg }}>
+      {no ? 'หัวหน้าไม่อนุมัติ' : 'รอหัวหน้ารับทราบ'}
+    </span>
+  );
+}
+
+function useAck() {
+  const { currentUser, employees, handleTaskAction } = useAppData();
+  const me = currentUser?.id ?? '';
+  const nameOf = (id?: string) => { const e = employees.find((x) => x.id === id); return e ? displayName(e) : 'หัวหน้า'; };
+  const isHeadOf = (t: ProjectTaskItem) => t.ackHeadId === me || currentUser?.accountType === 'executive';
+  return { me, nameOf, isHeadOf, handleTaskAction };
+}
+
+const errText = (err: unknown) => (err instanceof ApiError ? err.message : 'บันทึกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
+
+/** ไม่อนุมัติ — reason required, then confirm. Sits above the task popup. */
+function RejectDialog({ task, onClose, onDone }: { task: ProjectTaskItem; onClose: () => void; onDone: (msg: string) => void }) {
+  const { nameOf, handleTaskAction } = useAck();
+  const [why, setWhy] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const confirm = async () => {
+    if (!why.trim()) { setError('กรุณาใส่เหตุผล'); return; }
+    setBusy(true); setError('');
+    try {
+      await handleTaskAction(task.id, 'ack_reject', { note: why.trim() });
+      onDone(`ไม่อนุมัติ "${task.title}" แล้ว · เปลี่ยนใจได้ในหน้างาน`);
+      onClose();
+    } catch (err) { setError(errText(err)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-[rgba(11,27,54,.35)]" role="dialog" aria-modal="true" aria-labelledby="ack-reject-title"
+      onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}>
+      <div className="w-full max-w-md rounded-2xl bg-white shadow-[0_24px_64px_rgba(11,27,54,.25)]">
+        <div className="flex items-start gap-3 px-5 pt-4 pb-2">
+          <div className="min-w-0 flex-1">
+            <h2 id="ack-reject-title" className="text-[16px] font-bold text-ink">ไม่อนุมัติงานนี้?</h2>
+            <p className="mt-0.5 text-[12.5px] text-ink-3">{task.title} · {nameOf(task.creatorEmployeeId)}จะเริ่มหรือส่งงานนี้ไม่ได้ จนกว่าคุณจะเปลี่ยนเป็นอนุมัติ</p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="ปิด" className="text-ink-3 hover:text-ink cursor-pointer"><X size={18} /></button>
+        </div>
+        <div className="px-5 pb-3">
+          <label htmlFor="ack-why" className="block text-[12.5px] font-semibold text-ink mb-1.5">เหตุผล (คนสร้างงานจะเห็น) <span className="text-[#B42318]">*</span></label>
+          <textarea id="ack-why" rows={3} autoFocus value={why} onChange={(e) => { setWhy(e.target.value); setError(''); }} placeholder="เช่น ซ้ำกับงานที่มีอยู่แล้ว"
+            className={`w-full p-3 text-[13.5px] border rounded-[10px] placeholder:text-[#767676] focus:outline-none focus:border-brand ${error ? 'border-[#E0566F]' : 'border-line-2'}`} />
+          <p className="mt-1 text-[12px] text-ink-3">กดพลาดไม่เป็นไร เปลี่ยนเป็นอนุมัติทีหลังได้</p>
+          {error && <p role="alert" className="mt-1.5 text-[12.5px] text-[#B42318]">{error}</p>}
+        </div>
+        <div className="flex justify-end gap-2 px-5 py-3 border-t border-line">
+          <button type="button" onClick={onClose} className={BTN_SM}>ยกเลิก</button>
+          <button type="button" onClick={confirm} disabled={busy}
+            className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-[9px] bg-[#B42318] hover:bg-[#9B1C14] text-white text-[12.5px] font-semibold cursor-pointer disabled:opacity-50">
+            {busy ? 'กำลังบันทึก…' : 'ยืนยันไม่อนุมัติ'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The note at the top of the task popup: who it waits on, and the head's / creator's buttons. */
+export function AckNote({ task, onNotice }: { task: ProjectTaskItem; onNotice: (msg: string) => void }) {
+  const { me, nameOf, isHeadOf, handleTaskAction } = useAck();
+  const [rejecting, setRejecting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  if (!live(task)) return null;
+  const isHead = isHeadOf(task);
+  const head = nameOf(task.ackHeadId);
+  const run = async (action: 'ack' | 'ack_rerequest', msg: string) => {
+    setBusy(true); setError('');
+    try { await handleTaskAction(task.id, action); onNotice(msg); } catch (err) { setError(errText(err)); } finally { setBusy(false); }
+  };
+  const mine = task.creatorEmployeeId === me || task.assigneeEmployeeIds.includes(me);
+
+  if (task.ackStatus === 'wait') {
+    return (
+      <div className="flex items-start gap-2.5 rounded-[10px] px-3.5 py-3" style={{ backgroundColor: TONE.work.bg }}>
+        <Clock size={17} className="shrink-0 mt-0.5" style={{ color: TONE.work.fg }} />
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-semibold text-ink">{isHead ? `${nameOf(task.creatorEmployeeId)}สร้างงานนี้ · รอคุณรับทราบ` : `รอ${head}รับทราบ`}</p>
+          <p className="text-[12.5px] text-ink-2">{isHead ? 'ระหว่างนี้คนทำเริ่มงานได้ตามปกติ' : 'ทำงานได้ตามปกติระหว่างรอ'}</p>
+          {isHead && (
+            <div className="flex flex-wrap gap-2 mt-2">
+              <button type="button" className={BTN_SM} disabled={busy} onClick={() => setRejecting(true)}>ไม่อนุมัติ</button>
+              <button type="button" disabled={busy} onClick={() => run('ack', `รับทราบ "${task.title}" แล้ว`)}
+                className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-[9px] bg-brand hover:bg-brand-hover text-white text-[12.5px] font-semibold cursor-pointer disabled:opacity-50"><Check size={14} /> รับทราบ</button>
+            </div>
+          )}
+          {error && <p role="alert" className="mt-1.5 text-[12.5px] text-[#B42318]">{error}</p>}
+        </div>
+        {rejecting && <RejectDialog task={task} onClose={() => setRejecting(false)} onDone={onNotice} />}
+      </div>
+    );
+  }
+  return (
+    <div className="flex items-start gap-2.5 rounded-[10px] px-3.5 py-3" style={{ backgroundColor: TONE.late.bg }}>
+      <X size={17} className="shrink-0 mt-0.5" style={{ color: TONE.late.fg }} />
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] font-semibold" style={{ color: TONE.late.fg }}>{head}ไม่อนุมัติงานนี้</p>
+        {task.ackReason && <p className="text-[13px] text-ink whitespace-pre-wrap">{task.ackReason}</p>}
+        {(isHead || mine) && (
+          <div className="flex flex-wrap gap-2 mt-2">
+            {isHead ? (
+              <button type="button" disabled={busy} onClick={() => run('ack', `อนุมัติ "${task.title}" แล้ว · ทำงานต่อได้`)}
+                className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-[9px] bg-brand hover:bg-brand-hover text-white text-[12.5px] font-semibold cursor-pointer disabled:opacity-50"><Check size={14} /> เปลี่ยนเป็นอนุมัติ</button>
+            ) : (
+              <button type="button" className={BTN_SM} disabled={busy} onClick={() => run('ack_rerequest', 'ส่งให้หัวหน้ารับทราบอีกครั้งแล้ว')}><RotateCcw size={14} /> แก้แล้วขอใหม่</button>
+            )}
+          </div>
+        )}
+        {error && <p role="alert" className="mt-1.5 text-[12.5px] text-[#B42318]">{error}</p>}
+      </div>
+    </div>
+  );
+}
+
+/** หน้าของฉัน (หัวหน้า/ผู้แทน): new tasks waiting for me to acknowledge — nothing when there are none. */
+export function AckInbox() {
+  const { projectTasks, projects } = useAppData();
+  const { me, nameOf, handleTaskAction } = useAck();
+  const [busyId, setBusyId] = useState('');
+  const list = projectTasks.filter((t) => t.ackStatus === 'wait' && t.ackHeadId === me);
+  if (list.length === 0) return null;
+  const ack = async (t: ProjectTaskItem) => {
+    setBusyId(t.id);
+    try { await handleTaskAction(t.id, 'ack'); } catch { openTaskPopup(t.id); } finally { setBusyId(''); }
+  };
+  return (
+    <section className={`${CARD} overflow-hidden`} id="t-ack">
+      <div className={CARD_H}>
+        <h2 className={CARD_TITLE}>งานใหม่รอคุณรับทราบ <span className="text-ink-3 font-medium tabular-nums">{list.length}</span></h2>
+      </div>
+      <ul>
+        {list.map((t) => (
+          <li key={t.id} className="flex items-center gap-3 px-[18px] py-3 border-t border-line">
+            <button type="button" onClick={() => openTaskPopup(t.id)} className="min-w-0 flex-1 text-left cursor-pointer" title={t.title}>
+              <b className="block text-[14px] font-semibold text-ink truncate">{t.title}</b>
+              <span className="block text-[12.5px] text-ink-3 truncate">{nameOf(t.creatorEmployeeId)} · {t.projectId ? projects.find((p) => p.id === t.projectId)?.title ?? 'โครงการ' : 'งานเดี่ยว'}</span>
+            </button>
+            <button type="button" onClick={() => openTaskPopup(t.id)} className={BTN_SM}>ดูงาน</button>
+            <button type="button" disabled={busyId === t.id} onClick={() => ack(t)}
+              className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-[9px] bg-brand hover:bg-brand-hover text-white text-[12.5px] font-semibold cursor-pointer disabled:opacity-50">รับทราบ</button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

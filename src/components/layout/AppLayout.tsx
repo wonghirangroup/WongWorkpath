@@ -47,6 +47,8 @@ export default function AppLayout() {
   // without one, the arrow goes back to the project list as before.
   const backTo = (location.state as { backTo?: { path: string; label: string } } | null)?.backTo;
   const backOverride = useHeaderBackOverride();
+  // Drive opened from a project's "เอกสารโครงการ" button: the title gets the same ← as a project page, back to it (ผู้ใช้ 2569-12-08).
+  const fromProjectId = (location.state as { fromProjectId?: string } | null)?.fromProjectId;
 
   useEffect(() => {
     const activeItem = NAV_ITEMS.find((item) => pathname === `/${item.id}`);
@@ -205,6 +207,16 @@ export default function AppLayout() {
         </button>
       </Tooltip>
       <span className="truncate">{selectedProject.title}</span>
+    </span>
+  ) : pathname === '/docs' && fromProjectId && projects.some((p) => p.id === fromProjectId) ? (
+    <span className="inline-flex items-center gap-3 min-w-0">
+      <Tooltip content={`กลับไปโครงการ ${projects.find((p) => p.id === fromProjectId)?.title ?? ''}`}>
+        <button type="button" onClick={() => { setTaskSelectedProjectId(fromProjectId); navigate('/tasks'); }}
+          aria-label="กลับไปโครงการ" className="text-[#515151] hover:text-[#0066FF] cursor-pointer shrink-0">
+          <ArrowLeft size={28} />
+        </button>
+      </Tooltip>
+      <span className="truncate">{pageMeta?.title ?? 'เอกสาร Drive'}</span>
     </span>
   ) : (pageMeta?.title ?? '');
 
