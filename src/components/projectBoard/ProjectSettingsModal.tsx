@@ -7,6 +7,8 @@ import PeoplePicker from '../ui/PeoplePicker';
 import { BTN, BTN_PRI } from '../ui/wp';
 import type { ProjectRow } from './types';
 import { isProjectDelegate, type DelegatePerm } from '../../lib/ownership';
+import { defaultReviewersFor, updateProjectReviewers, useReviewerSettings } from '../../lib/reviewerSettings';
+import { displayName } from '../../lib/people';
 
 const PERMS: { id: DelegatePerm; label: string }[] = [
   { id: 'task_start', label: 'อนุมัติงานก่อนเริ่ม' },
@@ -18,11 +20,22 @@ const PERMS: { id: DelegatePerm; label: string }[] = [
 // ตั้งค่าโครงการ (ผู้บริหารเท่านั้น, server sql/067):
 // · อนุมัติงานก่อนเริ่ม — on: every new task in this project waits for an executive or the delegate before it starts.
 // · ผู้แทนผู้บริหาร — acts for an executive in this project only, with the rights ticked below (sql/068).
-// The delegate opens this too: read-only, except the switch when they hold 'edit'.
+// · ผู้ตรวจงาน (2569-12-09) — who a new task here goes to for review (pre-filled in the add-task form, changeable).
+//   Set by executives, the delegate and the project's main owners. None = ผู้แทน → executives.
+// The delegate opens this too: read-only, except the switch when they hold 'edit'. Main owners: ผู้ตรวจงาน only.
 export default function ProjectSettingsModal({ project, onClose, onNotice }: { project: ProjectRow; onClose: () => void; onNotice?: (msg: string) => void }) {
   const { employees, handleProjectSettings, currentUser } = useAppData();
   const isExec = currentUser?.accountType === 'executive';
-  const canSwitch = isExec || isProjectDelegate(project, currentUser?.id, 'edit');
+  const me = currentUser?.id ?? '';
+  const isDelegate = isProjectDelegate(project, me);
+  const canSwitch = isExec || isProjectDelegate(project, me, 'edit');
+  const canReviewers = isExec || isDelegate || (!!me && project.ownerEmployeeIds.includes(me));
+  const canSave = canSwitch || canReviewers;
+  const rvSettings = useReviewerSettings();
+  const savedReviewers = rvSettings?.projects?.[project.id] ?? [];
+  const [reviewers, setReviewers] = useState<string[] | null>(null);
+  const reviewerIds = reviewers ?? savedReviewers;
+  const fallback = defaultReviewersFor({ id: '', approvalDelegateId: project.approvalDelegateId }, null, employees);
   const [perms, setPerms] = useState<DelegatePerm[]>(project.delegatePerms ?? ['task_start', 'flag']);
   const togglePerm = (id: DelegatePerm) => setPerms((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const [on, setOn] = useState(Boolean(project.taskApproval));
@@ -30,11 +43,14 @@ export default function ProjectSettingsModal({ project, onClose, onNotice }: { p
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const people = employees.filter((e) => e.accountType !== 'executive' && e.isActive !== false);
+  const anyone = employees.filter((e) => e.isActive !== false && e.accountType !== 'superadmin');
+  const nameOf = (id: string) => { const e = employees.find((x) => x.id === id); return e ? displayName(e) : ''; };
 
   const save = async () => {
     setBusy(true); setError('');
     try {
-      await handleProjectSettings(project.id, isExec ? { taskApproval: on, approvalDelegateId: delegate[0] ?? null, delegatePerms: perms } : { taskApproval: on });
+      if (canReviewers && reviewers && reviewers.join(',') !== savedReviewers.join(',')) await updateProjectReviewers(project.id, reviewers);
+      if (canSwitch) await handleProjectSettings(project.id, isExec ? { taskApproval: on, approvalDelegateId: delegate[0] ?? null, delegatePerms: perms } : { taskApproval: on });
       onNotice?.('บันทึกตั้งค่าโครงการแล้ว');
       onClose();
     } catch (err) {
@@ -55,6 +71,12 @@ export default function ProjectSettingsModal({ project, onClose, onNotice }: { p
         </div>
 
         <div className="px-5 py-4 space-y-5">
+          <div>
+            <PeoplePicker id="ps-reviewers" label="ผู้ตรวจงาน" people={anyone} value={reviewerIds} multiple
+              onChange={setReviewers} placeholder={`ไม่ได้ตั้ง · ใช้ ${fallback.map(nameOf).filter(Boolean).join(', ') || 'ผู้บริหาร'}`} />
+            <p className="mt-1 text-[12.5px] text-[#6F6F6F]">ใส่ให้อัตโนมัติตอนเพิ่มงานในโครงการนี้ เปลี่ยนได้ทุกงาน</p>
+          </div>
+
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <p id="ps-approval" className="text-[14px] font-semibold text-ink">อนุมัติงานก่อนเริ่ม</p>
@@ -72,10 +94,12 @@ export default function ProjectSettingsModal({ project, onClose, onNotice }: { p
               <PeoplePicker id="ps-delegate" label="ผู้แทนผู้บริหาร" people={people} value={delegate} onChange={(ids) => setDelegate(ids.slice(-1))} placeholder="ไม่มีผู้แทน" />
               <p className="mt-1 text-[12.5px] text-[#6F6F6F]">ทำแทนผู้บริหารได้ เฉพาะโครงการนี้</p>
             </div>
-          ) : (
+          ) : isDelegate ? (
             <p className="text-[13px] text-ink"><span className="font-semibold">คุณเป็นผู้แทนผู้บริหาร</span> ของโครงการนี้</p>
+          ) : (
+            <p className="text-[13px] text-ink-2">ผู้แทนผู้บริหาร: <span className="text-ink">{project.approvalDelegateId ? nameOf(project.approvalDelegateId) || '—' : 'ไม่มี'}</span></p>
           )}
-          {delegate.length > 0 && (
+          {delegate.length > 0 && (isExec || isDelegate) && (
             <fieldset>
               <legend className="text-[13px] font-semibold text-ink mb-1.5">{isExec ? 'ผู้แทนทำอะไรได้บ้าง' : 'สิทธิ์ของคุณ'}</legend>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
@@ -96,8 +120,8 @@ export default function ProjectSettingsModal({ project, onClose, onNotice }: { p
         </div>
 
         <div className="flex justify-end gap-2 px-5 py-3 border-t border-line">
-          <button type="button" className={BTN} onClick={onClose}>{canSwitch ? 'ยกเลิก' : 'ปิด'}</button>
-          {canSwitch && <button type="button" className={BTN_PRI} disabled={busy} onClick={save}>{busy ? 'กำลังบันทึก…' : 'บันทึก'}</button>}
+          <button type="button" className={BTN} onClick={onClose}>{canSave ? 'ยกเลิก' : 'ปิด'}</button>
+          {canSave && <button type="button" className={BTN_PRI} disabled={busy} onClick={save}>{busy ? 'กำลังบันทึก…' : 'บันทึก'}</button>}
         </div>
       </div>
     </div>,

@@ -82,8 +82,7 @@ function targetOf(method: string, path: string, body: any): Target | undefined {
     case 'announcements':
       return { area: 'announcement', table: 'announcement', id, nameCol: 'title', label: method === 'DELETE' ? 'เอาประกาศลง' : 'ประกาศถึงทุกคน', kind: method === 'DELETE' ? 'DELETE' : 'CREATE', noDiff: true };
     case 'reviewer-settings':
-      return id === 'mine' ? { area: 'project', label: 'ตั้งผู้ตรวจของฉัน', kind: 'UPDATE', noDiff: true, name: 'ผู้ตรวจของฉัน' }
-        : { area: 'project', label: 'ตั้งผู้ตรวจงาน', kind: 'UPDATE', noDiff: true, name: 'ผู้ตรวจงาน' };
+      return { area: 'project', table: 'project', id: sub, nameCol: 'title', label: 'ตั้งผู้ตรวจงานของโครงการ', kind: 'UPDATE', noDiff: true };
     case 'companies':
       return { area: 'org', table: 'company', id, nameCol: 'name', kind, label: method === 'POST' ? 'เพิ่มบริษัท' : method === 'DELETE' ? 'ลบบริษัท' : 'แก้บริษัท' };
     case 'support':

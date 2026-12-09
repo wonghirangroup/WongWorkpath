@@ -81,7 +81,7 @@ export default function FlowsView() {
         <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-ink-3">
           <span>บอกว่างานเกี่ยวกับเรื่องอะไร</span><span className="text-line-2">›</span>
           <span>เลือกตอนเพิ่มงาน</span><span className="text-line-2">›</span>
-          <span>ใครตรวจ ตั้งที่ ตั้งค่า → ผู้ตรวจงาน</span>
+          <span>ใครตรวจ ตั้งที่ ตั้งค่าโครงการ (ปุ่มเฟือง)</span>
         </p>
         <button type="button" className={BTN_PRI} onClick={() => { setError(''); setDraft(blank()); }}><Plus size={15} /> เพิ่มหมวด</button>
       </div>

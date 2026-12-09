@@ -40,7 +40,9 @@ export default function ProjectTable({ rows, employees, onViewDetail, canDelete,
   const { currentUser } = useAppData();
   const isExec = currentUser?.accountType === 'executive';
   // ผู้แทนผู้บริหาร (sql/068) gets the settings gear on their projects too — read-only unless they hold 'edit'.
-  const actionCol = canDelete || rows.some((r) => isProjectDelegate(r, currentUser?.id));
+  // ตั้งค่าโครงการ: executives, the project's ผู้แทน, and its main owners (ผู้ตรวจงาน only).
+  const canSettings = (r: ProjectRow) => isExec || isProjectDelegate(r, currentUser?.id) || (!!currentUser?.id && r.ownerEmployeeIds.includes(currentUser.id));
+  const actionCol = canDelete || rows.some(canSettings);
   const [settingsFor, setSettingsFor] = useState<ProjectRow | null>(null);
   return (
     <>
@@ -113,10 +115,11 @@ export default function ProjectTable({ rows, employees, onViewDetail, canDelete,
                   <td className={`px-3 py-3.5 whitespace-nowrap text-center text-[12.5px] ${overdue ? 'font-semibold text-[#B42318]' : 'text-ink-2'}`}>{row.endDate ?? 'ยังไม่กำหนด'}</td>
                   {actionCol && (
                     <td className="pr-3 py-3.5 text-center whitespace-nowrap">
-                      {(isExec || isProjectDelegate(row, currentUser?.id)) && (
+                      {canSettings(row) && (
                         <Tooltip content="ตั้งค่าโครงการ">
                           <button type="button" onClick={(e) => { e.stopPropagation(); setSettingsFor(row); }} aria-label={`ตั้งค่าโครงการ ${row.title}`}
-                            className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-ink-3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-ink hover:bg-soft cursor-pointer transition">
+                            className={`w-8 h-8 rounded-lg inline-flex items-center justify-center text-ink-3 hover:text-ink hover:bg-soft cursor-pointer transition ${isExec ? 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100' : ''}`}>
+                            {/* ผู้แทน / owners see it always (ผู้ใช้ 2569-12-09) — they'd never find it behind a hover. */}
                             <SlidersHorizontal size={15} />
                           </button>
                         </Tooltip>

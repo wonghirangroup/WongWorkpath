@@ -1156,12 +1156,11 @@ export const removeAnnouncement = (id: string) => apiCall<{ ok: true }>('DELETE'
 
 export interface SupportTicket { id: string; employeeId: string; subject: string; body: string; category: string | null; area: string | null; imageCount: number; status: 'open' | 'closed'; reply: string | null; repliedBy: string | null; repliedAt: string | null; createdAt: string }
 export const fetchSupportTickets = () => apiCall<SupportTicket[]>('GET', '/support', undefined, 'โหลดข้อความไม่สำเร็จ');
-// ตั้งค่า → ผู้ตรวจงาน (server/routes/reviewer-settings.ts)
-export interface MyReviewers { defaultIds: string[]; projects: { projectId: string; reviewerIds: string[] }[] }
-export interface ReviewerSettings { executiveIds: string[]; delegates: { employeeId: string; projectIds: string[] }[]; mine?: MyReviewers }
+// ผู้ตรวจงานของโครงการ — ตั้งค่าโครงการ (server/routes/reviewer-settings.ts)
+export interface ReviewerSettings { projects: Record<string, string[]> }
 export const fetchReviewerSettings = () => apiCall<ReviewerSettings>('GET', '/reviewer-settings', undefined, 'โหลดผู้ตรวจงานไม่สำเร็จ');
-export const saveMyReviewers = (m: MyReviewers) => apiCall<ReviewerSettings>('PUT', '/reviewer-settings/mine', m, 'บันทึกผู้ตรวจของฉันไม่สำเร็จ');
-export const saveReviewerSettings = (s: ReviewerSettings) => apiCall<ReviewerSettings>('PUT', '/reviewer-settings', s, 'บันทึกผู้ตรวจงานไม่สำเร็จ');
+export const saveProjectReviewers = (projectId: string, reviewerIds: string[]) =>
+  apiCall<ReviewerSettings>('PUT', `/reviewer-settings/project/${encodeURIComponent(projectId)}`, { reviewerIds }, 'บันทึกผู้ตรวจงานไม่สำเร็จ');
 export const fetchSupportImages = (id: string) => apiCall<string[]>('GET', `/support/${encodeURIComponent(id)}/images`, undefined, 'โหลดรูปไม่สำเร็จ');
 export const sendSupportTicket = (t: { subject: string; body: string; category: string; area: string | null; images: string[] }) => apiCall<SupportTicket>('POST', '/support', t, 'ส่งข้อความไม่สำเร็จ');
 export const replySupportTicket = (id: string, reply: string) => apiCall<SupportTicket>('POST', `/support/${encodeURIComponent(id)}/reply`, { reply }, 'ตอบกลับไม่สำเร็จ');

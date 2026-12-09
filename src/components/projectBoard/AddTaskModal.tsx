@@ -136,7 +136,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   const [important, setImportant] = useState(false); // 🚩 ผู้บริหารตรวจด้วย (new tasks)
   // รูปแบบการส่งงาน (sql/070, ผู้ใช้ 2569-12-09): picked per new task — fills in the reviewers (and 🚩) the admin set; '' = ทั่วไป.
   const [templateId, setTemplateId] = useState('');
-  // ผู้ตรวจ is pre-filled from ตั้งค่า → ผู้ตรวจงาน until the person changes it themselves.
+  // ผู้ตรวจ is pre-filled from ตั้งค่าโครงการ → ผู้ตรวจงาน until the person changes it themselves.
   const [reviewerTouched, setReviewerTouched] = useState(false);
   const [catStep, setCatStep] = useState(true); // ขั้นแรก = เลือกหมวดงาน (new main task only)
   const reviewerSettings = useReviewerSettings();
@@ -311,7 +311,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   // ผู้ใช้ 2569-12-09: pick the หมวด first, then the form (← ย้อน returns here, keeping what was typed).
   const onCatStep = showCategories && catStep;
   const pickCategory = (id: string) => { applyTemplate(id); setCatStep(false); };
-  // ผู้ตรวจตั้งต้น: a new main task in a project goes to the project's ผู้แทน, else the executives (ตั้งค่า → ผู้ตรวจงาน).
+  // ผู้ตรวจตั้งต้น: the project's ผู้ตรวจงาน (ตั้งค่าโครงการ) → its ผู้แทน → the executives.
   const defaultReviewers = !isEditing && !standalone && !parentTask && mode === 'task'
     ? defaultReviewersFor(allProjects.find((p) => p.id === effectiveProjectId), reviewerSettings, employees) : [];
   useEffect(() => {
@@ -918,7 +918,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                           ) : undefined}
                         />
                         {reviewerMissing && <p role="alert" className="sm:col-start-2 -mt-1.5 text-[12px] font-medium text-[#B42318]">กรุณาเลือกผู้ตรวจ</p>}
-                        {defaultReviewers.length > 0 && !reviewerTouched && reviewerIds.length > 0 && <p className="sm:col-start-2 -mt-1.5 text-[12px] text-ink-3">ตามที่ตั้งไว้ใน ตั้งค่า → ผู้ตรวจงาน · เปลี่ยนได้</p>}
+                        {defaultReviewers.length > 0 && !reviewerTouched && reviewerIds.length > 0 && <p className="sm:col-start-2 -mt-1.5 text-[12px] text-ink-3">ตามที่ตั้งไว้ในตั้งค่าโครงการ · เปลี่ยนได้</p>}
                         {!standalone && !isEditing && reviewerIds.length === 0 && <p className="sm:col-start-2 -mt-1.5 text-[12px] text-ink-3">ไม่มีผู้ตรวจ = คนทำปิดงานเองได้</p>}
 
                         {/* ส่งต่อแผนก (server migration 058): the doer's ฝ่าย first, then the next ones. Once a ฝ่าย's reviewer
