@@ -118,8 +118,8 @@ export default function ProjectTable({ rows, employees, onViewDetail, canDelete,
                       {canSettings(row) && (
                         <Tooltip content="ตั้งค่าโครงการ">
                           <button type="button" onClick={(e) => { e.stopPropagation(); setSettingsFor(row); }} aria-label={`ตั้งค่าโครงการ ${row.title}`}
-                            className={`w-8 h-8 rounded-lg inline-flex items-center justify-center text-ink-3 hover:text-ink hover:bg-soft cursor-pointer transition ${isExec ? 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100' : ''}`}>
-                            {/* ผู้แทน / owners see it always (ผู้ใช้ 2569-12-09) — they'd never find it behind a hover. */}
+                            className={`w-8 h-8 rounded-lg inline-flex items-center justify-center text-ink-3 hover:text-ink hover:bg-soft cursor-pointer transition`}>
+                            {/* Always shown, not on hover (ผู้ใช้ 2569-12-09) — nobody found it behind a hover. */}
                             <SlidersHorizontal size={15} />
                           </button>
                         </Tooltip>
@@ -129,7 +129,7 @@ export default function ProjectTable({ rows, employees, onViewDetail, canDelete,
                           type="button"
                           onClick={(e) => { e.stopPropagation(); onDelete(row); }}
                           aria-label={`ลบโครงการ ${row.title}`}
-                          className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-ink-3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-red-600 hover:bg-red-50 cursor-pointer transition"
+                          className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-ink-3 hover:text-red-600 hover:bg-red-50 cursor-pointer transition"
                         >
                           <Trash2 size={15} />
                         </button>

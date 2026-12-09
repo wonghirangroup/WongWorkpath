@@ -40,6 +40,7 @@ import DeleteRequestModal, { DeleteRequestTarget } from './DeleteRequestModal';
 import { CompanyTags } from '../ui/CompanyTags';
 import ProjectSettingsModal from './ProjectSettingsModal';
 import MoveTaskDialog from './MoveTaskDialog';
+import TrashPanel, { TrashButton } from './TrashPanel';
 import { PriorityBadge } from './PriorityPicker';
 
 type DetailTab = 'overview' | 'tasks' | 'team' | 'meetings' | 'phase' | 'timeline';
@@ -173,6 +174,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
   // Short notice above the tabs (project requests, delete-request clash, …).
   const [handoffNotice, setHandoffNotice] = useState('');
   const [makingFolder, setMakingFolder] = useState(false);
+  const [trashOpen, setTrashOpen] = useState(false); // ถังขยะ of this project (TrashPanel)
   // อนุมัติโครงการ: until ผู้บริหาร approves, tasks can be planned but not started or submitted.
   const projectGated = isApprovalGated(row.status);
   // Planning stays open while the project waits for approval (the server keeps those tasks at ยังไม่เริ่ม).
@@ -630,6 +632,8 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
               options={TASK_FILTER_OPTIONS}
             />
           </div>
+          <TrashButton onClick={() => setTrashOpen(true)} />
+          <TrashPanel open={trashOpen} onClose={() => setTrashOpen(false)} projectId={row.id} />
         </div>
       </div>
       </div>

@@ -37,7 +37,7 @@ export default function MoveTaskDialog({ taskId, projectId, onClose, onDone }: {
     setBusy(true); setError('');
     try {
       await handleTaskAction(pickTask, 'move_to_project', { projectId: pickProject, ...(onDuplicate ? { onDuplicate } : {}) });
-      finish(onDuplicate === 'replace' ? 'ย้ายเข้าโครงการแล้ว · งานเดิมอยู่ในแท็บ ลบแล้ว' : onDuplicate === 'copy' ? 'ย้ายเข้าโครงการแล้ว · ต่อท้ายชื่อว่า (สำเนา)' : 'ย้ายเข้าโครงการแล้ว');
+      finish(onDuplicate === 'replace' ? 'ย้ายเข้าโครงการแล้ว · งานเดิมอยู่ในถังขยะ' : onDuplicate === 'copy' ? 'ย้ายเข้าโครงการแล้ว · ต่อท้ายชื่อว่า (สำเนา)' : 'ย้ายเข้าโครงการแล้ว');
     } catch (err) {
       const d = err instanceof ApiError && err.status === 409 ? (err.data?.duplicate as MoveDuplicate | undefined) : undefined;
       if (d) setDup(d); else fail(err);
@@ -94,7 +94,7 @@ export default function MoveTaskDialog({ taskId, projectId, onClose, onDone }: {
               <p className="text-[13px] text-ink-2">มีงาน <b className="text-ink">"{dup.title}"</b> อยู่แล้ว{dup.creatorId === me ? ' (งานของคุณ)' : ` · สร้างโดย ${nameOf(dup.creatorId)}`}</p>
               <button type="button" className={CHOICE} disabled={busy} onClick={() => move('replace')}>
                 <Replace size={17} className="mt-0.5 shrink-0 text-ink-3" />
-                <span><b className="block text-[13.5px] font-semibold text-ink">ย้ายทับ</b><span className="block text-[12.5px] text-ink-3">งานเดิมไปอยู่แท็บ ลบแล้ว กู้คืนได้</span></span>
+                <span><b className="block text-[13.5px] font-semibold text-ink">ย้ายทับ</b><span className="block text-[12.5px] text-ink-3">งานเดิมไปอยู่ถังขยะ กู้คืนได้</span></span>
               </button>
               <button type="button" className={CHOICE} disabled={busy} onClick={() => move('copy')}>
                 <Copy size={17} className="mt-0.5 shrink-0 text-ink-3" />

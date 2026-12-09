@@ -27,6 +27,7 @@ import ProjectDetail from './ProjectDetail';
 import NewProjectWizard from './NewProjectWizard';
 import Tooltip from '../Tooltip';
 import PageFooter from '../PageFooter';
+import TrashPanel, { TrashButton } from './TrashPanel';
 import { isPhoneViewport } from '../../lib/viewport';
 
 // The redesign's tab row — the overview tiles minus "โครงการทั้งหมด", which the "ทั้งหมด" tab covers.
@@ -64,6 +65,7 @@ const GRID_PAGE_SIZE = 6;
 
 export default function ProjectBoard({ employees, onCreateFolder, currentUserId }: ProjectBoardProps) {
   const [search, setSearch] = useState('');
+  const [privateTrash, setPrivateTrash] = useState(false); // ถังขยะ on the งานส่วนตัว tab
   // A 7-column table is still unreadable on a phone, so phones start on the card view.
   const [view, setView] = useState<'list' | 'grid'>(() => (isPhoneViewport() ? 'grid' : 'list'));
   // 'my_tasks' is the "งานของฉัน" tab (a task list, not a project filter) — reachable directly via
@@ -417,7 +419,11 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
         <section className="bg-white rounded-2xl border border-line shadow-card overflow-hidden">
           <div className="flex items-center justify-between gap-3 px-[18px] py-3.5 border-b border-line">
             <h2 className="inline-flex items-center gap-2 text-[15px] font-bold text-ink"><Lock size={16} className="text-ink-3" /> งานส่วนตัว <span className="text-[12.5px] font-normal text-ink-3 tabular-nums">{privateTasks.length}</span></h2>
-            <button type="button" onClick={() => openStandaloneTask({ private: true })} className={BTN_PRI}><Plus size={15} /> จดงานส่วนตัว</button>
+            <span className="flex items-center gap-2">
+              <TrashButton onClick={() => setPrivateTrash(true)} />
+              <button type="button" onClick={() => openStandaloneTask({ private: true })} className={BTN_PRI}><Plus size={15} /> จดงานส่วนตัว</button>
+            </span>
+            <TrashPanel open={privateTrash} onClose={() => setPrivateTrash(false)} standaloneOnly />
           </div>
           {privateTasks.length === 0 ? (
             <p className="px-6 py-12 text-center text-[13px] text-ink-3">ยังไม่มีงานส่วนตัว · เห็นแค่คุณกับคนทำ</p>

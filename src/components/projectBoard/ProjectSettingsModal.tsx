@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, X } from 'lucide-react';
+import { Check, ShieldCheck, UserCheck, X } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
 import { ApiError } from '../../lib/api';
 import PeoplePicker from '../ui/PeoplePicker';
@@ -70,52 +70,66 @@ export default function ProjectSettingsModal({ project, onClose, onNotice }: { p
           <button type="button" onClick={onClose} aria-label="ปิด" className="text-ink-3 hover:text-ink cursor-pointer"><X size={18} /></button>
         </div>
 
-        <div className="px-5 py-4 space-y-5">
-          <div>
+        {/* Two groups (ผู้ใช้ 2569-12-09 — "ผู้ตรวจงาน vs ผู้แทน looks like the same thing"):
+            ตรวจงาน = everyday pass / send back · อนุมัติแทนผู้บริหาร = the executive's own steps. */}
+        <div className="px-5 py-4 space-y-3">
+          <section className="rounded-xl border border-line p-4">
+            <div className="flex items-start gap-2.5 mb-3">
+              <span className="w-8 h-8 rounded-lg bg-brand-soft text-brand-ink grid place-items-center shrink-0"><UserCheck size={16} /></span>
+              <div className="min-w-0">
+                <h3 className="text-[14px] font-semibold text-ink">ตรวจงาน</h3>
+                <p className="text-[12.5px] text-[#6F6F6F]">กดผ่าน หรือส่งกลับให้แก้ งานในโครงการนี้</p>
+              </div>
+            </div>
             <PeoplePicker id="ps-reviewers" label="ผู้ตรวจงาน" people={anyone} value={reviewerIds} multiple
               onChange={setReviewers} placeholder={`ไม่ได้ตั้ง · ใช้ ${fallback.map(nameOf).filter(Boolean).join(', ') || 'ผู้บริหาร'}`} />
-            <p className="mt-1 text-[12.5px] text-[#6F6F6F]">ใส่ให้อัตโนมัติตอนเพิ่มงานในโครงการนี้ เปลี่ยนได้ทุกงาน</p>
-          </div>
+            <p className="mt-1 text-[12px] text-ink-3">ใส่ให้ตอนเพิ่มงาน เปลี่ยนได้ทุกงาน</p>
+          </section>
 
-          <div className="flex items-start gap-3">
-            <div className="min-w-0 flex-1">
-              <p id="ps-approval" className="text-[14px] font-semibold text-ink">อนุมัติงานก่อนเริ่ม</p>
-              <p className="text-[12.5px] text-[#6F6F6F]">เปิด = งานใหม่ในโครงการนี้ต้องรอผู้บริหารหรือผู้แทนอนุมัติก่อนเริ่ม</p>
-            </div>
-            <button type="button" role="switch" aria-checked={on} aria-labelledby="ps-approval" disabled={!canSwitch} onClick={() => setOn((v) => !v)}
-              className={`relative w-11 h-6 rounded-full shrink-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 transition-colors ${on ? 'bg-brand' : 'bg-[#CBD5E1]'}`}>
-              <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-5' : ''}`} />
-            </button>
-          </div>
-          {!on && project.taskApproval && <p className="-mt-3 text-[12.5px] text-ink-2">ปิดแล้ว งานที่รออนุมัติอยู่จะเริ่มได้ทันที</p>}
-
-          {isExec ? (
-            <div>
-              <PeoplePicker id="ps-delegate" label="ผู้แทนผู้บริหาร" people={people} value={delegate} onChange={(ids) => setDelegate(ids.slice(-1))} placeholder="ไม่มีผู้แทน" />
-              <p className="mt-1 text-[12.5px] text-[#6F6F6F]">ทำแทนผู้บริหารได้ เฉพาะโครงการนี้</p>
-            </div>
-          ) : isDelegate ? (
-            <p className="text-[13px] text-ink"><span className="font-semibold">คุณเป็นผู้แทนผู้บริหาร</span> ของโครงการนี้</p>
-          ) : (
-            <p className="text-[13px] text-ink-2">ผู้แทนผู้บริหาร: <span className="text-ink">{project.approvalDelegateId ? nameOf(project.approvalDelegateId) || '—' : 'ไม่มี'}</span></p>
-          )}
-          {delegate.length > 0 && (isExec || isDelegate) && (
-            <fieldset>
-              <legend className="text-[13px] font-semibold text-ink mb-1.5">{isExec ? 'ผู้แทนทำอะไรได้บ้าง' : 'สิทธิ์ของคุณ'}</legend>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                {PERMS.map((p) => {
-                  const checked = perms.includes(p.id);
-                  return (
-                    <label key={p.id} className={`flex items-center gap-2 h-9 px-3 rounded-[10px] border text-[13px] ${checked ? 'border-brand bg-brand-soft text-brand-ink' : 'border-line text-ink-2'} ${isExec ? 'cursor-pointer' : ''}`}>
-                      <input type="checkbox" className="sr-only" checked={checked} disabled={!isExec} onChange={() => togglePerm(p.id)} />
-                      <span className={`w-4 h-4 rounded flex items-center justify-center shrink-0 ${checked ? 'bg-brand text-white' : 'border border-line-2 bg-white'}`}>{checked && <Check size={12} strokeWidth={3} />}</span>
-                      {p.label}
-                    </label>
-                  );
-                })}
+          <section className="rounded-xl border border-line p-4 space-y-3.5">
+            <div className="flex items-start gap-2.5">
+              <span className="w-8 h-8 rounded-lg bg-soft-2 text-ink-2 grid place-items-center shrink-0"><ShieldCheck size={16} /></span>
+              <div className="min-w-0">
+                <h3 className="text-[14px] font-semibold text-ink">อนุมัติแทนผู้บริหาร</h3>
+                <p className="text-[12.5px] text-[#6F6F6F]">ขั้นที่ปกติผู้บริหารเป็นคนกด เช่น งานสำคัญ (ติดธง)</p>
               </div>
-            </fieldset>
-          )}
+            </div>
+            {isExec ? (
+              <PeoplePicker id="ps-delegate" label="ผู้แทน (1 คน)" people={people} value={delegate} onChange={(ids) => setDelegate(ids.slice(-1))} placeholder="ไม่มี · ผู้บริหารอนุมัติเอง" />
+            ) : isDelegate ? (
+              <p className="text-[13px] text-ink"><span className="font-semibold">คุณเป็นผู้แทน</span> ของโครงการนี้</p>
+            ) : (
+              <p className="text-[13px] text-ink-2">ผู้แทน: <span className="text-ink">{project.approvalDelegateId ? nameOf(project.approvalDelegateId) || '—' : 'ไม่มี · ผู้บริหารอนุมัติเอง'}</span></p>
+            )}
+            {delegate.length > 0 && (isExec || isDelegate) && (
+              <fieldset>
+                <legend className="text-[12.5px] font-semibold text-ink mb-1.5">{isExec ? 'ผู้แทนทำแทนได้' : 'สิทธิ์ของคุณ'}</legend>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {PERMS.map((p) => {
+                    const checked = perms.includes(p.id);
+                    return (
+                      <label key={p.id} className={`flex items-center gap-2 h-9 px-3 rounded-[10px] border text-[13px] ${checked ? 'border-brand bg-brand-soft text-brand-ink' : 'border-line text-ink-2'} ${isExec ? 'cursor-pointer' : ''}`}>
+                        <input type="checkbox" className="sr-only" checked={checked} disabled={!isExec} onChange={() => togglePerm(p.id)} />
+                        <span className={`w-4 h-4 rounded flex items-center justify-center shrink-0 ${checked ? 'bg-brand text-white' : 'border border-line-2 bg-white'}`}>{checked && <Check size={12} strokeWidth={3} />}</span>
+                        {p.label}
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            )}
+            <div className="flex items-start gap-3 pt-3 border-t border-line">
+              <div className="min-w-0 flex-1">
+                <p id="ps-approval" className="text-[13.5px] font-semibold text-ink">อนุมัติงานก่อนเริ่ม</p>
+                <p className="text-[12.5px] text-[#6F6F6F]">เปิด = งานใหม่ต้องรอผู้บริหารหรือผู้แทนอนุมัติก่อนเริ่ม</p>
+              </div>
+              <button type="button" role="switch" aria-checked={on} aria-labelledby="ps-approval" disabled={!canSwitch} onClick={() => setOn((v) => !v)}
+                className={`relative w-11 h-6 rounded-full shrink-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 transition-colors ${on ? 'bg-brand' : 'bg-[#CBD5E1]'}`}>
+                <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-5' : ''}`} />
+              </button>
+            </div>
+            {!on && project.taskApproval && <p className="-mt-2 text-[12.5px] text-ink-2">ปิดแล้ว งานที่รออนุมัติอยู่จะเริ่มได้ทันที</p>}
+          </section>
           {error && <p role="alert" className="text-[13px] text-[#B42318] bg-[#FDF2F3] rounded-[10px] px-3.5 py-2.5">{error}</p>}
         </div>
 

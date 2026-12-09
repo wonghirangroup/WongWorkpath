@@ -282,6 +282,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   // normally come from a fixed prop instead comes from whichever project gets picked below.
   const pickedProject = useMemo(() => projects?.find((p) => p.id === pickedProjectId), [projects, pickedProjectId]);
   const effectiveProjectId = projectId || pickedProjectId;
+  const projectName = projectId ? allProjects.find((p) => p.id === projectId)?.title ?? '' : '';
 
   // Restricts the assignee/reviewer/attendee pickers below to people already on this project —
   // an empty roster (no owners/members set yet, or no project picked yet) leaves it open to
@@ -623,7 +624,10 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                 </h3>
                 {/* Mockup: title only — except a subtask, which names its parent. */}
                 {!isEditing && parentTask && <p className="text-[12.5px] text-ink-3 mt-0.5">งานย่อยของ “{parentTask.title}”</p>}
-                {onCatStep && <p className="text-[12.5px] text-ink-3 mt-0.5">เลือกหมวดงาน</p>}
+                {/* In a project, say which one (ผู้ใช้ 2569-12-09) — งานเดี่ยว from สร้างใหม่ has none. */}
+                {!isEditing && !parentTask && mode === 'task' && (projectName || onCatStep) && (
+                  <p className="text-[12.5px] text-ink-3 mt-0.5 truncate">{[projectName, onCatStep && 'เลือกหมวดงาน'].filter(Boolean).join(' · ')}</p>
+                )}
                 </div>
               </div>
               <button onClick={resetAndClose} aria-label="ปิด" className="text-slate-500 hover:text-slate-800 cursor-pointer" type="button">
@@ -866,20 +870,15 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                           </div>
                         )}
 
-                        {/* รูปแบบการส่งงาน (sql/070): optional, ทั่วไป by default — fills in ผู้ตรวจ (+ 🚩) as the admin set it. */}
+                        {/* หมวดงาน — picked on the first step, shown here as set (ผู้ใช้ 2569-12-09: chips here were confusing).
+                            เปลี่ยน / ‹ goes back to the step. */}
                         {showCategories && (
                           <div className="sm:col-span-2">
-                            <span className="block mb-1.5 text-[12.5px] font-semibold text-ink">หมวดงาน <span className="font-normal text-ink-3">· ไม่บังคับ</span></span>
-                            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="หมวดงาน">
-                              {tplChoices.map((t) => {
-                                const on = templateId === t.id;
-                                return (
-                                  <button key={t.id} type="button" role="radio" aria-checked={on} onClick={() => applyTemplate(on ? '' : t.id)}
-                                    className={`inline-flex items-center gap-1 h-8 px-3 rounded-full border text-[12.5px] cursor-pointer transition-colors ${on ? 'border-brand bg-brand-soft text-brand-ink font-semibold' : 'border-line-2 text-ink-2 hover:border-ink-3 hover:text-ink'}`}>
-                                    {t.autoFlag && <Flag size={11} className={on ? 'text-[#9E3A4B] fill-current' : 'text-[#9E3A4B]'} />}{t.name}
-                                  </button>
-                                );
-                              })}
+                            <span className="block mb-1 text-[12.5px] font-semibold text-ink">หมวดงาน</span>
+                            <div className="flex items-center gap-2 min-h-9">
+                              <Tag size={15} className="shrink-0 text-ink-3" />
+                              <span className="text-[13.5px] font-semibold text-ink">{pickedTemplate?.name ?? 'ทั่วไป'}</span>
+                              <button type="button" onClick={() => setCatStep(true)} className="text-[12.5px] font-semibold text-ink-3 hover:text-ink underline-offset-2 hover:underline cursor-pointer">เปลี่ยน</button>
                             </div>
                             {pickedTemplate?.autoFlag && <p className="mt-1 inline-flex items-center gap-1 text-[12px] text-[#9E3A4B]"><Flag size={12} className="fill-current" />ผู้ตรวจผ่านแล้วส่งต่อผู้บริหารตรวจด้วย (ตามหมวดนี้)</p>}
                           </div>

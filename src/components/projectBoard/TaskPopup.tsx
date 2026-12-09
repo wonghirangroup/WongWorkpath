@@ -77,6 +77,31 @@ function TaskReminder({ task, isAssignee }: { task: ProjectTaskItem; isAssignee:
 const box = 'rounded-[14px] border border-line bg-white p-4';
 const h4 = 'text-[13px] font-bold text-ink mb-2.5';
 const iconBtn = 'w-9 h-9 rounded-[10px] flex items-center justify-center text-ink-2 hover:bg-soft cursor-pointer';
+// งานของฉัน's bottom bar: เสร็จแล้ว (close_self) ↔ ทำต่อ (reopen — the doer may, no reason needed when nobody reviews).
+function SelfWorkBar({ task, onNotice }: { task: ProjectTaskItem; onNotice: (msg: string) => void }) {
+  const { handleTaskAction } = useAppData();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const done = task.status === 'done';
+  const go = async () => {
+    setBusy(true); setError('');
+    try {
+      await handleTaskAction(task.id, done ? 'reopen' : 'close_self', done ? {} : undefined);
+      onNotice(done ? 'กลับมาทำต่อแล้ว' : 'เสร็จแล้ว');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'ทำรายการไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
+    } finally { setBusy(false); }
+  };
+  return (
+    <>
+      <span className={`text-[12.5px] ${error ? 'text-[#B42318]' : 'text-ink-3'}`} role={error ? 'alert' : undefined}>{error || 'งานของคุณเอง · ย้ายเข้าโครงการได้ที่ ⋯'}</span>
+      {done
+        ? <button type="button" className={BTN} disabled={busy} onClick={go}><RotateCcw size={15} /> ทำต่อ</button>
+        : <button type="button" className={BTN_PRI} disabled={busy} onClick={go}><Check size={15} /> เสร็จแล้ว</button>}
+    </>
+  );
+}
+
 const urgencyWord = (p?: number | null) => (p == null ? '—' : p <= 2 ? 'สูง' : p >= 4 ? 'ต่ำ' : 'กลาง');
 
 type MenuItem = { key: string; label: string; Icon: typeof Flag; onClick?: () => void; notReady?: boolean; danger?: boolean };
@@ -145,7 +170,12 @@ export default function TaskPopup() {
     if (!task || !flow) return null;
     const status = resolveTaskDisplayStatus(task.status, task.startDateISO);
     // Status in the shared soft colours (mockup): ต้องแก้ไข when it came back.
-    const pill = flow.revising ? { l: 'ต้องแก้ไข', ...TONE.revise } : status === 'done' ? { l: 'เสร็จแล้ว', ...TONE.done } : status === 'review' ? { l: 'รอตรวจ', ...TONE.review } : status === 'blocked' ? { l: 'ติดปัญหา', ...TONE.late } : status === 'todo' ? { l: task.acceptedAt ? 'รับงานแล้ว' : 'ยังไม่เริ่ม', ...TONE.draft } : { l: 'กำลังทำ', ...TONE.work };
+    // งานของฉัน (ผู้ใช้ 2569-12-09): a งานเดี่ยว I made for myself with nobody checking it — a place to work, not a
+    // workflow. No steps / requests / timing; just details, files, checklist and เสร็จแล้ว ↔ ทำต่อ. Moving it into a
+    // project turns it into a normal in-progress task there (server moveFields).
+    const selfWork = !task.projectId && !task.parentTaskId && !task.isImportant && (task.reviewerEmployeeIds ?? []).length === 0
+      && task.assigneeEmployeeIds.every((id) => id === task.creatorEmployeeId);
+    const pill = selfWork ? (status === 'done' ? { l: 'เสร็จแล้ว', ...TONE.done } : { l: 'งานของฉัน', ...TONE.work }) : flow.revising ? { l: 'ต้องแก้ไข', ...TONE.revise } : status === 'done' ? { l: 'เสร็จแล้ว', ...TONE.done } : status === 'review' ? { l: 'รอตรวจ', ...TONE.review } : status === 'blocked' ? { l: 'ติดปัญหา', ...TONE.late } : status === 'todo' ? { l: task.acceptedAt ? 'รับงานแล้ว' : 'ยังไม่เริ่ม', ...TONE.draft } : { l: 'กำลังทำ', ...TONE.work };
     const subtasks = projectTasks.filter((t) => t.parentTaskId === task.id);
     const parent = task.parentTaskId ? projectTasks.find((t) => t.id === task.parentTaskId) : undefined;
     const files = attachedFilesOf(task, documents);
@@ -215,10 +245,8 @@ export default function TaskPopup() {
       // 🚩 executives and project owners, never on their own task. Taking it off at the executive step = executives only.
       ...(task.visibility !== 'private' && (isExec || isProjectOwner) && !isAssignee && !(task.isImportant && task.reviewStage === 2 && !isExec) && (!done || !task.isImportant)
         ? [{ key: 'flag', label: task.isImportant ? 'ไม่ต้องให้ผู้บริหารตรวจ' : 'ให้ผู้บริหารตรวจด้วย', Icon: Flag, onClick: () => { void flagToggle(); } }] : []),
-      ...(!done && isAssignee ? [
-        { key: 'ext', label: 'ขอเลื่อนกำหนดส่ง', Icon: CalendarClock, onClick: () => openForm('ext') },
-        { key: 'give', label: 'ขอคืนงาน', Icon: Undo2, onClick: () => openForm('give') },
-      ] : []),
+      // (ขอคืนงาน removed 2569-12-09 — confusing; say it in a comment and the assigner uses เปลี่ยนคนทำ.)
+      ...(!done && isAssignee && !selfWork ? [{ key: 'ext', label: 'ขอเลื่อนกำหนดส่ง', Icon: CalendarClock, onClick: () => openForm('ext') }] : []),
       ...(!done && (manages || isSuper) ? [{ key: 'reassign', label: 'เปลี่ยนคนทำ', Icon: UserRoundCog, onClick: () => openForm('reassign') }] : []),
       ...(standalone && isCreator && task.visibility === 'private' ? [{ key: 'public', label: 'เปลี่ยนเป็นสาธารณะ', Icon: Globe, onClick: () => { void run('make_public', {}, 'เปลี่ยนเป็นสาธารณะแล้ว'); } }] : []),
       ...(standalone && isCreator && !task.parentTaskId ? [{ key: 'move', label: 'ย้ายเข้าโครงการ', Icon: FolderInput, onClick: () => setMoveOpen(true) }] : []),
@@ -259,7 +287,7 @@ export default function TaskPopup() {
             <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px] text-ink-3">
               <span className="tabular-nums">{keys.get(task.id)}</span>
               <span aria-hidden>·</span>
-              {standalone ? <span>งานเดี่ยว</span> : projectActions ? <span className="truncate">{project?.title}</span> : (
+              {standalone ? <span>{selfWork ? 'งานของฉัน' : 'งานเดี่ยว'}</span> : projectActions ? <span className="truncate">{project?.title}</span> : (
                 <button type="button" onClick={goProject} className="inline-flex items-center gap-0.5 hover:text-ink cursor-pointer truncate">{project?.title ?? 'โครงการ'} <ChevronRight size={13} /></button>
               )}
               {project && <CompanyTags ids={project.companyIds} />}
@@ -275,7 +303,7 @@ export default function TaskPopup() {
               <span className="inline-flex items-center gap-1.5 h-6 px-2 rounded-full text-[12px] font-semibold" style={{ backgroundColor: pill.bg, color: pill.fg }}>
                 <i className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: pill.dot }} />{pill.l}
               </span>
-              {task.ackStatus === 'no' ? <span className="text-ink-3">รอหัวหน้าเปลี่ยนเป็นอนุมัติ</span> : !flow.finished && <span className={flow.canAct ? 'font-semibold text-brand-ink' : 'text-ink-3'}>{flow.waiting}</span>}
+              {task.ackStatus === 'no' ? <span className="text-ink-3">รอหัวหน้าเปลี่ยนเป็นอนุมัติ</span> : !flow.finished && !selfWork && <span className={flow.canAct ? 'font-semibold text-brand-ink' : 'text-ink-3'}>{flow.waiting}</span>}
             </p>
           </div>
           <div className="flex items-center gap-0.5 shrink-0">
@@ -436,7 +464,18 @@ export default function TaskPopup() {
           )}
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-4 items-start">
             <div className="min-w-0 space-y-4">
-              <TaskWorkflowView taskId={task.id} footerEl={footerEl} onNotice={setNotice} onSplit={canSplit ? () => openForm('split') : undefined} />
+              {selfWork ? (
+                <>
+                  <section className={box}>
+                    <h4 className={h4}>รายละเอียด</h4>
+                    {task.description ? <p className="text-[13.5px] text-ink whitespace-pre-line">{task.description}</p> : <p className="text-[13px] text-ink-3">ยังไม่มีรายละเอียด · กดดินสอเพื่อเขียน</p>}
+                    {files.length > 0 && <div className="mt-3 pt-3 border-t border-line space-y-1.5">{files.map((d) => <DocRow key={d.id} doc={d} />)}</div>}
+                  </section>
+                  {footerEl && createPortal(<SelfWorkBar task={task} onNotice={setNotice} />, footerEl)}
+                </>
+              ) : (
+                <TaskWorkflowView taskId={task.id} footerEl={footerEl} onNotice={setNotice} onSplit={canSplit ? () => openForm('split') : undefined} />
+              )}
               <section className={box}>
                 <h4 className={h4}>ความคิดเห็น</h4>
                 <TaskComments taskId={task.id} employees={employees} maxHeightClass="max-h-80" />
@@ -450,14 +489,16 @@ export default function TaskPopup() {
                   <dd className="flex flex-wrap gap-1.5">{pick(task.assigneeEmployeeIds).map((e) => (
                     <span key={e.id} className="inline-flex items-center gap-1.5">{e.avatar ? <img src={e.avatar} alt="" className="w-5 h-5 rounded-full object-cover" /> : <EmployeeAvatar name={e.name} sizePx={20} />}<span className="text-ink">{displayName(e)}</span></span>
                   ))}{task.assigneeEmployeeIds.length === 0 && <span className="text-ink-3">ยังไม่มี</span>}</dd>
-                  <dt className="text-ink-3">ผู้ตรวจ</dt>
-                  <dd className="text-ink">{pick(task.reviewerEmployeeIds).map(displayName).join(', ') || <span className="text-ink-3">ยังไม่มี</span>}</dd>
+                  {!selfWork && <>
+                    <dt className="text-ink-3">ผู้ตรวจ</dt>
+                    <dd className="text-ink">{pick(task.reviewerEmployeeIds).map(displayName).join(', ') || <span className="text-ink-3">ยังไม่มี</span>}</dd>
+                  </>}
                   <dt className="text-ink-3">กำหนดส่ง</dt>
                   <dd className="text-ink">{task.dueDate || '—'}{task.dueTime ? ` ${task.dueTime}` : ''}</dd>
                   <dt className="text-ink-3">ความเร่งด่วน</dt>
                   <dd className="text-ink">{urgencyWord(task.priority)}</dd>
                 </dl>
-                {task.description && <p className="mt-3 pt-3 border-t border-line text-[13px] text-ink-2 whitespace-pre-line">{task.description}</p>}
+                {task.description && !selfWork && <p className="mt-3 pt-3 border-t border-line text-[13px] text-ink-2 whitespace-pre-line">{task.description}</p>}
                 <TaskReminder key={task.id} task={task} isAssignee={isAssignee} />
               </section>
 
@@ -482,7 +523,7 @@ export default function TaskPopup() {
                 </section>
               )}
 
-              {files.length > 0 && (
+              {files.length > 0 && !selfWork && (
                 <section className={box}>
                   <h4 className={h4}>ไฟล์แนบ</h4>
                   <div className="space-y-1.5">{files.map((d) => <DocRow key={d.id} doc={d} />)}</div>
@@ -505,10 +546,12 @@ export default function TaskPopup() {
                 </section>
               )}
 
-              <section className={box}>
-                <h4 className={h4}>ประวัติงาน</h4>
-                <TaskHistory task={task} />
-              </section>
+              {!selfWork && (
+                <section className={box}>
+                  <h4 className={h4}>ประวัติงาน</h4>
+                  <TaskHistory task={task} />
+                </section>
+              )}
             </aside>
           </div>
         </div>
