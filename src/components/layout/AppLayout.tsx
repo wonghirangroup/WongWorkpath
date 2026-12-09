@@ -25,6 +25,8 @@ const PAGE_META: Record<string, { title: string; subtitle?: string }> = {
   reports: { title: 'ภาพรวม / รายงาน', subtitle: 'สรุปภาพรวมการดำเนินงานของทั้งองค์กร และรายงานสำคัญ' },
   approvals: { title: 'รออนุมัติ', subtitle: 'ทุกอย่างที่รอคุณตัดสินใจ รอนานสุดอยู่บนสุด' },
   assign: { title: 'มอบหมายงาน', subtitle: 'มอบงานให้คน ตามตำแหน่ง หรือให้ฝ่ายแล้วหัวหน้าฝ่ายกระจายต่อ' },
+  trash: { title: 'ถังขยะ' },
+  companies: { title: 'บริษัท' },
   flows: { title: 'หมวดงาน', subtitle: 'บอกว่างานเกี่ยวกับเรื่องอะไร เลือกตอนเพิ่มงาน' },
   calendar: { title: 'ปฏิทินและตารางเวลา', subtitle: 'ดูภาพรวมงานและการประชุมทั้งหมด' },
   docs: { title: 'เอกสาร Drive', subtitle: 'จัดการและจัดเก็บเอกสารสำหรับใช้งานในองค์กรอย่างปลอดภัย' },
@@ -221,6 +223,23 @@ export default function AppLayout() {
     </span>
   ) : (pageMeta?.title ?? '');
 
+  // Phones: the Header hides its title row (logo instead), so a page opened INSIDE a main menu page had no
+  // way back (ผู้ใช้ 2569-12-09). Only those get "← กลับไป…", one level up to the page they came from:
+  // a project → its list · a settings section / a Drive sub-folder (they set backOverride) → their list ·
+  // Drive opened from a project → that project. Pages reached from the side menu get no ←.
+  const docsProject = pathname === '/docs' && fromProjectId ? projects.find((p) => p.id === fromProjectId) : undefined;
+  const mobileBackAction: { label: string; onBack: () => void } | null = selectedProject
+    ? { label: backLabel, onBack: () => { if (backOverride) { backOverride.onBack(); return; } setTaskSelectedProjectId(null); if (backTo) navigate(backTo.path); } }
+    : backOverride && !(docsProject && (!docCurrentFolderId || docCurrentFolderId === docsProject.docFolderId)) ? backOverride
+    : docsProject ? { label: `กลับไปโครงการ ${docsProject.title}`, onBack: () => { setTaskSelectedProjectId(docsProject.id); navigate('/tasks'); } }
+    : null;
+  const mobileBack = mobileBackAction && (
+    <button type="button" onClick={mobileBackAction.onBack}
+      className="lg:hidden mb-3 max-w-full inline-flex items-center gap-2 text-[14px] font-semibold text-ink-2 hover:text-ink cursor-pointer">
+      <ArrowLeft size={20} className="shrink-0" /> <span className="truncate">{mobileBackAction.label}</span>
+    </button>
+  );
+
   return (
     // reducedMotion="user": anyone whose OS asks for less motion gets fades only, app-wide.
     <MotionConfig reducedMotion="user">
@@ -255,6 +274,7 @@ export default function AppLayout() {
               covers the lazily-loaded page chunks (see App.tsx). */}
           {/* The inbox and its reading page share one key, so moving between them doesn't re-run the
               page fade (it flashed); they slide sideways instead (NotificationsInbox.tsx). */}
+          {mobileBack}
           <AnnouncementBar />
           <ErrorBoundary key={pathname.startsWith('/notifications') ? '/notifications' : pathname}>
             <Suspense fallback={<div role="status" aria-label="กำลังโหลด" className="flex items-center justify-center min-h-[40vh] text-sm text-[#6F6F6F]">กำลังโหลด…</div>}>

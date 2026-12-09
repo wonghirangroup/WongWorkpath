@@ -156,6 +156,10 @@ function Person({ e, size = 24 }: { e: Employee; size?: number }) {
 // backend, shown as not ready). Footer pinned: ยกเลิกประชุม · ไปที่โครงการ.
 export default function MeetingDetailModal({ meeting, employees, onClose, onEdit, projectTitle, onGoToProject, taskTitle, onCancel }: MeetingDetailModalProps) {
   useEscapeToClose(Boolean(meeting), onClose);
+  const { currentUser } = useAppData();
+  // แก้ไข / ยกเลิกประชุม: the person who made the meeting (and Super Admin) only — attendees just read it
+  // and may write บันทึกการประชุม (ผู้ใช้ 9 ธ.ค.: ไม่ควรเห็นปุ่มแก้ไขนัดของคนอื่น).
+  const canManage = !!meeting && !!currentUser && (meeting.createdBy === currentUser.id || currentUser.accountType === 'superadmin');
   const attendees = meeting ? employees.filter((e) => meeting.attendeeIds.includes(e.id)) : [];
   const creator = meeting?.createdBy ? employees.find((e) => e.id === meeting.createdBy) : undefined;
   const canceller = meeting?.cancelledBy ? employees.find((e) => e.id === meeting.cancelledBy) : undefined;
@@ -188,7 +192,7 @@ export default function MeetingDetailModal({ meeting, employees, onClose, onEdit
                 {projectTitle && <p className="mt-0.5 inline-flex items-center gap-1 text-[12.5px] text-ink-3"><Folder size={13} /> {projectTitle}</p>}
               </div>
               <div className="flex items-center gap-0.5 shrink-0">
-                {!isCancelled && (
+                {!isCancelled && canManage && (
                   <button onClick={() => onEdit(meeting)} className="w-9 h-9 rounded-[10px] flex items-center justify-center text-ink-2 hover:bg-soft cursor-pointer" type="button" aria-label="แก้ไขการประชุม"><Pencil size={16} /></button>
                 )}
                 <button onClick={onClose} className="w-9 h-9 rounded-[10px] flex items-center justify-center text-ink-2 hover:bg-soft cursor-pointer" type="button" aria-label="ปิด"><X size={18} /></button>
@@ -234,9 +238,9 @@ export default function MeetingDetailModal({ meeting, employees, onClose, onEdit
               {!isCancelled && <MeetingNotes key={meeting.id} meeting={meeting} employees={employees} />}
             </div>
 
-            {(onGoToProject || (onCancel && !isCancelled)) && (
+            {(onGoToProject || (onCancel && !isCancelled && canManage)) && (
               <footer className="flex items-center justify-end gap-2 px-5 py-3 border-t border-line">
-                {onCancel && !isCancelled && (
+                {onCancel && !isCancelled && canManage && (
                   <button type="button" onClick={() => onCancel(meeting)} className={`${BTN.replace('border-line-2', 'border-[#F3C1C8]').replace('text-ink', 'text-[#B42318]').replace('hover:bg-soft', 'hover:bg-[#FDF2F3]')} mr-auto`}><Ban size={15} /> ยกเลิกประชุม</button>
                 )}
                 {onGoToProject ? (

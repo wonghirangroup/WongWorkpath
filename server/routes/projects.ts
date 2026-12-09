@@ -4,7 +4,7 @@ import { pool, withTransaction } from '../db.ts';
 import { nowBangkokDateTime, formatThaiDateShort, daysUntilBangkokDate } from '../lib/datetime.ts';
 import { customStatusIds } from './project-custom-statuses.ts';
 import { customTypeIds } from './project-custom-types.ts';
-import { isOwner, isExecutiveActor, isProjectDeleterActor, resolveValidOwnerIds, canOverrideActor, hasExecutiveOwner, isProjectDelegate, parseDelegatePerms, DELEGATE_PERMS } from '../lib/ownership.ts';
+import { isOwner, isExecutiveActor, isSuperadminActor, isProjectDeleterActor, resolveValidOwnerIds, canOverrideActor, hasExecutiveOwner, isProjectDelegate, parseDelegatePerms, DELEGATE_PERMS } from '../lib/ownership.ts';
 import { newId } from '../lib/ids.ts';
 import { notifyProjectRole } from '../lib/projectRoleNotify.ts';
 import { projectStatusChangeError } from '../lib/projectApproval.ts';
@@ -370,7 +370,8 @@ projectsRouter.put('/:id', async (req, res) => {
     if (!existing) return res.status(404).json({ message: 'ไม่พบโครงการนี้' });
     const currentOwnerIds: string[] = existing.owner_employee_ids ? JSON.parse(existing.owner_employee_ids) : [];
     const validOwnerIds = await resolveValidOwnerIds(currentOwnerIds);
-    if (!isOwner(validOwnerIds, p.actorEmployeeId) && !(await canOverrideActor(p.actorEmployeeId)) && !(await isProjectDelegate(req.params.id, req.actorId, 'edit'))) {
+    // ผู้บริหาร (ผู้ใช้ 9 ธ.ค.): ลบ/ตั้งค่าโครงการได้ แต่แก้ข้อมูลโครงการได้เฉพาะที่ตัวเองเป็นผู้รับผิดชอบหลัก · Super Admin แก้ได้ทุกโครงการ
+    if (!isOwner(validOwnerIds, p.actorEmployeeId) && !(await isSuperadminActor(p.actorEmployeeId)) && !(await isProjectDelegate(req.params.id, req.actorId, 'edit'))) {
       return res.status(409).json({ message: 'ต้องขออนุมัติจากผู้รับผิดชอบหลักก่อนจึงจะแก้ไขได้', requiresApproval: true });
     }
 

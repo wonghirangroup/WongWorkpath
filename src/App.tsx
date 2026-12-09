@@ -33,6 +33,8 @@ const NotificationsPage = lazy(() => import('./components/NotificationsInbox'));
 const ApprovalsPage = lazy(() => import('./pages/ApprovalsPage'));
 const AssignPage = lazy(() => import('./pages/AssignPage'));
 const FlowsPage = lazy(() => import('./pages/FlowsPage'));
+const TrashPage = lazy(() => import('./pages/TrashPage'));
+const CompaniesPage = lazy(() => import('./pages/CompaniesPage'));
 
 function ProtectedLayoutRoute() {
   const { currentUser } = useAppData();
@@ -76,6 +78,8 @@ function AppRoutes() {
         <Route path="/approvals" element={<NavGuardRoute navId="approvals"><ApprovalsPage /></NavGuardRoute>} />
         <Route path="/assign" element={<NavGuardRoute navId="assign"><AssignPage /></NavGuardRoute>} />
         <Route path="/flows" element={<NavGuardRoute navId="flows"><FlowsPage /></NavGuardRoute>} />
+        <Route path="/trash" element={<NavGuardRoute navId="trash"><TrashPage /></NavGuardRoute>} />
+        <Route path="/companies" element={<NavGuardRoute navId="companies"><CompaniesPage /></NavGuardRoute>} />
         <Route path="/vault" element={<Navigate to="/dashboard" replace />} />
         <Route path="/employees" element={<NavGuardRoute navId="employees"><EmployeesPage section="employees" /></NavGuardRoute>} />
         <Route path="/admin" element={<NavGuardRoute navId="admin"><EmployeesPage section="overview" /></NavGuardRoute>} />

@@ -40,7 +40,6 @@ import DeleteRequestModal, { DeleteRequestTarget } from './DeleteRequestModal';
 import { CompanyTags } from '../ui/CompanyTags';
 import ProjectSettingsModal from './ProjectSettingsModal';
 import MoveTaskDialog from './MoveTaskDialog';
-import TrashPanel, { TrashButton } from './TrashPanel';
 import { PriorityBadge } from './PriorityPicker';
 
 type DetailTab = 'overview' | 'tasks' | 'team' | 'meetings' | 'phase' | 'timeline';
@@ -52,7 +51,6 @@ const TABS: { value: DetailTab; label: string }[] = [
   { value: 'team', label: 'ทีม' },
   { value: 'meetings', label: 'การประชุม' },
   { value: 'phase', label: 'Phase' },
-  { value: 'timeline', label: 'แผนงาน (Gantt)' },
 ];
 
 const TAB_ICON: Record<DetailTab, LucideIcon> = {
@@ -149,7 +147,8 @@ interface ProjectDetailProps {
   initialTaskId?: string | null;
 }
 
-const DETAIL_TABS: DetailTab[] = ['overview', 'tasks', 'team', 'meetings', 'phase', 'timeline'];
+// แผนงาน (Gantt) tab removed (ผู้ใช้ 2569-12-09: ไม่จำเป็น) — its render below is unreachable now.
+const DETAIL_TABS: DetailTab[] = ['overview', 'tasks', 'team', 'meetings', 'phase'];
 
 export default function ProjectDetail({ row, tasks, meetings, employees, currentUserId, onAddTask, onUpdateTask, onDeleteTask, onAddMeeting, onUpdateMeeting, onCreateFolder, onUpdateProject, existingProjectTitles, customStatuses, customTypes, projects, onSelectProject, changeRequests, onRequestChange, onDecideChangeRequest, documents, onAddDocument, orgSections, isExecutive, initialTab, initialTaskId }: ProjectDetailProps) {
   // 'add-task' is a deep-link from the Calendar's "+ เพิ่ม → เพิ่มงาน": land on the งาน tab with the
@@ -174,7 +173,6 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
   // Short notice above the tabs (project requests, delete-request clash, …).
   const [handoffNotice, setHandoffNotice] = useState('');
   const [makingFolder, setMakingFolder] = useState(false);
-  const [trashOpen, setTrashOpen] = useState(false); // ถังขยะ of this project (TrashPanel)
   // อนุมัติโครงการ: until ผู้บริหาร approves, tasks can be planned but not started or submitted.
   const projectGated = isApprovalGated(row.status);
   // Planning stays open while the project waits for approval (the server keeps those tasks at ยังไม่เริ่ม).
@@ -450,16 +448,17 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
           )}
           {/* มือถือ: ปุ่ม 3 อันเรียงแถวเดียว กว้างเท่ากัน ชื่อสั้นลง (ผู้ใช้ 2569-12-08: ปุ่มสำคัญไม่เกิน 2 แถว) */}
           <div className="mt-4 flex flex-wrap items-center gap-2.5 max-sm:grid max-sm:grid-cols-3 max-sm:gap-2">
-            {addLocked && tab !== 'team' ? (
+            {/* Always เพิ่มงาน (ผู้ใช้ 2569-12-09) — นัดประชุม / เพิ่มสมาชิก moved to the top-left of their own tab. */}
+            {addLocked ? (
               <button type="button" disabled title={LOCK_MSG} className="inline-flex items-center justify-center gap-1.5 h-10 px-4 max-sm:px-2 rounded-[10px] border border-line text-ink-3 text-[13.5px] font-semibold cursor-not-allowed"><Lock size={15} /> <span className="max-sm:hidden">เพิ่มงาน (รออนุมัติ)</span><span className="sm:hidden">รออนุมัติ</span></button>
             ) : (
               <button
                 type="button"
-                onClick={() => (tab === 'team' ? setIsAddOwnerOpen(true) : openAddTask({ mode: tab === 'meetings' ? 'meeting' : 'task' }))}
+                onClick={() => openAddTask({ mode: 'task' })}
                 className="inline-flex items-center justify-center gap-1.5 h-10 px-4 max-sm:px-2 rounded-[10px] bg-brand hover:bg-brand-hover active:scale-[.98] text-white text-[13.5px] font-semibold cursor-pointer transition"
               >
-                {tab === 'team' ? <UserPlus size={16} /> : <Plus size={16} />}
-                {tab === 'team' ? 'เพิ่มสมาชิก' : tab === 'meetings' ? 'นัดประชุม' : 'เพิ่มงาน'}
+                <Plus size={16} />
+                เพิ่มงาน
               </button>
             )}
             <span className="max-sm:hidden text-[12.5px] text-ink-3 tabular-nums">งานเสร็จ {doneCount}/{counts.total}</span>
@@ -497,8 +496,11 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
               {manageOpen && (
                 <div role="menu" className="absolute right-0 top-full mt-2 z-40 w-60 rounded-xl border border-line bg-white shadow-[0_16px_40px_-16px_rgba(11,27,54,.35)] p-1.5">
                   {[
-                    { icon: UserPlus, label: 'เพิ่มสมาชิก', on: () => setIsAddOwnerOpen(true) },
-                    { icon: Pencil, label: 'แก้ไขโครงการ', on: () => setIsEditProjectOpen(true) },
+                    // ผู้บริหาร (ผู้ใช้ 9 ธ.ค.): ลบ/ตั้งค่าได้ แต่แก้ข้อมูลโครงการ/สมาชิก เฉพาะโครงการที่ตัวเองเป็นผู้รับผิดชอบหลัก
+                    ...(isExecutive && !row.ownerEmployeeIds.includes(currentUserId) ? [] : [
+                      { icon: UserPlus, label: 'เพิ่มสมาชิก', on: () => setIsAddOwnerOpen(true) },
+                      { icon: Pencil, label: 'แก้ไขโครงการ', on: () => setIsEditProjectOpen(true) },
+                    ]),
                     ...(canMoveIn ? [{ icon: FolderInput, label: 'ย้ายงานเข้ามา', on: () => setMoveInOpen(true) }] : []),
                     ...(isExecutive || isProjectDelegate(row, currentUserId) || row.ownerEmployeeIds.includes(currentUserId) ? [{ icon: SlidersHorizontal, label: 'ตั้งค่าโครงการ', on: () => setSettingsOpen(true) }] : []),
                     ...(canAskClose ? [{ icon: CheckCircle2, label: isExecutive ? 'ปิดโครงการ' : 'ส่งปิดโครงการ', on: () => approvalStep('close_request', isExecutive ? 'ปิดโครงการนี้?' : 'ส่งปิดโครงการให้ผู้บริหารอนุมัติ?') }] : []),
@@ -625,15 +627,14 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
           )}
           {/* The ขยายพื้นที่ทำงาน (maximize) button was removed at the user's request (2569-11-16) — the page
               is roomy enough without it. The expanded-layout code above stays dormant. */}
-          <div className={`w-36 max-sm:w-full shrink-0 ${tab === 'tasks' || tab === 'phase' || tab === 'meetings' ? 'hidden' : ''}`}>
+          <div className={`w-36 shrink-0 max-sm:w-auto max-sm:flex-1 max-sm:min-w-0 max-sm:shrink ${tab === 'tasks' || tab === 'phase' || tab === 'meetings' ? 'hidden' : ''}`}>
             <Dropdown<TaskFilter>
               value={taskFilter}
               onChange={setTaskFilter}
               options={TASK_FILTER_OPTIONS}
             />
           </div>
-          <TrashButton onClick={() => setTrashOpen(true)} />
-          <TrashPanel open={trashOpen} onClose={() => setTrashOpen(false)} projectId={row.id} />
+          {/* ถังขยะ moved to its own page in the side menu (/trash, ผู้ใช้ 2569-12-09) */}
         </div>
       </div>
       </div>
@@ -768,6 +769,8 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
           onStatusFilterChange={setTaskFilter}
           onView={openTask}
           onEdit={openEditTask}
+          canEdit={(t) => isSuper || t.creatorEmployeeId === currentUserId || t.assigneeEmployeeIds.includes(currentUserId)
+            || t.fromExecutiveId === currentUserId || isOwner(resolveValidIds(row.ownerEmployeeIds ?? [], employees), currentUserId)}
           onAddSubtask={openAddSubtask}
           onSubmit={openTask}
           onReview={openTask}
@@ -782,7 +785,9 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
       {tab === 'phase' && <ProjectPhaseTab row={row} tasks={tasks} />}
 
       {tab === 'team' && (
+        <>
         <ProjectTeamTab
+          action={isExecutive && !row.ownerEmployeeIds.includes(currentUserId) ? undefined : <button type="button" onClick={() => setIsAddOwnerOpen(true)} className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-[10px] bg-brand hover:bg-brand-hover active:scale-[.98] text-white text-[13px] font-semibold cursor-pointer transition"><UserPlus size={15} /> เพิ่มสมาชิก</button>}
           row={row}
           owners={owners}
           members={teamMembers.map((t) => t.member).filter((m) => !row.ownerEmployeeIds.includes(m.id))}
@@ -791,10 +796,13 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
           onOpenTask={openTask}
           onGoToTasks={() => setTab('tasks')}
         />
+        </>
       )}
 
       {tab === 'meetings' && (
+        <>
         <ProjectMeetingsTab
+          action={addLocked ? <button type="button" disabled title={LOCK_MSG} className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-[10px] border border-line text-ink-3 text-[13px] font-semibold cursor-not-allowed"><Lock size={15} /> นัดประชุม (รออนุมัติ)</button> : (<button type="button" onClick={() => openAddTask({ mode: 'meeting' })} className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-[10px] bg-brand hover:bg-brand-hover active:scale-[.98] text-white text-[13px] font-semibold cursor-pointer transition"><Plus size={15} /> นัดประชุม</button>)}
           meetings={projectMeetings}
           employees={employees}
           projectTitle={row.title}
@@ -803,6 +811,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
           onCancel={setCancellingMeeting}
           onCreate={() => openAddTask({ mode: 'meeting' })}
         />
+        </>
       )}
 
       {tab === 'timeline' && (

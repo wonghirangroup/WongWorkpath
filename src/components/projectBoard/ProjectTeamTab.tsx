@@ -72,9 +72,10 @@ interface ProjectTeamTabProps {
   onAssign: (employeeId: string) => void;
   onOpenTask: (task: ProjectTaskItem) => void;
   onGoToTasks: () => void;
+  action?: import('react').ReactNode; // เพิ่มสมาชิก — top right of the card header (ผู้ใช้ 2569-12-09)
 }
 
-export default function ProjectTeamTab({ row, owners, members, tasks, onAssign, onOpenTask, onGoToTasks }: ProjectTeamTabProps) {
+export default function ProjectTeamTab({ row, owners, members, tasks, onAssign, onOpenTask, onGoToTasks, action }: ProjectTeamTabProps) {
   const [profile, setProfile] = useState<Employee | null>(null);
   const [openRow, setOpenRow] = useState<string | null>(null);
   const tasksOf = (id: string) => tasks.filter((t) => t.assigneeEmployeeIds.includes(id));
@@ -128,7 +129,10 @@ export default function ProjectTeamTab({ row, owners, members, tasks, onAssign, 
   return (
     <div className="space-y-4">
       <section className={`${card} p-5`}>
-        <h3 className="flex items-center gap-2 text-lg font-bold text-[#272220] mb-4"><Users2 size={22} className="text-[#0066FF]" /> ภาพรวมทีม</h3>
+        <div className="flex items-center justify-between gap-3 mb-4">
+          <h3 className="flex items-center gap-2 text-lg font-bold text-[#272220]"><Users2 size={22} className="text-[#0066FF]" /> ภาพรวมทีม</h3>
+          {action}
+        </div>
         {everyone.length === 0 ? (
           <p className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-sm text-[#6F6F6F]">ยังไม่มีสมาชิกในโครงการนี้ — กด "เพิ่มสมาชิก" ด้านบน</p>
         ) : (
@@ -185,8 +189,8 @@ export default function ProjectTeamTab({ row, owners, members, tasks, onAssign, 
               <thead>
                 <tr className="text-xs text-[#515151] border-b border-slate-100">
                   <th className="text-left font-semibold py-2">สมาชิก</th>
-                  <th className="text-left font-semibold py-2">บทบาท</th>
-                  <th className="text-right font-semibold py-2 pr-8">จำนวนงาน</th>
+                  <th className="max-sm:hidden text-left font-semibold py-2">บทบาท</th>
+                  <th className="text-right font-semibold py-2 pr-8 max-sm:pr-0 whitespace-nowrap">จำนวนงาน</th>
                 </tr>
               </thead>
               <tbody>
@@ -208,14 +212,14 @@ export default function ProjectTeamTab({ row, owners, members, tasks, onAssign, 
                             {isOwner && <Crown size={14} className="text-[#F59E0B] shrink-0" />}
                           </span>
                         </td>
-                        <td className="py-2.5">
-                          <span className="inline-block max-w-48 truncate text-xs font-semibold px-2.5 py-1 rounded-full" style={{ backgroundColor: `${tint}14`, color: tint }}>
+                        <td className="max-sm:hidden py-2.5">
+                          <span className="inline-block max-w-48 max-sm:max-w-24 truncate text-xs font-semibold px-2.5 py-1 rounded-full" style={{ backgroundColor: `${tint}14`, color: tint }}>
                             {dutyOf(e, isOwner)}
                           </span>
                         </td>
                         <td className="py-2.5 text-right">
                           <span className="inline-flex items-center gap-2">
-                            <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-[#272220]">{list.length} งาน</span>
+                            <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-[#272220] whitespace-nowrap">{list.length} งาน</span>
                             {open ? <ChevronDown size={16} className="text-[#515151]" /> : <ChevronRight size={16} className="text-[#515151]" />}
                           </span>
                         </td>

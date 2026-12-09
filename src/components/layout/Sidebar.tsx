@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
-  X, Users, Settings, Home, BarChart3, Plus, FolderKanban, CalendarDays, FileText, CheckCircle2, Send, ListOrdered,
+  X, Users, Settings, Home, BarChart3, Plus, FolderKanban, CalendarDays, FileText, CheckCircle2, Send, ListOrdered, Trash2, Building2,
   ChevronsLeft, ChevronRight, LogOut, LayoutDashboard, Network, ScrollText, type LucideIcon,
 } from 'lucide-react';
 import { motion } from 'motion/react';
@@ -30,8 +30,12 @@ export const NAV_ITEMS: { id: string; label: string; icon: LucideIcon }[] = [
   { id: 'docs', label: 'เอกสาร Drive', icon: FileText },
   { id: 'employees', label: 'จัดการพนักงาน', icon: Users },
   { id: 'org', label: 'โครงสร้างองค์กร', icon: Network },
+  // บริษัทในเครือ + โครงการของแต่ละบริษัท — executives and admins (ผู้ใช้ 9 ธ.ค. 2569)
+  { id: 'companies', label: 'บริษัท', icon: Building2 },
   { id: 'logs', label: 'บันทึกกิจกรรม', icon: ScrollText },
   { id: 'flows', label: 'หมวดงาน', icon: ListOrdered },
+  // ถังขยะ — one place for every deleted task you can restore (ผู้ใช้ 2569-12-09, like Google Drive)
+  { id: 'trash', label: 'ถังขยะ', icon: Trash2 },
   // Open to every account type and never restrictable per-account (see RESTRICTABLE_NAV_ITEMS in
   // EmployeeFormShared.tsx) — it's where everyone manages their own account.
   { id: 'settings', label: 'การตั้งค่า', icon: Settings },

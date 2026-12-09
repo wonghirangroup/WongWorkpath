@@ -72,9 +72,11 @@ export const ADMIN_ONLY_NAV = ['admin', 'org', 'logs', 'flows'];
 export function isNavAllowedByRole(actor: Pick<Employee, 'accountType'>, navId: string): boolean {
   if (actor.accountType === 'admin' || actor.accountType === 'superadmin') {
     // แอดมินเห็นแค่เมนูหลังบ้าน (ผู้ใช้ 2569-12-08 — เอาเมนูงาน/ปฏิทิน/Drive ของ superadmin ใน v105 ออก)
-    return navId === 'employees' || navId === 'settings' || ADMIN_ONLY_NAV.includes(navId);
+    return navId === 'employees' || navId === 'settings' || navId === 'companies' || ADMIN_ONLY_NAV.includes(navId);
   }
   if (ADMIN_ONLY_NAV.includes(navId)) return false;
+  // บริษัท (ผู้ใช้ 9 ธ.ค.): executives + admins only.
+  if (navId === 'companies') return actor.accountType === 'executive';
   // Executive-only menus (redesign 2569-11-24): the approval queue, assigning work, and the
   // department submission routes executives define.
   if (EXECUTIVE_ONLY_NAV.includes(navId)) return actor.accountType === 'executive';

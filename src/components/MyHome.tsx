@@ -391,7 +391,6 @@ function EmployeeHome() {
   const backTo = { backTo: { path: '/dashboard', label: 'หน้าของฉัน' } };
   const openTask = (t: ProjectTaskItem) => openTaskPopup(t.id);
   const openProject = (id: string) => { setTaskSelectedProjectId(id); navigate('/tasks', { state: backTo }); };
-  const openTasksDrawer = (filter: MyWorkFilter | null = null) => setDrawer({ kind: 'tasks', filter });
   const roleOf = (p: ProjectRow) => (p.ownerEmployeeIds.includes(me) ? 'ผู้รับผิดชอบหลัก' : p.memberDuties?.[me] || currentUser?.role || 'สมาชิก');
   const remainingOf = (p: ProjectRow) => projectTasks.filter((t) => t.projectId === p.id && isOpen(t)).length;
   const lateOf = (p: ProjectRow) => projectTasks.filter((t) => t.projectId === p.id && isOverdue(t)).length;
@@ -440,13 +439,13 @@ function EmployeeHome() {
         </section>
       )}
 
-      {/* Summary cards — the one place stat cards are clickable: they open the side panel (CLAUDE.md §9.2) */}
+      {/* Summary cards — display only (ผู้ใช้ 2569-12-09: กดได้แล้วงง) */}
       <section className="grid grid-cols-2 xl:grid-cols-4 gap-3">
         {stats.map((s) => (
-          <button key={s.label} type="button" onClick={() => openTasksDrawer(s.filter)} className={`${CARD} text-left px-4 py-3.5 hover:-translate-y-0.5 hover:border-line-2 cursor-pointer transition`}>
+          <div key={s.label} className={`${CARD} px-4 py-3.5`}>
             <span className="flex items-center gap-2 text-[12.5px] text-ink-2"><i className="w-2 h-2 rounded-full" style={{ backgroundColor: s.dot }} />{s.label}</span>
             <span className="mt-1 flex items-baseline gap-1.5"><b className="text-[28px] font-semibold text-ink tabular-nums">{s.n}</b><small className="text-[12.5px] text-ink-3">งาน</small></span>
-          </button>
+          </div>
         ))}
       </section>
 

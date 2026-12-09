@@ -189,7 +189,11 @@ export default function TaskPopup() {
     const isCreator = task.creatorEmployeeId === me;
     const canTick = isExec || isAssignee || isProjectOwner;
     // Who answers requests / reassigns / deletes with history — mirrors managesTask() on the server.
-    const manages = isExec || isCreator || isReviewer || isProjectOwner || task.fromExecutiveId === me;
+    // ผู้บริหาร (ผู้ใช้ 9 ธ.ค.): no blanket rights on tasks any more — they follow work, and edit / reassign / delete
+    // only tasks they're part of (made it, handed it down, own the project). Being the reviewer still lets them
+    // review/answer requests, not delete.
+    const manages = isCreator || isReviewer || isProjectOwner || task.fromExecutiveId === me;
+    const managesEdit = isCreator || (isReviewer && !isExec) || isProjectOwner || task.fromExecutiveId === me;
     // superadmin: edit / reassign / delete any task it can see (private ones never reach it) — not workflow steps.
     const isSuper = currentUser?.accountType === 'superadmin';
     // Started, sent or reviewed already → deleting keeps its history (a reason is required).
@@ -229,6 +233,9 @@ export default function TaskPopup() {
     const lastDivision = relayLegs.length ? relayLegs[relayLegs.length - 1].division : byId.get(task.assigneeEmployeeIds[0] ?? '')?.division ?? '';
     const relayChoices = orgDivisions.filter((d) => (d.headEmployeeId || d.deputyEmployeeId) && d.name !== lastDivision);
     const done = task.status === 'done';
+    // แก้ไขงาน / ลบงาน (ผู้ใช้ 9 ธ.ค.: คนอื่นไม่ควรเห็นปุ่มแก้ไขงานที่ไม่ใช่ของตัวเอง): whoever made it, does it, owns the
+    // project or handed it down, and Super Admin (executives only when they're one of those). Everyone else just reads (and comments).
+    const canEditTask = isCreator || isAssignee || isProjectOwner || isSuper || task.fromExecutiveId === me;
     const projectActions = actions && actions.projectId === task.projectId ? actions : null;
     const fromExec = byId.get(task.creatorEmployeeId ?? '')?.accountType === 'executive';
     const templateName = task.templateId ? reviewTemplates?.find((x) => x.id === task.templateId)?.name : undefined;
@@ -241,20 +248,22 @@ export default function TaskPopup() {
     // ⋯ — only what this person may do. Items the server can't do yet stay visible but disabled (NOT_READY).
     const menu: MenuItem[] = [
       ...(canSplit ? [{ key: 'split', label: 'แตกงานให้ทีม', Icon: ListTree, onClick: () => openForm('split') }] : []),
-      ...(projectActions && !done ? [{ key: 'sub', label: 'เพิ่มงานย่อย', Icon: Plus, onClick: () => projectActions.onAddSubtask(task) }] : []),
+      ...(projectActions && !done && canEditTask ? [{ key: 'sub', label: 'เพิ่มงานย่อย', Icon: Plus, onClick: () => projectActions.onAddSubtask(task) }] : []),
       // 🚩 executives and project owners, never on their own task. Taking it off at the executive step = executives only.
       ...(task.visibility !== 'private' && (isExec || isProjectOwner) && !isAssignee && !(task.isImportant && task.reviewStage === 2 && !isExec) && (!done || !task.isImportant)
         ? [{ key: 'flag', label: task.isImportant ? 'ไม่ต้องให้ผู้บริหารตรวจ' : 'ให้ผู้บริหารตรวจด้วย', Icon: Flag, onClick: () => { void flagToggle(); } }] : []),
       // (ขอคืนงาน removed 2569-12-09 — confusing; say it in a comment and the assigner uses เปลี่ยนคนทำ.)
       ...(!done && isAssignee && !selfWork ? [{ key: 'ext', label: 'ขอเลื่อนกำหนดส่ง', Icon: CalendarClock, onClick: () => openForm('ext') }] : []),
-      ...(!done && (manages || isSuper) ? [{ key: 'reassign', label: 'เปลี่ยนคนทำ', Icon: UserRoundCog, onClick: () => openForm('reassign') }] : []),
+      ...(!done && (managesEdit || isSuper) ? [{ key: 'reassign', label: 'เปลี่ยนคนทำ', Icon: UserRoundCog, onClick: () => openForm('reassign') }] : []),
       ...(standalone && isCreator && task.visibility === 'private' ? [{ key: 'public', label: 'เปลี่ยนเป็นสาธารณะ', Icon: Globe, onClick: () => { void run('make_public', {}, 'เปลี่ยนเป็นสาธารณะแล้ว'); } }] : []),
       ...(standalone && isCreator && !task.parentTaskId ? [{ key: 'move', label: 'ย้ายเข้าโครงการ', Icon: FolderInput, onClick: () => setMoveOpen(true) }] : []),
-      ...(!done && !standalone && !task.parentTaskId && (isAssignee || isReviewer || manages) ? [{ key: 'relay', label: 'ส่งต่อให้แผนกอื่น', Icon: Share2, onClick: () => openForm('relay') }] : []),
-      ...(!done && (task.relayLeg ?? 0) > 0 && (isAssignee || isReviewer || isExec) ? [{ key: 'relay_back', label: 'ส่งกลับแผนกก่อนหน้า', Icon: Undo2, onClick: () => openForm('relay_back') }] : []),
-      ...(done && (isReviewer || isExec) ? [{ key: 'reopen', label: 'เปิดงานใหม่', Icon: RotateCcw, onClick: () => setReopening(true) }] : []),
-      ...(worked && (manages || isSuper) ? [{ key: 'del', label: 'ลบงาน', Icon: Trash2, danger: true, onClick: () => openForm('cancel') }] : []),
-      ...(!worked && projectActions ? [{ key: 'del', label: 'ลบงาน', Icon: Trash2, onClick: () => projectActions.onDelete(task), danger: true }] : []),
+      ...(!done && !standalone && !task.parentTaskId && (isAssignee || (isReviewer && !isExec) || managesEdit) ? [{ key: 'relay', label: 'ส่งต่อให้แผนกอื่น', Icon: Share2, onClick: () => openForm('relay') }] : []),
+      ...(!done && (task.relayLeg ?? 0) > 0 && (isAssignee || (isReviewer && !isExec)) ? [{ key: 'relay_back', label: 'ส่งกลับแผนกก่อนหน้า', Icon: Undo2, onClick: () => openForm('relay_back') }] : []),
+      // เปิดงานใหม่ = a finished task turns out wrong → back to กำลังทำ (reason required). Only whoever checked it or
+      // handed it down — not every executive (ผู้ใช้ 9 ธ.ค.).
+      ...(done && (isReviewer || task.fromExecutiveId === me) ? [{ key: 'reopen', label: 'เปิดงานใหม่', Icon: RotateCcw, onClick: () => setReopening(true) }] : []),
+      ...(worked && (managesEdit || isSuper) ? [{ key: 'del', label: 'ลบงาน', Icon: Trash2, danger: true, onClick: () => openForm('cancel') }] : []),
+      ...(!worked && projectActions && canEditTask ? [{ key: 'del', label: 'ลบงาน', Icon: Trash2, onClick: () => projectActions.onDelete(task), danger: true }] : []),
       ...(!worked && standalone && (isCreator || isSuper) ? [{ key: 'del', label: 'ลบงาน', Icon: Trash2, danger: true, onClick: () => { void (async () => {
         if (!(await confirm({ title: 'ลบงานนี้?', message: `"${task.title}" จะถูกลบถาวร`, confirmLabel: 'ลบงาน', tone: 'danger' }))) return;
         try { await handleDeleteProjectTask(task.id); closeTaskPopup(); } catch (err) { if (err instanceof ApiError && err.status === 409) openForm('cancel'); else setFormError(err instanceof ApiError ? err.message : 'ลบไม่สำเร็จ'); }
@@ -307,7 +316,7 @@ export default function TaskPopup() {
             </p>
           </div>
           <div className="flex items-center gap-0.5 shrink-0">
-            {((projectActions) || (standalone && (isCreator || isAssignee || isSuper))) && !done && (
+            {((projectActions && canEditTask) || (standalone && (isCreator || isAssignee || isSuper))) && !done && (
               <Tooltip content="แก้ไขงาน"><button type="button" onClick={() => (projectActions ? projectActions.onEdit(task) : openStandaloneTask({ editTaskId: task.id }))} className={iconBtn} aria-label="แก้ไขงาน"><Pencil size={16} /></button></Tooltip>
             )}
             {menu.length > 0 && (

@@ -7,6 +7,7 @@ import { Employee, NOTIFICATION_CATEGORY_IDS, NotificationCategory } from '../ty
 import { NOTIFICATION_CATEGORY_META } from '../lib/notificationCategories';
 import { ApiError, ChangeRequest } from '../lib/api';
 import { getAvatarColor } from '../lib/avatarColor';
+import { setHeaderBackOverride } from '../lib/headerBack';
 import { canManageEmployees } from '../lib/permissions';
 import { useConfirm } from '../context/ConfirmContext';
 import { MAX_AVATAR_BYTES, formatFileSize, readFileAsDataUrl } from './EmployeeFormShared';
@@ -151,6 +152,12 @@ export default function SettingsView({ currentUser, changeRequests, onUpdateEmpl
   const [section, setSection] = useState<SettingsSection>(arrivedTab === 'line' ? 'line' : 'profile');
   // Phone/tablet only: false = the menu page, true = inside the chosen section.
   const [mobileOpen, setMobileOpen] = useState(arrivedTab === 'line');
+  // Phones: a section's ← is the page's own back arrow (AppLayout) — one arrow, back to the settings list first.
+  useEffect(() => {
+    if (!mobileOpen) return;
+    setHeaderBackOverride({ label: 'กลับไปการตั้งค่า', onBack: () => setMobileOpen(false) });
+    return () => setHeaderBackOverride(null);
+  }, [mobileOpen]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const currentNickname = currentUser.nickname || currentUser.name;
   const currentPhone = currentUser.phone ?? '';
@@ -503,9 +510,6 @@ export default function SettingsView({ currentUser, changeRequests, onUpdateEmpl
       {/* Work Space — the selected entry. All drafts live in this component's state, so switching
           entries never loses what someone was halfway through typing. */}
       <section className={`${CARD_CLASS} w-full min-w-0 lg:flex-1 lg:min-h-0 lg:overflow-y-auto flex-col ${mobileOpen ? 'flex' : 'hidden lg:flex'}`} aria-labelledby="settings-section-title">
-        <button type="button" onClick={() => setMobileOpen(false)} className="lg:hidden flex items-center gap-1 px-4 pt-4 text-[13px] font-semibold text-[#515151] cursor-pointer">
-          <ChevronLeft size={17} /> การตั้งค่า
-        </button>
         <div className="px-4 sm:px-6 pt-4 lg:pt-6 pb-4 flex max-sm:flex-col max-sm:items-center max-sm:text-center items-start gap-4 max-sm:gap-2">
           <span className="w-12 h-12 rounded-2xl bg-[#E8F1FF] text-[#0041B8] flex items-center justify-center shrink-0">
             <SectionIcon size={24} />

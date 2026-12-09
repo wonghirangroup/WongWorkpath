@@ -20,7 +20,8 @@ function ColorDots({ value, onChange }: { value: string; onChange: (c: string) =
   );
 }
 
-export default function CompaniesPanel() {
+// On the บริษัท page (ผู้ใช้ 9 ธ.ค.) a row is also picked to list its projects beside it.
+export default function CompaniesPanel({ selectedId, onSelect, className = 'max-w-3xl' }: { selectedId?: string; onSelect?: (id: string) => void; className?: string } = {}) {
   const companies = useCompanies();
   const { projects } = useAppData();
   const confirm = useConfirm();
@@ -52,7 +53,7 @@ export default function CompaniesPanel() {
   };
 
   return (
-    <section className={`${CARD} max-w-3xl`}>
+    <section className={`${CARD} ${className}`}>
       <div className={CARD_H}><h2 className={CARD_TITLE}>บริษัท</h2><span className="text-[12.5px] text-ink-3">{companies.length} บริษัท</span></div>
       <div className="p-4 sm:p-5 space-y-4">
         <p className="text-[12.5px] text-[#6F6F6F]">ใช้ติดแท็กโครงการ 1 โครงการเลือกได้หลายบริษัท</p>
@@ -68,7 +69,7 @@ export default function CompaniesPanel() {
         ) : (
           <ul className="divide-y divide-line border border-line rounded-[12px]">
             {companies.map((c) => (
-              <li key={c.id} className="flex flex-wrap items-center gap-3 px-3.5 py-2.5">
+              <li key={c.id} className={`flex flex-wrap items-center gap-3 px-3.5 py-2.5 ${onSelect && selectedId === c.id ? 'bg-brand-soft' : ''}`}>
                 {editing?.id === c.id ? (
                   <>
                     <input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} aria-label="ชื่อบริษัท" maxLength={120} autoFocus
@@ -81,7 +82,9 @@ export default function CompaniesPanel() {
                 ) : (
                   <>
                     <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: c.color }} aria-hidden />
-                    <span className="flex-1 min-w-0 truncate text-[13.5px] font-semibold text-ink">{c.name}</span>
+                    {onSelect
+                      ? <button type="button" onClick={() => onSelect(c.id)} aria-pressed={selectedId === c.id} className="flex-1 min-w-0 truncate text-left text-[13.5px] font-semibold text-ink hover:text-brand cursor-pointer">{c.name}</button>
+                      : <span className="flex-1 min-w-0 truncate text-[13.5px] font-semibold text-ink">{c.name}</span>}
                     <span className="text-[12px] text-ink-3 tabular-nums">{used(c.id) ? `${used(c.id)} โครงการ` : 'ยังไม่มีโครงการ'}</span>
                     <button type="button" onClick={() => setEditing(c)} aria-label={`แก้ ${c.name}`} className="w-8 h-8 rounded-lg flex items-center justify-center text-ink-3 hover:text-ink hover:bg-soft cursor-pointer"><Pencil size={15} /></button>
                     <button type="button" onClick={() => remove(c)} aria-label={`ลบ ${c.name}`} className="w-8 h-8 rounded-lg flex items-center justify-center text-ink-3 hover:text-[#B42318] hover:bg-[#FDF2F3] cursor-pointer"><Trash2 size={15} /></button>

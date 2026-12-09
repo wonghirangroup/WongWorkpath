@@ -43,7 +43,7 @@ const blank = (): Draft => ({ name: '', department: ALL, steps: [{ label: 'ส�
 const fromTemplate = (t: ReviewTemplate): Draft => ({ id: t.id, name: t.name, department: t.department ?? ALL, steps: t.steps.map((s) => ({ ...s })), isDefault: t.isDefault, projectCount: t.projectCount, taskCount: t.taskCount ?? 0, reviewerMode: t.reviewerMode ?? 'pick', reviewerIds: t.reviewerIds ?? [], autoFlag: !!t.autoFlag });
 
 export default function FlowsView() {
-  const { orgDivisions, employees } = useAppData();
+  const { employees } = useAppData();
   const { templates, failed } = useReviewTemplates();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -53,12 +53,8 @@ export default function FlowsView() {
   useEscapeToClose(Boolean(draft), close);
 
   const list = templates ?? [];
-  const groups = [ALL, ...orgDivisions.map((d) => d.name)]
-    .map((g) => [g, list.filter((t) => (t.department ?? ALL) === g)] as const).filter(([, l]) => l.length);
-  // A template whose ฝ่าย no longer exists still shows up, under its own name.
-  const orphans = list.filter((t) => t.department && !orgDivisions.some((d) => d.name === t.department));
-  const allGroups = [...groups, ...Array.from(new Set(orphans.map((t) => t.department!))).map((g) => [g, orphans.filter((t) => t.department === g)] as const)];
-  const groupLabel = (g: string) => (g === ALL ? 'ใช้ได้ทุกฝ่าย' : g);
+  // หมวดงานใช้ได้ทุกฝ่าย (ผู้ใช้ 9 ธ.ค.) — one flat list, no ฝ่าย grouping.
+  const allGroups = [[ALL, list] as const];
 
   const edit = (d: Partial<Draft>) => setDraft((cur) => (cur ? { ...cur, ...d } : cur));
   const setStep = (i: number, s: Partial<ReviewStep>) => setDraft((cur) => (cur ? { ...cur, steps: cur.steps.map((x, j) => (j === i ? { ...x, ...s } : x)) } : cur));
@@ -68,7 +64,7 @@ export default function FlowsView() {
     catch (err) { setError(err instanceof ApiError ? err.message : 'บันทึกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง'); }
     finally { setBusy(false); }
   };
-  const input = (d: Draft) => ({ name: d.name.trim(), department: d.department || null, steps: d.steps.map((s) => ({ ...s, label: s.label.trim() })), reviewerMode: 'pick' as const, reviewerIds: [], autoFlag: d.autoFlag });
+  const input = (d: Draft) => ({ name: d.name.trim(), department: null, steps: d.steps.map((s) => ({ ...s, label: s.label.trim() })), reviewerMode: 'pick' as const, reviewerIds: [], autoFlag: d.autoFlag });
   const save = () => draft && run(() => (draft.id ? updateReviewTemplate(draft.id, input(draft)) : createReviewTemplate(input(draft))));
   const copy = () => draft && run(() => createReviewTemplate({ ...input(draft), name: `${draft.name.trim()} (สำเนา)` }));
   const remove = () => draft?.id && run(() => deleteReviewTemplate(draft.id!));
@@ -91,7 +87,6 @@ export default function FlowsView() {
         : !list.length ? <p className="text-[13px] text-ink-3">ยังไม่มีหมวดงาน</p>
         : allGroups.map(([g, items]) => (
           <section key={g || 'all'}>
-            <h3 className="mb-2.5 text-[14px] font-semibold text-ink">{groupLabel(g)} <small className="ml-1 text-[12px] font-medium text-ink-3 tabular-nums">{items.length}</small></h3>
             <div className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(300px,1fr))] max-sm:grid-cols-1">
               {items.map((t) => (
                 <button key={t.id} type="button" onClick={() => { setError(''); setDraft(fromTemplate(t)); }}
@@ -100,7 +95,7 @@ export default function FlowsView() {
                     <b className="text-[15px] font-semibold text-ink">{t.name}</b>
                     {t.isDefault && <em className="not-italic text-[11px] font-semibold text-brand-ink bg-brand-soft px-2 py-0.5 rounded-full">ค่าเริ่มต้น</em>}
                   </span>
-                  {t.autoFlag ? <span className="text-[12.5px] text-[#9E3A4B]">{FLAG}ผู้ตรวจผ่านแล้วส่งต่อผู้บริหารตรวจด้วย</span> : <span className="text-[12.5px] text-ink-3">งานทั่วไป</span>}
+                  {t.autoFlag ? <span className="text-[12.5px] text-[#9E3A4B]">{FLAG}ผู้ตรวจผ่านแล้วส่งต่อผู้บริหารตรวจด้วย</span> : <span className="text-[12.5px] text-ink-3">งานปกติ</span>}
                   <span className="mt-auto flex items-center justify-between pt-3 border-t border-line text-[12.5px] text-ink-3">
                     <span>{t.taskCount ? <>ใช้อยู่ <b className="font-semibold text-ink tabular-nums">{t.taskCount}</b> งาน</> : 'ยังไม่มีงานใช้'}</span>
                     <span className="inline-flex items-center gap-1 font-semibold text-ink-2 group-hover:text-brand"><Pencil size={14} /> แก้ไข</span>
@@ -127,14 +122,9 @@ export default function FlowsView() {
                 </div>
 
                 <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 gap-3">
                     <label className="block"><span className="block mb-1.5 text-[12.5px] font-semibold text-ink">ชื่อหมวด</span>
-                      <input className={FIELD} value={draft.name} onChange={(e) => edit({ name: e.target.value })} placeholder="เช่น การประชุม, ทดสอบระบบ" maxLength={120} autoFocus={!draft.id} /></label>
-                    <label className="block"><span className="block mb-1.5 text-[12.5px] font-semibold text-ink">ฝ่ายที่ใช้</span>
-                      <select className={FIELD} value={draft.department} onChange={(e) => edit({ department: e.target.value })}>
-                        <option value={ALL}>ใช้ได้ทุกฝ่าย</option>
-                        {orgDivisions.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
-                      </select></label>
+                      <input className={FIELD} value={draft.name} onChange={(e) => edit({ name: e.target.value })} placeholder="เช่น การตลาด, การบัญชี, ไอที" maxLength={120} autoFocus={!draft.id} /></label>
                   </div>
 
                   <label className="flex items-center gap-2 text-[13px] text-ink cursor-pointer">

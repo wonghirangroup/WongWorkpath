@@ -59,6 +59,7 @@ const DRIVE_TABS: { value: DriveTab; label: string; icon: typeof HardDrive }[] =
 const FILES_PAGE_SIZE = 5;
 import Dropdown from './Dropdown';
 import { useEscapeToClose } from '../lib/useEscapeToClose';
+import { setHeaderBackOverride } from '../lib/headerBack';
 import { useConfirm } from '../context/ConfirmContext';
 import firstCreateDocIcon from '../../images/frist create doc icon.png';
 import editIcon from '../../images/icon menu/edit.png';
@@ -771,6 +772,15 @@ export default function DocVault({
   // The open folder itself (if any) — items created inside it inherit its scope/project rather
   // than asking again, since the folder already established "this is a project/personal space".
   const currentFolder = documents.find(d => d.id === currentFolderId);
+  // Phones: inside a folder the page's ← (AppLayout) goes up one folder — the small กลับ link is hidden there.
+  const parentOfOpen = currentFolder ? (currentFolder.parentId ?? null) : undefined;
+  useEffect(() => {
+    if (parentOfOpen === undefined) return;
+    const parent = parentOfOpen ? documents.find((doc) => doc.id === parentOfOpen) : undefined;
+    setHeaderBackOverride({ label: parent ? `กลับไป ${parent.name}` : 'กลับไปเอกสาร Drive', onBack: () => goToFolder(parentOfOpen) });
+    return () => setHeaderBackOverride(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [parentOfOpen, currentFolderId]);
   const resolveCreateScope = (): { scope: LinkedDoc['scope']; projectId?: string } =>
     currentFolderId
       ? { scope: currentFolder?.scope ?? 'ส่วนตัว', projectId: currentFolder?.projectId }
@@ -1123,8 +1133,6 @@ export default function DocVault({
                     <span key={p.id} className="rounded-full ring-2 ring-white">{p.avatar ? <img src={p.avatar} alt="" className="w-6 h-6 rounded-full object-cover" /> : <EmployeeAvatar name={p.name} sizePx={24} />}</span>
                   ))}</span>
                 </Tooltip>
-                {linkedProjectId && <button type="button" onClick={() => goToProject(linkedProjectId)} className={LINK}>ไปที่โครงการ <ChevronRight size={14} /></button>}
-                <button type="button" onClick={() => goToFolder(currentFolder.parentId)} className={LINK}><ChevronLeft size={14} /> กลับ</button>
               </span>
             );
           })()}

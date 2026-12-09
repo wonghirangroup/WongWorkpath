@@ -31,6 +31,7 @@ import CompaniesPanel from './admin/CompaniesPanel';
 import AdminOverview from './AdminOverview';
 import RemoveEmployeeModal from './RemoveEmployeeModal';
 import PageFooter from './PageFooter';
+import MobileEmployeeList from './MobileEmployeeList';
 import ThaiDatePicker from './ThaiDatePicker';
 import ActivityLog from './admin/ActivityLog';
 import Pagination from './Pagination';
@@ -227,7 +228,8 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
   // a pure client-side gate.
   const canEditOrg = Boolean(actingUser && canEditOrgStructure(actingUser));
   // บริษัท (sql/066): admin / superadmin / ผู้บริหาร.
-  const canCompanies = Boolean(actingUser && ['admin', 'superadmin', 'executive'].includes(actingUser.accountType));
+  // บริษัท moved to its own menu (/companies, ผู้ใช้ 9 ธ.ค. 2569) — no tab here any more.
+  const canCompanies = false;
 
   const openProfile = (emp: Employee, mode: 'view' | 'edit') => {
     if (mode === 'edit' && isEditLockedForAdmin(emp)) return;
@@ -379,8 +381,8 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
           )}
         </div>
 
-        <div className="flex items-center gap-3 flex-1 min-w-0">
-          <div className="w-36 h-10">
+        <div className="flex flex-wrap items-center gap-3 flex-1 min-w-0">
+          <div className="w-36 max-sm:w-[calc(50%-6px)] h-10">
             <Dropdown<string>
               value={departmentFilter}
               onChange={setDepartmentFilter}
@@ -390,7 +392,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
               ]}
             />
           </div>
-          <div className="w-44 h-10">
+          <div className="w-44 max-sm:w-[calc(50%-6px)] h-10">
             <Dropdown<string>
               value={accountFilter}
               onChange={setAccountFilter}
@@ -618,7 +620,9 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
         <PageFooter page={cardPage} totalPages={cardTotalPages} onPage={setCardPage} totalItems={filteredEmployees.length} pageSize={CARD_PAGE_SIZE} prefix="แสดง " label="แบ่งหน้ารายชื่อพนักงาน" />
         </>
       ) : (
-        <div ref={tableWrapRef} style={{ maxHeight: tableMaxHeight }} className="bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] overflow-x-auto overflow-y-auto">
+        <>
+        <MobileEmployeeList employees={filteredEmployees} onView={(emp) => openProfile(emp, 'view')} />
+        <div ref={tableWrapRef} style={{ maxHeight: tableMaxHeight }} className="max-md:hidden bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] overflow-x-auto overflow-y-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               {/* Sticky lives on each <th>, not <thead>/<tr> — position:sticky on a
@@ -711,6 +715,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
             </tbody>
           </table>
         </div>
+        </>
       )}
       </>
       ) : activeTab === 'overview' ? (

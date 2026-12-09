@@ -51,10 +51,38 @@ pool.query = (async (...args: unknown[]) => {
   }
 }) as typeof pool.query;
 
+// ── โหมดทดสอบแจ้งเตือน (ผู้ใช้ขอ 9 ธ.ค. 2569) — for the dev machine, which shares the real DB ──
+// NOTIFY_ONLY_TO=E02,E06 in .env → a notification for anyone else is silently skipped (web row AND LINE), so testing
+// on localhost never pings executives or staff. Unset (the VPS) = everything as normal.
+// Every INSERT INTO notification in this codebase lists (id, target_employee_id, …) with both as the first two `?`.
+export const NOTIFY_ONLY_TO: Set<string> | null = (() => {
+  const ids = (process.env.NOTIFY_ONLY_TO ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  return ids.length ? new Set(ids) : null;
+})();
+export const notifyAllowed = (employeeId: string | null | undefined) => !NOTIFY_ONLY_TO || (!!employeeId && NOTIFY_ONLY_TO.has(employeeId));
+function blockedNotification(args: unknown[]): boolean {
+  if (!NOTIFY_ONLY_TO) return false;
+  const sql = typeof args[0] === 'string' ? args[0] : (args[0] as { sql?: string } | null)?.sql;
+  if (typeof sql !== 'string' || !/^\s*INSERT\s+INTO\s+notification\b/i.test(sql)) return false;
+  const params = Array.isArray(args[1]) ? args[1] : [];
+  return !notifyAllowed(typeof params[1] === 'string' ? params[1] : null);
+}
+const SKIPPED = [{ affectedRows: 0, insertId: 0, warningStatus: 0 }, undefined];
+if (NOTIFY_ONLY_TO) {
+  const q = pool.query;
+  pool.query = ((...args: unknown[]) => (blockedNotification(args) ? Promise.resolve(SKIPPED) : (q as (...a: unknown[]) => Promise<unknown>)(...args))) as typeof pool.query;
+  console.log(`⚠️ โหมดทดสอบแจ้งเตือน: ส่งแจ้งเตือนเฉพาะ ${[...NOTIFY_ONLY_TO].join(', ')}`);
+}
+
 // Runs `work` on a single connection inside a transaction — committed if it resolves, rolled back if
 // it throws. For multi-statement changes that must not be left half-applied.
 export async function withTransaction<T>(work: (conn: PoolConnection) => Promise<T>): Promise<T> {
   const conn = await pool.getConnection();
+  if (NOTIFY_ONLY_TO && !(conn as { __nb?: boolean }).__nb) {
+    const cq = conn.query.bind(conn) as (...a: unknown[]) => Promise<unknown>;
+    conn.query = ((...args: unknown[]) => (blockedNotification(args) ? Promise.resolve(SKIPPED) : cq(...args))) as typeof conn.query;
+    (conn as { __nb?: boolean }).__nb = true;
+  }
   try {
     await conn.beginTransaction();
     const result = await work(conn);

@@ -1,7 +1,7 @@
 import { useState, useEffect, useId, useLayoutEffect, useRef, FormEvent, KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { X, Folder, Pencil, Plus, Search, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Circle, FolderOpen, Info, Layers, Rocket, Users } from 'lucide-react';
+import { X, Check, Folder, Pencil, Plus, Search, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Circle, FolderOpen, Info, Layers, Rocket, Users } from 'lucide-react';
 import { StepFlow, StepHeading, WIZARD_PANEL, WizardHeader } from './TemplatePickerModal';
 import { Employee } from '../../types';
 import { ProjectPriority, ProjectStatus, ProjectRow, CustomProjectStatus, CustomProjectType } from './types';
@@ -89,6 +89,7 @@ export function EmployeeMultiSelect({
   lockedNotes,
   size = 'md',
   inputId,
+  selectAll,
 }: {
   employees: Employee[];
   valueIds: string[];
@@ -97,6 +98,9 @@ export function EmployeeMultiSelect({
   lockedNotes?: Record<string, string>;
   size?: 'md' | 'lg';
   inputId?: string;
+  // "เลือกทุกคน" tick box (ผู้ใช้ขอ 9 ธ.ค. — ผู้เข้าร่วมประชุม): everyone in `employees` who can be picked —
+  // active accounts only, never the system superadmin.
+  selectAll?: boolean;
 }) {
   const [query, setQuery] = useState('');
   const [isOpen, setIsOpen] = useState(false);
@@ -148,6 +152,11 @@ export function EmployeeMultiSelect({
   }, [isOpen]);
 
   const selectedEmployees = employees.filter((e) => valueIds.includes(e.id));
+  const everyoneIds = selectAll ? employees.filter((e) => e.isActive !== false && e.accountType !== 'superadmin' && !lockedNotes?.[e.id]).map((e) => e.id) : [];
+  const allPicked = everyoneIds.length > 0 && everyoneIds.every((id) => valueIds.includes(id));
+  const toggleEveryone = () => onChange(allPicked
+    ? valueIds.filter((id) => !everyoneIds.includes(id))
+    : [...valueIds, ...everyoneIds.filter((id) => !valueIds.includes(id))]);
   const filtered = employees.filter((e) => !valueIds.includes(e.id) && employeeMatches(e, query));
   const pickable = filtered.filter((e) => !lockedNotes?.[e.id]);
   useEffect(() => { setActiveIndex(0); }, [query, isOpen]);
@@ -177,6 +186,15 @@ export function EmployeeMultiSelect({
 
   return (
     <div>
+      {selectAll && everyoneIds.length > 1 && (
+        <button type="button" role="checkbox" aria-checked={allPicked} onClick={toggleEveryone}
+          className="mb-1.5 inline-flex items-center gap-2 text-[13px] font-semibold text-ink-2 hover:text-ink cursor-pointer">
+          <span className={`w-4 h-4 rounded border flex items-center justify-center ${allPicked ? 'bg-brand border-brand text-white' : 'bg-white border-[#B8C2D1]'}`}>
+            {allPicked && <Check size={12} strokeWidth={3} />}
+          </span>
+          เลือกทุกคน ({everyoneIds.length} คน)
+        </button>
+      )}
       <div className="relative" ref={ref}>
         {large && <Search size={20} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" aria-hidden />}
         <input

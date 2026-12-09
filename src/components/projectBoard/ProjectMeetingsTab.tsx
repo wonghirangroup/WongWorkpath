@@ -7,6 +7,7 @@ import { Employee, Meeting } from '../../types';
 import { isPastMeeting } from '../../lib/datetime';
 import { displayName } from '../../lib/people';
 import MeetingDetailModal from './MeetingDetailModal';
+import { useAppData } from '../../context/AppDataContext';
 
 // โครงการ → แท็บ "การประชุม": สรุป (วันนี้ / กำลังจะมาถึง / ผ่านไปแล้ว), การประชุมถัดไป, then the
 // upcoming and past lists. A meeting with an online link (Zoom / Google Meet / Microsoft Teams /
@@ -80,6 +81,8 @@ function PlaceLine({ meeting }: { meeting: Meeting }) {
 }
 
 function RowMenu({ meeting, onEdit, onCancel, onView }: { meeting: Meeting; onEdit: () => void; onCancel: () => void; onView: () => void }) {
+  const { currentUser } = useAppData();
+  const canManage = !!currentUser && (meeting.createdBy === currentUser.id || currentUser.accountType === 'superadmin');
   const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -107,8 +110,8 @@ function RowMenu({ meeting, onEdit, onCancel, onView }: { meeting: Meeting; onEd
       {pos && createPortal(
         <div role="menu" style={pos} onMouseDown={(e) => e.stopPropagation()} className="fixed z-60 w-48 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5">
           <button type="button" role="menuitem" className={`${item} text-[#272220]`} onClick={() => { setPos(null); onView(); }}><Eye size={15} /> ดูรายละเอียด</button>
-          <button type="button" role="menuitem" className={`${item} text-[#272220]`} onClick={() => { setPos(null); onEdit(); }}><Pencil size={15} /> แก้ไขประชุม</button>
-          <button type="button" role="menuitem" className={`${item} text-red-600`} onClick={() => { setPos(null); onCancel(); }}><Ban size={15} /> ยกเลิกประชุม</button>
+          {canManage && <button type="button" role="menuitem" className={`${item} text-[#272220]`} onClick={() => { setPos(null); onEdit(); }}><Pencil size={15} /> แก้ไขประชุม</button>}
+          {canManage && <button type="button" role="menuitem" className={`${item} text-red-600`} onClick={() => { setPos(null); onCancel(); }}><Ban size={15} /> ยกเลิกประชุม</button>}
         </div>,
         document.body
       )}
@@ -124,11 +127,12 @@ interface ProjectMeetingsTabProps {
   onEdit: (m: Meeting) => void;
   onCancel: (m: Meeting) => void;
   onCreate: () => void;
+  action?: import('react').ReactNode; // นัดประชุม — top right of the first card (ผู้ใช้ 2569-12-09)
 }
 
 // การประชุม tab (mockup 2569-11-24): upcoming meetings grouped by the task they're about (then "ประชุมทั้งโครงการ"),
 // past ones below. No summary tiles or banner — the list is the summary.
-export default function ProjectMeetingsTab({ meetings, employees, projectTitle, tasks = [], onEdit, onCancel }: ProjectMeetingsTabProps) {
+export default function ProjectMeetingsTab({ meetings, employees, projectTitle, tasks = [], onEdit, onCancel, action }: ProjectMeetingsTabProps) {
   const [viewing, setViewing] = useState<Meeting | null>(null);
   const [showAllPast, setShowAllPast] = useState(false);
   const byId = new Map(employees.map((e) => [e.id, e]));
@@ -172,8 +176,9 @@ export default function ProjectMeetingsTab({ meetings, employees, projectTitle, 
   return (
     <div className="space-y-4">
       <section className={box}>
-        <div className={head}>
+        <div className={`${head} flex items-center justify-between gap-3`}>
           <h3 className="text-[15px] font-bold text-ink">กำลังจะมาถึง <span className="text-[12.5px] font-normal text-ink-3 tabular-nums">{upcoming.length}</span></h3>
+          {action}
         </div>
         {upcoming.length === 0 ? (
           <p className="px-[18px] pb-5 text-[13px] text-ink-3">ยังไม่มีนัดประชุม</p>

@@ -1,5 +1,5 @@
 import type { RowDataPacket } from 'mysql2';
-import { pool } from '../db.ts';
+import { pool, notifyAllowed } from '../db.ts';
 import { isApprovalGated } from './projectApproval.ts';
 import { cardFactsFor, type CardFacts } from './lineCard.ts';
 
@@ -290,6 +290,7 @@ async function senderName(actorId: string | null | undefined, targetId: string):
  * The link opens that notification on the site, which knows where it points (task / project / meeting).
  */
 export async function sendLineForNotification(n: { id: string; targetEmployeeId: string; title: string; message: string; category?: string | null; actorId?: string | null }): Promise<void> {
+  if (!notifyAllowed(n.targetEmployeeId)) return; // โหมดทดสอบแจ้งเตือน (db.ts)
   try {
     if (!lineConfigured()) return;
     const topic = lineTopicOf(n.title, n.category);

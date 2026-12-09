@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Check, ChevronRight, Flag, ListPlus, Play, X } from 'lucide-react';
+import { Check, ChevronRight, Flag, Play, Plus, X } from 'lucide-react';
 import { ProjectRow, ProjectTaskItem } from './types';
 import { BTN, BTN_PRI, CARD, CARD_H, CARD_TITLE } from '../ui/wp';
 import { useAppData } from '../../context/AppDataContext';
-import { ApiError, ProjectPhaseState, addProjectRequirement, closeProjectPhase, deleteProjectRequirement, fetchProjectPhases, startProjectPhase } from '../../lib/api';
+import { RequirementCard, RequirementDialog } from './RequirementParts';
+import { ApiError, ProjectPhaseState, closeProjectPhase, deleteProjectRequirement, fetchProjectPhases, startProjectPhase } from '../../lib/api';
 import { formatThaiDateShort } from '../../lib/datetime';
 import { isApprovalGated } from '../../lib/projectApproval';
 import { displayName } from '../../lib/people';
@@ -28,7 +29,7 @@ export default function ProjectPhaseTab({ row, tasks }: { row: ProjectRow; tasks
   const [mode, setMode] = useState<'close' | 'start' | null>(null);
   const [summary, setSummary] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
-  const [reqText, setReqText] = useState('');
+  const [reqOpen, setReqOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -61,7 +62,8 @@ export default function ProjectPhaseTab({ row, tasks }: { row: ProjectRow; tasks
   const now = state.phases.find((p) => p.no === state.current);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-4 items-start">
+    <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-4 items-start">
+      <div className="space-y-4 min-w-0">
       <section className={`${CARD} overflow-hidden`}>
         <div className={CARD_H}>
           <h2 className={`${CARD_TITLE} inline-flex items-center gap-2`}>
@@ -91,7 +93,7 @@ export default function ProjectPhaseTab({ row, tasks }: { row: ProjectRow; tasks
             {pending.length === 0 ? <p className="text-[12.5px] text-ink-3">ยังไม่มี requirement · เริ่มได้เลยแล้วเพิ่มงานทีหลัง</p> : pending.map((q) => (
               <label key={q.id} className="flex items-start gap-2.5 text-[13px] text-ink cursor-pointer">
                 <input type="checkbox" className="mt-0.5 accent-brand" checked={picked.includes(q.id)} onChange={(e) => setPicked((l) => (e.target.checked ? [...l, q.id] : l.filter((x) => x !== q.id)))} />
-                <span>{q.text}</span>
+                <span>{q.title}</span>
               </label>
             ))}
             {open > 0 && <p className="text-[12px] text-ink-3">มีงานที่ยกมาจาก Phase ก่อน {open} งาน</p>}
@@ -111,31 +113,28 @@ export default function ProjectPhaseTab({ row, tasks }: { row: ProjectRow; tasks
         </div>
       </section>
 
+      {/* Requirement แบบ SUT e-Learning (ผู้ใช้ 2569-12-09): ปุ่มเพิ่ม → ฟอร์มเต็ม · การ์ดบอกคนเขียน รายละเอียด ไฟล์ ลิงก์ */}
       <section className={`${CARD} overflow-hidden`}>
-        <div className={CARD_H}><h2 className={CARD_TITLE}>Requirement รอ Phase ถัดไป</h2><span className="text-[12px] text-ink-3 tabular-nums">{pending.length}</span></div>
-        {pending.length === 0 && <p className="px-[18px] pb-3 text-[13px] text-ink-3">ยังไม่มี requirement</p>}
-        {pending.length > 0 && (
-          <ul className="px-[18px] pb-3 space-y-1.5">
-            {pending.map((q) => (
-              <li key={q.id} className="flex items-start gap-2 text-[13px]">
-                <span className="mt-[7px] w-1.5 h-1.5 rounded-full bg-ink-3 shrink-0" />
-                <span className="min-w-0 flex-1 text-ink">{q.text}<small className="block text-[11.5px] text-ink-3">{nameOf(q.createdBy)}</small></span>
-                {(q.createdBy === me || isOwnerMe || isExec) && (
-                  <button type="button" aria-label={`ลบ ${q.text}`} onClick={() => run(() => deleteProjectRequirement(row.id, q.id), 'ลบ requirement แล้ว')}
-                    className="grid place-items-center w-7 h-7 rounded-lg text-ink-3 hover:bg-soft hover:text-ink cursor-pointer"><X size={14} /></button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {onTeam && running && (
-          <form className="flex gap-2 px-[18px] pb-4" onSubmit={(e) => { e.preventDefault(); if (reqText.trim()) void run(() => addProjectRequirement(row.id, reqText.trim()), 'จด requirement แล้ว').then(() => setReqText('')); }}>
-            <input value={reqText} onChange={(e) => setReqText(e.target.value)} placeholder="จด requirement สำหรับ Phase ถัดไป" aria-label="requirement ใหม่" className={`${field} h-9`} />
-            <button type="submit" className={BTN} disabled={busy || !reqText.trim()}><ListPlus size={15} /> จด</button>
-          </form>
-        )}
+        <div className={`${CARD_H} items-center`}>
+          <h2 className={CARD_TITLE}>Requirement รอ Phase ถัดไป <span className="text-[12.5px] font-normal text-ink-3 tabular-nums">{pending.length}</span></h2>
+          {onTeam && running && <button type="button" className={`${BTN_PRI} whitespace-nowrap`} onClick={() => { setReqOpen(true); setNotice(''); }}><Plus size={15} /> เพิ่ม requirement</button>}
+        </div>
+        {pending.length === 0
+          ? <p className="px-[18px] pb-5 text-[13px] text-ink-3">ยังไม่มี requirement{onTeam && running ? ' · กด "เพิ่ม requirement" เพื่อเขียนรายละเอียด แนบไฟล์ หรือลิงก์' : ''}</p>
+          : (
+            <div className="px-[18px] pb-4 space-y-2.5">
+              {pending.map((q) => (
+                <RequirementCard key={q.id} q={q} canDelete={q.createdBy === me || isOwnerMe || isExec}
+                  onDelete={() => { if (window.confirm(`ลบ requirement "${q.title}"?`)) void run(() => deleteProjectRequirement(row.id, q.id), 'ลบ requirement แล้ว'); }} />
+              ))}
+            </div>
+          )}
+      </section>
+      <RequirementDialog open={reqOpen} onClose={() => setReqOpen(false)} row={row} onSaved={(m) => { setNotice(m); void load(); }} />
+      </div>
 
-        <div className={CARD_H + ' border-t border-line'}><h2 className={CARD_TITLE}>ประวัติ Phase</h2></div>
+      <section className={`${CARD} overflow-hidden`}>
+        <div className={CARD_H}><h2 className={CARD_TITLE}>ประวัติ Phase</h2></div>
         {closed.length === 0 ? <p className="px-[18px] pb-5 text-[13px] text-ink-3">ยังไม่มี Phase ที่ปิดแล้ว</p> : (
           <ul className="border-t border-line divide-y divide-line">
             {closed.map((p) => {

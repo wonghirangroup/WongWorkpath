@@ -13,6 +13,7 @@ import Tooltip from './Tooltip';
 import OrgChart, { OrgChartHandle, EmployeeLocateSearch } from './OrgChart';
 import EmployeeCard from './EmployeeCard';
 import PageFooter from './PageFooter';
+import MobileEmployeeList from './MobileEmployeeList';
 
 // Deliberately scoped to just the 8 fields the spec allows a plain employee to see about a
 // colleague — unlike EmployeeManagement's full EmployeeProfileModal, this never shows that
@@ -316,7 +317,9 @@ export default function EmployeeDirectory({ employees, orgDivisions, currentUser
             <PageFooter page={page} totalPages={totalPages} onPage={setPage} totalItems={filteredEmployees.length} pageSize={CARD_PAGE_SIZE} prefix="แสดง " label="แบ่งหน้ารายชื่อพนักงาน" />
             </>
           ) : (
-            <div ref={tableWrapRef} style={{ maxHeight: tableMaxHeight }} className="bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] overflow-x-auto overflow-y-auto">
+            <>
+            <MobileEmployeeList employees={filteredEmployees} onView={setViewingEmployee} />
+            <div ref={tableWrapRef} style={{ maxHeight: tableMaxHeight }} className="max-md:hidden bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] overflow-x-auto overflow-y-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-[#F9F9F9] text-[12px] font-semibold text-[#000000] border-b border-[#EDEEEF]">
@@ -387,6 +390,7 @@ export default function EmployeeDirectory({ employees, orgDivisions, currentUser
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </>
       ) : (

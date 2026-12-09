@@ -1,12 +1,15 @@
-// นัดประชุมประจำ (ผู้ใช้ขอ 9 ธ.ค.) — shared by the web form (preview) and the server (creates one meeting row
+// นัดประชุมประจำ (ผู้ใช้ขอ 9 ธ.ค. 2569) — shared by the web form (preview) and the server (creates one meeting row
 // per date, all with the same series_id). Lives in src/data because the VPS backend only ships that folder.
 // Pure functions on local "YYYY-MM-DD" dates — no time zone maths.
+// The rule runs from a start date ("ตั้งแต่") to `until` ("ถึง"); the first meeting is the first date on or after
+// the start that fits the rule — the start itself need not be a meeting day.
 
 export type RecurrenceFreq = 'weekdays' | 'weekly' | 'monthly';
 export interface MeetingRecurrence {
-  freq: RecurrenceFreq;
+  freq: RecurrenceFreq; // weekdays = ทุกวัน จันทร์–ศุกร์
   days?: number[]; // weekly: 0 = อาทิตย์ … 6 = เสาร์
-  monthly?: 'date' | 'nth'; // monthly: same date (วันที่ 5) / same weekday (จันทร์แรก, … จันทร์สุดท้าย)
+  monthly?: 'date' | 'nth'; // monthly: วันที่ monthDay of each month (the form only offers this) / same weekday as the start (older rows)
+  monthDay?: number; // 1–31 · a month without that day is skipped
   until: string; // YYYY-MM-DD, inclusive
 }
 
@@ -29,7 +32,13 @@ export function sanitizeRecurrence(raw: unknown, startISO: string): MeetingRecur
     const days = Array.isArray(r.days) ? [...new Set(r.days.filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [];
     out.days = days.length ? days : [parse(startISO).getDay()];
   }
-  if (r.freq === 'monthly') out.monthly = r.monthly === 'nth' ? 'nth' : 'date';
+  if (r.freq === 'monthly') {
+    out.monthly = r.monthly === 'nth' ? 'nth' : 'date';
+    if (out.monthly === 'date') {
+      const md = Number(r.monthDay);
+      out.monthDay = Number.isInteger(md) && md >= 1 && md <= 31 ? md : parse(startISO).getDate();
+    }
+  }
   return out;
 }
 
@@ -41,17 +50,17 @@ export function nthOf(iso: string): number {
   return next.getMonth() !== d.getMonth() ? 5 : n;
 }
 
-/** Every date of the series, starting with startISO itself. */
+/** Every meeting date of the rule between startISO and until (both inclusive) — may be empty. */
 export function occurrenceDates(startISO: string, rule: MeetingRecurrence): string[] {
   const start = parse(startISO);
   const lastAllowed = new Date(start); lastAllowed.setDate(start.getDate() + MAX_SPAN_DAYS);
   const until = parse(rule.until) < lastAllowed ? parse(rule.until) : lastAllowed;
-  const out: string[] = [startISO];
+  const out: string[] = [];
   if (rule.freq === 'monthly') {
-    const day = start.getDate();
     const wd = start.getDay();
     const nth = nthOf(startISO);
-    for (let k = 1; out.length < MAX_OCCURRENCES; k++) {
+    const day = rule.monthDay ?? start.getDate();
+    for (let k = 0; out.length < MAX_OCCURRENCES; k++) {
       const first = new Date(start.getFullYear(), start.getMonth() + k, 1);
       if (first > until) break;
       let d: Date | null;
@@ -66,15 +75,12 @@ export function occurrenceDates(startISO: string, rule: MeetingRecurrence): stri
         d = new Date(first.getFullYear(), first.getMonth(), day);
         if (d.getMonth() !== first.getMonth()) d = null; // วันที่ 31 in a 30-day month → skipped
       }
-      if (d && d <= until) out.push(toISO(d));
+      if (d && d >= start && d <= until) out.push(toISO(d));
     }
     return out;
   }
   const days = rule.freq === 'weekdays' ? [1, 2, 3, 4, 5] : rule.days ?? [start.getDay()];
-  const d = new Date(start);
-  while (out.length < MAX_OCCURRENCES) {
-    d.setDate(d.getDate() + 1);
-    if (d > until) break;
+  for (const d = new Date(start); d <= until && out.length < MAX_OCCURRENCES; d.setDate(d.getDate() + 1)) {
     if (days.includes(d.getDay())) out.push(toISO(d));
   }
   return out;
@@ -82,17 +88,21 @@ export function occurrenceDates(startISO: string, rule: MeetingRecurrence): stri
 
 const DAY_TH = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
 const NTH_TH = ['', 'แรก', 'ที่ 2', 'ที่ 3', 'ที่ 4', 'สุดท้าย'];
+const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
-/** "ทุกวันจันทร์และพฤหัสบดี", "ทุกวันที่ 5 ของเดือน", … (without the end date). */
+/** "ทุกวันจันทร์และพฤหัสบดี", "ทุกวันที่ 5 ของเดือน", … (without the dates). */
 export function describeRecurrence(rule: MeetingRecurrence, startISO: string): string {
-  if (rule.freq === 'weekdays') return 'ทุกวันทำงาน (จ.–ศ.)';
+  if (rule.freq === 'weekdays') return 'ทุกวัน จันทร์–ศุกร์';
   if (rule.freq === 'weekly') {
-    const names = (rule.days ?? [parse(startISO).getDay()]).map((d) => DAY_TH[d]);
-    return `ทุกวัน${names.length > 1 ? `${names.slice(0, -1).join(' ')} และ${names[names.length - 1]}` : names[0]}`;
+    const names = WEEK_ORDER.filter((d) => (rule.days ?? [parse(startISO).getDay()]).includes(d)).map((d) => DAY_TH[d]);
+    if (names.length === 7) return 'ทุกวัน';
+    if (names.length === 2) return `ทุกวัน${names[0]}และ${names[1]}`;
+    return `ทุกวัน${names.length > 2 ? `${names.slice(0, -1).join(' ')} และ${names[names.length - 1]}` : names[0]}`;
   }
   if (rule.monthly === 'nth') return `ทุกวัน${DAY_TH[parse(startISO).getDay()]}${NTH_TH[nthOf(startISO)]}ของเดือน`;
-  return `ทุกวันที่ ${parse(startISO).getDate()} ของเดือน`;
+  return `ทุกวันที่ ${rule.monthDay ?? parse(startISO).getDate()} ของเดือน`;
 }
+
 
 // ── แจ้งเตือนล่วงหน้า: minutes before the start, several allowed ──
 export const MAX_REMINDERS = 5;

@@ -6,7 +6,8 @@ import { Employee, Meeting } from '../../types';
 import { ProjectRow } from './types';
 import { EmployeeMultiSelect, formatThaiDateShort } from './CreateProjectModal';
 import { ApiError, MeetingUpdate } from '../../lib/api';
-import { RepeatPicker, ReminderPicker, RepeatState, NO_REPEAT, repeatFromRule, ruleOf } from './MeetingRepeat';
+import { RepeatPicker, ReminderPicker, OnceOrRepeat, RepeatState, NO_REPEAT, repeatFromRule, ruleOf } from './MeetingRepeat';
+import { occurrenceDates } from '../../data/meetingRecurrence';
 import { describeRecurrence } from '../../data/meetingRecurrence';
 import Dropdown from '../Dropdown';
 import ThaiDatePicker from '../ThaiDatePicker';
@@ -72,7 +73,7 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
       setLocationLink(meetingToEdit.locationLink ?? '');
       setMeetingLink(meetingToEdit.meetingLink ?? '');
       setIsPrivate(meetingToEdit.visibility === 'private');
-      setRepeat(repeatFromRule(meetingToEdit.recurrence));
+      setRepeat(repeatFromRule(meetingToEdit.recurrence, meetingToEdit.date));
       setReminders(meetingToEdit.reminders ?? []);
     } else {
       setRepeat(NO_REPEAT);
@@ -99,8 +100,15 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
   // A series row can only change its repeat as "this and following"; a plain meeting may start repeating.
   const repeatEditable = !inSeries || scope === 'following';
   const rule = ruleOf(repeat, meetingDate);
-  const repeatValid = repeat.freq === 'none' || Boolean(rule);
-  const originalRule = meetingToEdit?.recurrence ? ruleOf(repeatFromRule(meetingToEdit.recurrence), meetingToEdit.date) : null;
+  const repeatValid = repeat.freq === 'none' || (Boolean(rule) && occurrenceDates(meetingDate, rule!).length > 0);
+  const repeating = repeatEditable && repeat.freq !== 'none';
+  // Switching to ประจำ starts as "every week on this date's weekday" (none if no date yet), monthly on this date's day.
+  const setRepeating = (on: boolean) => {
+    if (!on) { setRepeat(NO_REPEAT); return; }
+    const d = meetingDate ? new Date(`${meetingDate}T00:00:00`) : null;
+    setRepeat({ freq: 'weekly', days: d ? [d.getDay()] : [], monthDay: d ? d.getDate() : 1, until: '' });
+  };
+  const originalRule = meetingToEdit?.recurrence ? ruleOf(repeatFromRule(meetingToEdit.recurrence, meetingToEdit.date), meetingToEdit.date) : null;
   const ruleChanged = JSON.stringify(rule) !== JSON.stringify(originalRule);
 
   const selectedProject = useMemo(() => projects.find((p) => p.id === projectId), [projects, projectId]);
@@ -320,6 +328,15 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                   <label className="block text-[#272220] font-bold text-[11px] mb-1">
                     วัน-เวลานัดประชุม <span className="text-[#0066FF]">*</span>
                   </label>
+                  {repeatEditable && <OnceOrRepeat repeating={repeating} onChange={setRepeating} />}
+                  {repeating ? (
+                    <RepeatPicker
+                      value={repeat} onChange={setRepeat}
+                      startISO={meetingDate} onStartChange={setMeetingDate}
+                      startTime={meetingStartTime} endTime={meetingEndTime} onStartTime={setMeetingStartTime} onEndTime={setMeetingEndTime}
+                      timeError={!meetingTimeOrderValid} minISO={projectStartDate} maxISO={projectEndDate}
+                    />
+                  ) : (
                   <div className="grid grid-cols-3 gap-3">
                     <div className="col-span-1">
                       <label className="block text-[#6F6F6F] text-[11px] mb-1">วันที่</label>
@@ -352,6 +369,7 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                       />
                     </div>
                   </div>
+                  )}
                   {!meetingTimeOrderValid && (
                     <p className="text-xs text-red-600 mt-1.5">เวลาสิ้นสุดต้องไม่อยู่ก่อนเวลาเริ่ม</p>
                   )}
@@ -359,10 +377,6 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                     <p className="text-xs text-red-600 mt-1.5">วันที่ประชุม{projectRangeLabel}</p>
                   )}
                 </div>
-
-                {repeatEditable && (
-                  <RepeatPicker value={repeat} onChange={setRepeat} startISO={meetingDate} maxISO={projectEndDate} />
-                )}
 
                 <ReminderPicker value={reminders} onChange={setReminders} />
 
@@ -372,6 +386,7 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                     employees={selectableEmployees}
                     valueIds={attendeeIds}
                     onChange={setAttendeeIds}
+                    selectAll
                     placeholder="ค้นหาหรือเลือกพนักงาน..."
                   />
                 </div>

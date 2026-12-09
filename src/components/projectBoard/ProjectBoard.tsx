@@ -27,7 +27,6 @@ import ProjectDetail from './ProjectDetail';
 import NewProjectWizard from './NewProjectWizard';
 import Tooltip from '../Tooltip';
 import PageFooter from '../PageFooter';
-import TrashPanel, { TrashButton } from './TrashPanel';
 import { isPhoneViewport } from '../../lib/viewport';
 
 // The redesign's tab row — the overview tiles minus "โครงการทั้งหมด", which the "ทั้งหมด" tab covers.
@@ -65,7 +64,6 @@ const GRID_PAGE_SIZE = 6;
 
 export default function ProjectBoard({ employees, onCreateFolder, currentUserId }: ProjectBoardProps) {
   const [search, setSearch] = useState('');
-  const [privateTrash, setPrivateTrash] = useState(false); // ถังขยะ on the งานส่วนตัว tab
   // A 7-column table is still unreadable on a phone, so phones start on the card view.
   const [view, setView] = useState<'list' | 'grid'>(() => (isPhoneViewport() ? 'grid' : 'list'));
   // 'my_tasks' is the "งานของฉัน" tab (a task list, not a project filter) — reachable directly via
@@ -384,7 +382,7 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
             const tasksView = view === MY_TASKS;
             return (
               <button key={label} type="button" role="tab" aria-selected={on} onClick={() => changeFilter(view)}
-                className={`relative inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[13px] font-semibold cursor-pointer transition-colors ${on ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
+                className={`relative inline-flex items-center gap-1.5 h-8 px-3.5 max-sm:px-2.5 max-sm:gap-1 whitespace-nowrap rounded-lg text-[13px] max-sm:text-[12.5px] font-semibold cursor-pointer transition-colors ${on ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
                 {on && <motion.span layoutId="board-view" className="absolute inset-0 rounded-lg bg-white shadow-[0_1px_2px_rgba(16,24,40,.12)]" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
                 <Icon size={15} className="relative" /><span className="relative">{label}</span>
                 {tasksView && <span className="relative ml-0.5 rounded-full bg-soft px-1.5 text-[11px] tabular-nums">{myTaskCount}</span>}
@@ -398,7 +396,7 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
             type="text"
             value={search}
             onChange={(e) => { setSearch(e.target.value); setCurrentPage(1); }}
-            placeholder={isMyTasks ? 'ค้นหาเลขงาน ชื่องาน หรือโครงการ' : 'ค้นหาชื่อหรือรหัสโครงการ'}
+            placeholder={isMyTasks ? 'ค้นหาเลขงานหรือชื่องาน' : 'ค้นหาชื่อหรือรหัสโครงการ'}
             aria-label="ค้นหา"
             className="w-full h-9 pl-10 pr-9 bg-white border border-line-2 rounded-[10px] text-[13px] placeholder:text-[#767676] focus:outline-none focus:border-ink-3"
           />
@@ -406,24 +404,23 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
             <button type="button" onClick={() => setSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink cursor-pointer" aria-label="ล้างคำค้นหา"><X size={15} /></button>
           )}
         </div>
-        <button
+        {/* Only on the โครงการ tab (ผู้ใช้ 2569-12-09: ปุ่มไหนอยู่หัวข้อไหนก็ไว้ที่นั่น) */}
+        {!isMyTasks && !isPrivate && <button
           type="button"
           onClick={() => setIsCreateModalOpen(true)}
-          className="lg:hidden inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-[10px] bg-brand hover:bg-brand-hover text-white text-[13px] font-semibold cursor-pointer"
+          className={`lg:hidden inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-[10px] bg-brand hover:bg-brand-hover text-white text-[13px] font-semibold cursor-pointer`}
         >
           <Plus size={16} /> สร้างโครงการ
-        </button>
+        </button>}
       </div>
 
       {isPrivate ? (
         <section className="bg-white rounded-2xl border border-line shadow-card overflow-hidden">
           <div className="flex items-center justify-between gap-3 px-[18px] py-3.5 border-b border-line">
-            <h2 className="inline-flex items-center gap-2 text-[15px] font-bold text-ink"><Lock size={16} className="text-ink-3" /> งานส่วนตัว <span className="text-[12.5px] font-normal text-ink-3 tabular-nums">{privateTasks.length}</span></h2>
+            <h2 className="inline-flex items-center gap-2 whitespace-nowrap text-[15px] font-bold text-ink"><Lock size={16} className="text-ink-3" /> งานส่วนตัว <span className="text-[12.5px] font-normal text-ink-3 tabular-nums">{privateTasks.length}</span></h2>
             <span className="flex items-center gap-2">
-              <TrashButton onClick={() => setPrivateTrash(true)} />
-              <button type="button" onClick={() => openStandaloneTask({ private: true })} className={BTN_PRI}><Plus size={15} /> จดงานส่วนตัว</button>
+              <button type="button" onClick={() => openStandaloneTask({ private: true })} className={`${BTN_PRI} whitespace-nowrap`}><Plus size={15} /> <span className="max-sm:hidden">จดงานส่วนตัว</span><span className="sm:hidden">จดงาน</span></button>
             </span>
-            <TrashPanel open={privateTrash} onClose={() => setPrivateTrash(false)} standaloneOnly />
           </div>
           {privateTasks.length === 0 ? (
             <p className="px-6 py-12 text-center text-[13px] text-ink-3">ยังไม่มีงานส่วนตัว · เห็นแค่คุณกับคนทำ</p>

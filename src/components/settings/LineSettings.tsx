@@ -82,12 +82,12 @@ export default function LineSettings() {
             </>
           )}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex max-sm:flex-nowrap flex-wrap gap-2">
           {!st.available ? <span className="text-[12.5px] text-ink-3">{NOT_READY}</span>
             : st.linked ? (
               <>
-                <button type="button" className={BTN} disabled={busy} onClick={() => run(sendLineTest, 'ส่งข้อความทดสอบแล้ว · เช็คใน LINE ได้เลย')}><Send size={15} /> ส่งข้อความทดสอบ</button>
-                <button type="button" className={BTN} disabled={busy} onClick={unlink}><Link2Off size={15} /> ยกเลิกการเชื่อม</button>
+                <button type="button" className={`${BTN} max-sm:flex-1 max-sm:min-w-0 max-sm:px-2 whitespace-nowrap`} disabled={busy} onClick={() => run(sendLineTest, 'ส่งข้อความทดสอบแล้ว · เช็คใน LINE ได้เลย')}><Send size={15} /> ส่งข้อความทดสอบ</button>
+                <button type="button" className={`${BTN} max-sm:flex-1 max-sm:min-w-0 max-sm:px-2 whitespace-nowrap`} disabled={busy} onClick={unlink}><Link2Off size={15} /> ยกเลิกการเชื่อม</button>
               </>
             ) : (
               <button type="button" disabled={busy} onClick={link} className="h-10 px-4 rounded-xl bg-[#06C755] hover:bg-[#05B34C] text-white text-sm font-semibold cursor-pointer disabled:opacity-60">เชื่อมต่อ LINE</button>

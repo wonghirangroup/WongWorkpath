@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Plus } from 'lucide-react';
 import { motion } from 'motion/react';
 import { MyWorkFilter, matchesMyWorkFilter, needsRevision } from '../../lib/myWork';
 import { useTaskKeys } from '../../lib/useTaskKeys';
@@ -12,8 +12,8 @@ import { displayName } from '../../lib/people';
 import EmployeeAvatar from '../EmployeeAvatar';
 import CommentCountBadge from '../CommentCountBadge';
 import PageFooter from '../PageFooter';
-import { TONE } from '../ui/wp';
-import TrashPanel, { TrashButton } from './TrashPanel';
+import { BTN_PRI, TONE } from '../ui/wp';
+import { openStandaloneTask } from './StandaloneTaskHost';
 
 // "งานทั้งหมด" tab of จัดการงานและโครงการ (SYNCZAG mockup 2569-11-26): quick chips + three selects over
 // one table — เลขงาน · งาน · สถานะ · ผู้รับผิดชอบ · เร่งด่วน · กำหนดส่ง. The whole row opens the task popup,
@@ -29,9 +29,14 @@ export const isTaskOverdue = (t: ProjectTaskItem) => t.status !== 'done' && !!t.
 
 // Tasks assigned to `userId`, narrowed by the board's search box (task title or project title/code).
 // userId = null → every task (the board's "ทั้งหมด" scope).
+// แท็บ "งานทั้งหมด" = only tasks outside any project (ผู้ใช้ 2569-12-09: งานในโครงการอยู่ในหน้าโครงการแล้ว).
+// Private ones live on the งานส่วนตัว tab.
+export const isLooseTask = (t: ProjectTaskItem) => !t.projectId && t.visibility !== 'private';
+
 export function myAssignedTasks(tasks: ProjectTaskItem[], userId: string | null, search: string, projectById: Map<string, ProjectRow>, keys?: Map<string, string>) {
   const q = search.trim().toLowerCase();
   return tasks.filter((t) => {
+    if (!isLooseTask(t)) return false;
     if (userId !== null && !t.assigneeEmployeeIds.includes(userId)) return false;
     if (!q) return true;
     const p = projectById.get(t.projectId);
@@ -75,14 +80,11 @@ interface MyWorkPanelProps {
 
 export default function MyWorkPanel({ search, scope, presetFilter }: MyWorkPanelProps) {
   const { projects, projectTasks, employees, currentUser } = useAppData();
-  // ถังขยะ (2569-12-09) replaces the old ลบแล้ว chip — TrashPanel.
-  const [trashOpen, setTrashOpen] = useState(false);
   const isExecutive = currentUser?.accountType === 'executive';
   const me = currentUser?.id ?? '';
   const [chip, setChip] = useState<Chip>(scope === 'all' ? 'all' : 'mine');
   const [preset, setPreset] = useState<MyWorkFilter | null>(presetFilter ?? null);
   useEffect(() => setPreset(presetFilter ?? null), [presetFilter]);
-  const [projectId, setProjectId] = useState('');
   const [personId, setPersonId] = useState('');
   const [urgency, setUrgency] = useState('');
   const [page, setPage] = useState(1);
@@ -96,64 +98,68 @@ export default function MyWorkPanel({ search, scope, presetFilter }: MyWorkPanel
     : chip === 'late' ? isTaskOverdue(t)
     : chip === 'important' ? isImportant(t) && t.status !== 'done'
     : true;
+  const pool = useMemo(() => projectTasks.filter(isLooseTask), [projectTasks]);
   const counts: Record<Chip, number> = useMemo(() => ({
-    mine: projectTasks.filter((t) => t.assigneeEmployeeIds.includes(me)).length,
-    review: projectTasks.filter(reviewMine).length,
-    late: projectTasks.filter(isTaskOverdue).length,
-    important: projectTasks.filter((t) => isImportant(t) && t.status !== 'done').length,
-    all: projectTasks.length,
+    mine: pool.filter((t) => t.assigneeEmployeeIds.includes(me)).length,
+    review: pool.filter(reviewMine).length,
+    late: pool.filter(isTaskOverdue).length,
+    important: pool.filter((t) => isImportant(t) && t.status !== 'done').length,
+    all: pool.length,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [projectTasks, me, isExecutive]);
+  }), [pool, me, isExecutive]);
 
   const list = useMemo(() => {
     const rank = (t: ProjectTaskItem) => (t.status === 'done' ? 2 : isTaskOverdue(t) || needsRevision(t) ? 0 : 1);
     return myAssignedTasks(projectTasks, null, search, projectById, keys)
       .filter((t) => chipMatch(t) && matchesMyWorkFilter(t, preset))
-      .filter((t) => (!projectId || t.projectId === projectId) && (!personId || t.assigneeEmployeeIds.includes(personId)) && (!urgency || urgencyWord(t.priority) === urgency))
+      .filter((t) => (!personId || t.assigneeEmployeeIds.includes(personId)) && (!urgency || urgencyWord(t.priority) === urgency))
       .sort((a, b) => rank(a) - rank(b) || (a.dueDateISO ?? '9999').localeCompare(b.dueDateISO ?? '9999'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectTasks, search, projectById, keys, chip, preset, projectId, personId, urgency, me, isExecutive]);
-  useEffect(() => setPage(1), [chip, search, projectId, personId, urgency, preset]);
+  }, [projectTasks, search, projectById, keys, chip, preset, personId, urgency, me, isExecutive]);
+  useEffect(() => setPage(1), [chip, search, personId, urgency, preset]);
   const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const rows = list.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
-  const chips: [Chip, string][] = [['mine', 'งานของฉัน'], ['review', 'รอฉันตรวจ'], ['late', 'เลยกำหนด'], ['important', 'งานสำคัญ'], ['all', 'ทั้งหมด']];
+  const chips: [Chip, string][] = [['all', 'ทั้งหมด'], ['mine', 'งานของฉัน'], ['review', 'รอฉันตรวจ'], ['late', 'เลยกำหนด'], ['important', 'งานสำคัญ']];
   const selectCls = 'h-9 pl-3 pr-8 rounded-[10px] border border-line-2 bg-white text-[13px] text-ink focus:outline-none focus:border-ink-3 cursor-pointer';
   const who = (t: ProjectTaskItem) => t.assigneeEmployeeIds.map((id) => employeeById.get(id)).filter((e): e is Employee => !!e);
 
   return (
     <section className="bg-white rounded-2xl border border-line shadow-card overflow-hidden">
-      <div className="px-3.5 pt-3.5 flex flex-wrap gap-1.5" role="tablist" aria-label="ตัวกรองด่วน">
+      {/* Phones (ผู้ใช้ 2569-12-09): the quick chips become one dropdown, beside the ถังขยะ; the three
+          selects share one row below. */}
+      <div className="sm:hidden px-3.5 pt-3.5 flex items-center gap-2">
+        <select aria-label="ตัวกรองด่วน" value={chip} onChange={(e) => { setChip(e.target.value as Chip); setPreset(null); }} className={`${selectCls} flex-1 min-w-0 font-semibold`}>
+          {chips.map(([k, label]) => <option key={k} value={k}>{label}{k === 'review' && counts.review > 0 ? ` (${counts.review})` : ''}</option>)}
+        </select>
+        <button type="button" onClick={() => openStandaloneTask()} className={`${BTN_PRI} h-10 whitespace-nowrap`}><Plus size={15} /> เพิ่มงาน</button>
+      </div>
+      {/* Desktop: underline tabs with counts, same as the โครงการ tab's status tabs (ผู้ใช้ 2569-12-09). */}
+      <div className="max-sm:hidden flex items-center gap-1 px-3.5 border-b border-line overflow-x-auto scrollbar-none" role="tablist" aria-label="ตัวกรองด่วน">
         {chips.map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={chip === k} onClick={() => { setChip(k); setPreset(null); }}
-            className={`relative h-8 px-3.5 rounded-full text-[12.5px] font-medium cursor-pointer transition-colors ${chip === k ? 'text-white' : 'border border-line-2 text-ink-2 hover:text-ink hover:border-ink-3'}`}>
-            {chip === k && <motion.span layoutId="work-chip" className="absolute inset-0 rounded-full bg-brand" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
-            <span className="relative">{label}</span>
-            {k === 'review' && counts.review > 0 && chip !== k && <span className="relative ml-1 rounded-full bg-[#FBEFF1] text-[#9E3A4B] px-1.5 text-[11px] tabular-nums">{counts.review}</span>}
+            className={`relative px-3 py-3 text-[13px] font-medium whitespace-nowrap cursor-pointer transition-colors ${chip === k ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
+            {label} <span className={`ml-1 rounded-full px-1.5 text-[11px] tabular-nums ${k === 'review' && counts.review > 0 ? 'bg-[#FBEFF1] text-[#9E3A4B]' : 'bg-soft-2'}`}>{counts[k]}</span>
+            {chip === k && <motion.span layoutId="work-chip" className="absolute left-2.5 right-2.5 -bottom-px h-0.5 rounded bg-brand" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
           </button>
         ))}
       </div>
-      <div className="flex flex-wrap items-center gap-2 px-3.5 py-3">
-        <select aria-label="โครงการ" value={projectId} onChange={(e) => setProjectId(e.target.value)} className={`${selectCls} max-w-56`}>
-          <option value="">ทุกโครงการ</option>
-          {projects.filter((p) => p.status !== 'cancelled').map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
-        </select>
-        <select aria-label="ผู้รับผิดชอบ" value={personId} onChange={(e) => setPersonId(e.target.value)} className={selectCls}>
+      <div className="flex flex-wrap items-center gap-2 px-3.5 py-3 max-sm:grid max-sm:grid-cols-2">
+        <select aria-label="ผู้รับผิดชอบ" value={personId} onChange={(e) => setPersonId(e.target.value)} className={`${selectCls} max-sm:w-full max-sm:min-w-0 max-sm:pl-2 max-sm:pr-5 max-sm:text-[12px]`}>
           <option value="">ทุกคน</option>
           {employees.map((e) => <option key={e.id} value={e.id}>{displayName(e)}</option>)}
         </select>
-        <select aria-label="ความเร่งด่วน" value={urgency} onChange={(e) => setUrgency(e.target.value)} className={selectCls}>
+        <select aria-label="ความเร่งด่วน" value={urgency} onChange={(e) => setUrgency(e.target.value)} className={`${selectCls} max-sm:w-full max-sm:min-w-0 max-sm:pl-2 max-sm:pr-5 max-sm:text-[12px]`}>
           <option value="">ทุกความเร่งด่วน</option>
           {['สูง', 'กลาง', 'ต่ำ'].map((u) => <option key={u} value={u}>{u}</option>)}
         </select>
         {preset && (
-          <button type="button" onClick={() => setPreset(null)} className="h-8 px-3 rounded-full bg-soft-2 text-[12px] font-semibold text-ink cursor-pointer">ตัวกรองจากหน้าของฉัน ✕</button>
+          <button type="button" onClick={() => setPreset(null)} className="max-sm:col-span-3 max-sm:justify-self-start h-8 px-3 rounded-full bg-soft-2 text-[12px] font-semibold text-ink cursor-pointer">ตัวกรองจากหน้าของฉัน ✕</button>
         )}
-        <span className="ml-auto text-[12.5px] text-ink-3 tabular-nums">{list.length} งาน</span>
-        <TrashButton onClick={() => setTrashOpen(true)} />
+        {/* เพิ่มงาน = a งานเดี่ยว of mine, like จดงานส่วนตัว on the งานส่วนตัว tab (ผู้ใช้ 2569-12-09) */}
+        <button type="button" onClick={() => openStandaloneTask()} className={`${BTN_PRI} max-sm:hidden ml-auto whitespace-nowrap`}><Plus size={15} /> เพิ่มงาน</button>
       </div>
-      <TrashPanel open={trashOpen} onClose={() => setTrashOpen(false)} />
 
       {list.length === 0 ? (
         <p className="px-5 py-12 text-center text-sm text-ink-3 border-t border-line">{search ? 'ไม่พบงานที่ตรงกับการค้นหา' : 'ไม่มีงานในตัวกรองนี้'}</p>

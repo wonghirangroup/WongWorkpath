@@ -653,14 +653,17 @@ export interface CreateNotificationPayload {
   linkId?: string;
 }
 
-export async function createNotification(payload: CreateNotificationPayload): Promise<Notification> {
+// `existing` = the id was already in the table (the server answers 200 with that row instead of 201) — the
+// page's reminder scan re-sends ids on every load, and those must never pop up again.
+export async function createNotification(payload: CreateNotificationPayload): Promise<Notification & { existing?: boolean }> {
   const res = await authFetch(`${API_BASE_URL}/api/notifications`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
   if (!res.ok) throw new Error(`Failed to create notification: ${res.status}`);
-  return res.json();
+  const row = (await res.json()) as Notification;
+  return res.status === 201 ? row : { ...row, existing: true };
 }
 
 export async function markNotificationRead(id: string): Promise<void> {
@@ -1045,7 +1048,7 @@ export interface TaskActionBody { note?: string; fileIds?: string[]; keepFileIds
 
 // ─── Phase ของโครงการ (sql/060) ──
 export interface ProjectPhase { no: number; startedAt: string; closedAt?: string; closedBy?: string; summary?: string; carriedOver?: number; requirements: string[]; tasks: number; done: number }
-export interface ProjectRequirement { id: string; text: string; createdBy?: string; createdAt: string; usedPhaseNo?: number }
+export interface ProjectRequirement { id: string; text: string; title: string; body: string; links: { label: string; url: string }[]; fileIds: string[]; createdBy?: string; createdAt: string; usedPhaseNo?: number }
 export interface ProjectPhaseState { current: number; open: boolean; phases: ProjectPhase[]; requirements: ProjectRequirement[] }
 async function phaseCall<T>(path: string, init: RequestInit, fallback: string): Promise<T> {
   let res: Response;
@@ -1064,8 +1067,8 @@ export const closeProjectPhase = (projectId: string, summary: string) =>
   phaseCall<{ closed: number; carriedOver: number }>(`${encodeURIComponent(projectId)}/phases/close`, { method: 'POST', body: JSON.stringify({ summary }) }, 'ปิด Phase ไม่สำเร็จ');
 export const startProjectPhase = (projectId: string, requirementIds: string[]) =>
   phaseCall<{ started: number; tasksCreated: number }>(`${encodeURIComponent(projectId)}/phases/start`, { method: 'POST', body: JSON.stringify({ requirementIds }) }, 'เริ่ม Phase ไม่สำเร็จ');
-export const addProjectRequirement = (projectId: string, text: string) =>
-  phaseCall<ProjectRequirement>(`${encodeURIComponent(projectId)}/requirements`, { method: 'POST', body: JSON.stringify({ text }) }, 'จด requirement ไม่สำเร็จ');
+export const addProjectRequirement = (projectId: string, content: { title: string; body: string; links: { label: string; url: string }[]; fileIds: string[] }) =>
+  phaseCall<ProjectRequirement>(`${encodeURIComponent(projectId)}/requirements`, { method: 'POST', body: JSON.stringify(content) }, 'เพิ่ม requirement ไม่สำเร็จ');
 export const deleteProjectRequirement = (projectId: string, reqId: string) =>
   phaseCall<void>(`${encodeURIComponent(projectId)}/requirements/${encodeURIComponent(reqId)}`, { method: 'DELETE' }, 'ลบ requirement ไม่สำเร็จ');
 

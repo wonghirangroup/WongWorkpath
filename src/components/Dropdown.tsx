@@ -135,16 +135,16 @@ export default function Dropdown<T extends string>({ value, options, onChange, p
         disabled={disabled}
         onClick={() => !disabled && (isOpen ? setIsOpen(false) : openDropdown())}
         onKeyDown={disabled ? undefined : handleTriggerKeyDown}
-        className={`w-full ${trigger.height} flex items-center justify-between ${trigger.padding} bg-white border border-[#BAB7B7] ${trigger.text} font-normal focus:outline-none focus:border-[#0066FF] ${
+        className={`w-full ${trigger.height} flex items-center justify-between gap-1 ${trigger.padding} bg-white border border-[#BAB7B7] ${trigger.text} font-normal focus:outline-none focus:border-[#0066FF] ${
           disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
         } ${
           isOpen ? (panelRect.openUpward ? 'rounded-b-xl rounded-t-none' : 'rounded-t-xl rounded-b-none') : 'rounded-xl'
         }`}
       >
-        <span className={`whitespace-nowrap ${selectedLabel ? '' : 'text-slate-500'}`}>{selectedLabel || placeholder}</span>
+        <span className={`whitespace-nowrap truncate min-w-0 ${selectedLabel ? '' : 'text-slate-500'}`}>{selectedLabel || placeholder}</span>
         <ChevronDown
           size={size === 'cozy' ? 16 : 14}
-          className={`text-slate-500 transition-transform duration-150 ease-out ${isOpen ? 'rotate-180' : ''}`}
+          className={`shrink-0 text-slate-500 transition-transform duration-150 ease-out ${isOpen ? 'rotate-180' : ''}`}
         />
       </button>
 

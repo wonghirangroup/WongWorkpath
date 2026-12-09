@@ -55,6 +55,7 @@ export default function WorkTimingView() {
   const [scope, setScope] = useState<string>(''); // lead: a ฝ่าย name or 'me' · exec: a ฝ่าย name or '' (all)
   const [pick, setPick] = useState<string | null>(null);
   const [all, setAll] = useState<Kind | null>(null);
+  const [avgOpen, setAvgOpen] = useState(false);
   const [timing, setTiming] = useState<TimingEvent[] | null>(null);
   const [failed, setFailed] = useState(false);
   const byId = useMemo(() => new Map(employees.map((e) => [e.id, e])), [employees]);
@@ -244,6 +245,14 @@ export default function WorkTimingView() {
   const myDiv = currentUser?.division;
   const divNames = orgDivisions.map((d) => d.name).filter((n) => employees.some((e) => e.division === n && active(e)));
 
+  const avgTitle = role === 'emp' ? 'ค่าเฉลี่ยของคุณ เทียบกับฝ่าย' : 'ค่าเฉลี่ยรายคน';
+  const avgBody = role === 'emp'
+          ? avgTable([
+            { key: 'me', label: 'คุณ', strong: true, avg: average(doneOf([me])) },
+            { key: 'div', label: 'ฝ่ายเฉลี่ย', strong: false, avg: average(doneOf(employees.filter((e) => myDiv && e.division === myDiv && active(e)).map((e) => e.id))) },
+          ], false)
+          : avgTable(scopeIds.map((id) => ({ key: id, label: nm(id), avg: average(doneOf([id])), reviewing: reviewingAvg(id) })).sort((a, b) => (b.avg?.wait ?? -1) - (a.avg?.wait ?? -1)), true);
+
   return (
     <div className="space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -302,15 +311,20 @@ export default function WorkTimingView() {
       )}
       {groups}
 
+      {/* Phones: the averages table was cramped — the card is a one-line "ดูรายละเอียด" that opens it in a panel (ผู้ใช้ 2569-12-09). */}
       <section className={`${CARD} overflow-hidden`}>
-        <div className={CARD_H}><h2 className={CARD_TITLE}>{role === 'emp' ? 'ค่าเฉลี่ยของคุณ เทียบกับฝ่าย' : 'ค่าเฉลี่ยรายคน'}</h2><span className="text-[12px] text-ink-3">งานที่เสร็จ 30 วันล่าสุด</span></div>
-        {role === 'emp'
-          ? avgTable([
-            { key: 'me', label: 'คุณ', strong: true, avg: average(doneOf([me])) },
-            { key: 'div', label: 'ฝ่ายเฉลี่ย', strong: false, avg: average(doneOf(employees.filter((e) => myDiv && e.division === myDiv && active(e)).map((e) => e.id))) },
-          ], false)
-          : avgTable(scopeIds.map((id) => ({ key: id, label: nm(id), avg: average(doneOf([id])), reviewing: reviewingAvg(id) })).sort((a, b) => (b.avg?.wait ?? -1) - (a.avg?.wait ?? -1)), true)}
+        <div className={CARD_H}><h2 className={CARD_TITLE}>{avgTitle}</h2><span className="text-[12px] text-ink-3 max-sm:hidden">งานที่เสร็จ 30 วันล่าสุด</span>
+          <button type="button" onClick={() => setAvgOpen(true)} className="sm:hidden shrink-0 inline-flex items-center gap-0.5 h-8 pl-2.5 pr-1.5 rounded-lg border border-line-2 bg-white text-[12px] font-semibold text-ink-2 hover:text-ink cursor-pointer">ดูรายละเอียด <ChevronRight size={14} /></button></div>
+        <div className="max-sm:hidden">{avgBody}</div>
       </section>
+      <SidePanel open={avgOpen} onClose={() => setAvgOpen(false)} labelledBy="timing-avg-title" z="z-40"
+        className="relative h-full w-full sm:w-[480px] bg-white shadow-2xl flex flex-col sm:rounded-l-3xl overflow-hidden">
+        <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-3.5 border-b border-line">
+          <div><h2 id="timing-avg-title" className="text-[18px] font-bold text-ink">{avgTitle}</h2><p className="text-[12.5px] text-ink-3 mt-0.5">งานที่เสร็จ 30 วันล่าสุด</p></div>
+          <button type="button" onClick={() => setAvgOpen(false)} aria-label="ปิด" className="w-8 h-8 grid place-items-center rounded-lg text-ink-3 hover:text-ink hover:bg-soft cursor-pointer"><X size={18} /></button>
+        </div>
+        <div className="flex-1 overflow-y-auto">{avgBody}</div>
+      </SidePanel>
 
       <SidePanel open={all !== null} onClose={() => setAll(null)} labelledBy="timing-all-title" z="z-40"
         className="relative h-full w-full sm:w-[480px] bg-white shadow-2xl flex flex-col sm:rounded-l-3xl overflow-hidden">

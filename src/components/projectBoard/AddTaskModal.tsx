@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { X, Folder, ListChecks, Users2, Paperclip, Link2, Trash2, Flag, ChevronRight, ChevronLeft, Tag } from 'lucide-react';
 import { Employee, LinkedDoc, Meeting } from '../../types';
+import { RepeatPicker, ReminderPicker, OnceOrRepeat, RepeatState, NO_REPEAT, ruleOf } from './MeetingRepeat';
+import { occurrenceDates } from '../../data/meetingRecurrence';
 import { ProjectRow, ProjectTaskItem, ProjectTaskStatus } from './types';
 import { displayName } from '../../lib/people';
 import { EmployeeMultiSelect, Priority, formatThaiDateShort } from './CreateProjectModal';
@@ -19,7 +21,7 @@ import ThaiDatePicker from '../ThaiDatePicker';
 import { useEscapeToClose } from '../../lib/useEscapeToClose';
 import { useConfirm } from '../../context/ConfirmContext';
 import { useAppData } from '../../context/AppDataContext';
-import { templatesForDivision, useReviewTemplates } from '../../lib/reviewTemplates';
+import { useReviewTemplates } from '../../lib/reviewTemplates';
 import { defaultReviewersFor, useReviewerSettings } from '../../lib/reviewerSettings';
 import DeadlineReminderField, { useSavedReminder } from '../DeadlineReminderField';
 import {
@@ -180,6 +182,9 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   const [location, setLocation] = useState('');
   const [locationLink, setLocationLink] = useState('');
   const [meetingLink, setMeetingLink] = useState('');
+  // นัดประชุมประจำ + แจ้งเตือนล่วงหน้า (sql/073) — same pieces as ScheduleMeetingModal.
+  const [meetingRepeat, setMeetingRepeat] = useState<RepeatState>(NO_REPEAT);
+  const [meetingReminders, setMeetingReminders] = useState<number[]>([1440]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [reason, setReason] = useState('');
@@ -250,6 +255,8 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
     setLocation('');
     setLocationLink('');
     setMeetingLink('');
+    setMeetingRepeat(NO_REPEAT);
+    setMeetingReminders([1440]);
     setPickedFiles([]);
     setPickedLinks([]);
     setLinkUrl('');
@@ -307,7 +314,8 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
     const t = id ? (allTemplates ?? []).find((x) => x.id === id) : undefined;
     setImportant(!!t?.autoFlag);
   };
-  const tplChoices = templatesForDivision(allTemplates ?? [], employees.find((e) => e.id === currentUserId)?.division);
+  // หมวดงานใช้ได้ทุกฝ่าย (ผู้ใช้ 9 ธ.ค.)
+  const tplChoices = allTemplates ?? [];
   const showCategories = !isEditing && mode === 'task' && !parentTask && !isPrivate && tplChoices.length > 0;
   // ผู้ใช้ 2569-12-09: pick the หมวด first, then the form (← ย้อน returns here, keeping what was typed).
   const onCatStep = showCategories && catStep;
@@ -352,6 +360,14 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   const taskStartInRange = isWithinProjectRange(startDate);
   const taskDueInRange = isWithinProjectRange(dueDate);
   const meetingDateInRange = isWithinProjectRange(meetingDate);
+  const meetingRule = ruleOf(meetingRepeat, meetingDate);
+  const meetingRepeating = meetingRepeat.freq !== 'none';
+  const meetingRepeatValid = !meetingRepeating || (!!meetingRule && occurrenceDates(meetingDate, meetingRule).length > 0);
+  const setMeetingRepeating = (on: boolean) => {
+    if (!on) { setMeetingRepeat(NO_REPEAT); return; }
+    const d = meetingDate ? new Date(`${meetingDate}T00:00:00`) : null;
+    setMeetingRepeat({ freq: 'weekly', days: d ? [d.getDay()] : [], monthDay: d ? d.getDate() : 1, until: '' });
+  };
   const projectRangeLabel = effectiveProjectStartDate && effectiveProjectEndDate
     ? `ต้องอยู่ระหว่าง ${formatThaiDateShort(effectiveProjectStartDate)} ถึง ${formatThaiDateShort(effectiveProjectEndDate)} (ช่วงเวลาของโครงการ)`
     : effectiveProjectStartDate
@@ -365,7 +381,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
 
   const isFormValid = (standalone || effectiveProjectId !== '') && !pendingRequest && reasonValid && blockedReasonValid && (mode !== 'meeting'
     ? titleValid && taskDateOrderValid && taskStartInRange && taskDueInRange
-    : titleValid && meetingDate.trim() !== '' && meetingStartTime.trim() !== '' && meetingTimeOrderValid && meetingDateInRange);
+    : titleValid && meetingDate.trim() !== '' && meetingStartTime.trim() !== '' && meetingTimeOrderValid && meetingDateInRange && meetingRepeatValid);
 
   const resetAndClose = () => {
     setFormError('');
@@ -404,6 +420,8 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
           location: location.trim() || undefined,
           locationLink: locationLink.trim() || undefined,
           meetingLink: meetingLink.trim() || undefined,
+          reminders: meetingReminders,
+          ...(meetingRule ? { recurrence: meetingRule } : {}),
           createdBy: currentUserId,
           status: 'scheduled',
         });
@@ -663,12 +681,12 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
               <div className="flex flex-col flex-1 min-h-0">
                 <div className="flex-1 min-h-0 overflow-y-auto px-6 pt-3 pb-5">
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5" role="radiogroup" aria-label="หมวดงาน">
-                    {[{ id: '', name: 'ทั่วไป', flag: false, dept: null as string | null }, ...tplChoices.map((t) => ({ id: t.id, name: t.name, flag: !!t.autoFlag, dept: t.department }))].map((c) => (
+                    {[{ id: '', name: 'ไม่ระบุหมวด', flag: false, dept: null as string | null }, ...tplChoices.map((t) => ({ id: t.id, name: t.name, flag: !!t.autoFlag, dept: t.department }))].map((c) => (
                       <button key={c.id || 'general'} type="button" role="radio" aria-checked={templateId === c.id} onClick={() => pickCategory(c.id)}
                         className={`group flex items-start gap-3 rounded-xl border px-4 py-3.5 text-left cursor-pointer transition-colors hover:border-brand hover:bg-brand-soft ${templateId === c.id ? 'border-brand bg-brand-soft' : 'border-line'}`}>
                         <span className="mt-0.5 w-8 h-8 shrink-0 rounded-lg bg-soft-2 text-ink-3 group-hover:bg-white group-hover:text-brand flex items-center justify-center"><Tag size={16} /></span>
                         <span className="min-w-0 flex-1">
-                          <span className="flex items-center gap-1.5 min-w-0"><b className="truncate text-[13.5px] font-semibold text-ink">{c.name}</b>{c.dept && <span className="shrink-0 rounded-md bg-soft-2 px-1.5 py-px text-[11px] text-ink-2">{c.dept}</span>}</span>
+                          <span className="flex items-center gap-1.5 min-w-0"><b className="truncate text-[13.5px] font-semibold text-ink">{c.name}</b></span>
                           {c.flag
                             ? <span className="mt-0.5 inline-flex items-center gap-1 text-[12.5px] text-[#9E3A4B]"><Flag size={11} className="fill-current" />งานสำคัญ · ส่งต่อผู้บริหารตรวจด้วย</span>
                             : <span className="block mt-0.5 text-[12.5px] text-ink-2">{c.id ? 'งานปกติ' : 'ไม่ระบุหมวด'}</span>}
@@ -877,7 +895,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                             <span className="block mb-1 text-[12.5px] font-semibold text-ink">หมวดงาน</span>
                             <div className="flex items-center gap-2 min-h-9">
                               <Tag size={15} className="shrink-0 text-ink-3" />
-                              <span className="text-[13.5px] font-semibold text-ink">{pickedTemplate?.name ?? 'ทั่วไป'}</span>
+                              <span className="text-[13.5px] font-semibold text-ink">{pickedTemplate?.name ?? 'ไม่ระบุหมวด'}</span>
                               <button type="button" onClick={() => setCatStep(true)} className="text-[12.5px] font-semibold text-ink-3 hover:text-ink underline-offset-2 hover:underline cursor-pointer">เปลี่ยน</button>
                             </div>
                             {pickedTemplate?.autoFlag && <p className="mt-1 inline-flex items-center gap-1 text-[12px] text-[#9E3A4B]"><Flag size={12} className="fill-current" />ผู้ตรวจผ่านแล้วส่งต่อผู้บริหารตรวจด้วย (ตามหมวดนี้)</p>}
@@ -1035,6 +1053,20 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                     </>
                   ) : (
                     <>
+                        <div className="sm:col-span-2">
+                          <span className="block text-[#272220] font-bold text-[11px] mb-1">วัน-เวลานัดประชุม <span className="text-[#0066FF]">*</span></span>
+                          <OnceOrRepeat repeating={meetingRepeating} onChange={setMeetingRepeating} />
+                        </div>
+                        {meetingRepeating ? (
+                          <div className="sm:col-span-2">
+                            <RepeatPicker
+                              value={meetingRepeat} onChange={setMeetingRepeat}
+                              startISO={meetingDate} onStartChange={setMeetingDate}
+                              startTime={meetingStartTime} endTime={meetingEndTime} onStartTime={setMeetingStartTime} onEndTime={setMeetingEndTime}
+                              timeError={!meetingTimeOrderValid} minISO={effectiveProjectStartDate} maxISO={effectiveProjectEndDate}
+                            />
+                          </div>
+                        ) : (
                         <div className="sm:col-span-2 grid grid-cols-3 gap-3">
                           <div>
                             <label className="block text-[#272220] font-bold text-[11px] mb-1">วันที่ <span className="text-[#0066FF]">*</span></label>
@@ -1067,12 +1099,17 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                             />
                           </div>
                         </div>
+                        )}
                         {!meetingTimeOrderValid && (
                           <p className="sm:col-span-2 -mt-1.5 text-xs text-red-600">เวลาสิ้นสุดต้องไม่อยู่ก่อนเวลาเริ่ม</p>
                         )}
                         {meetingTimeOrderValid && !meetingDateInRange && projectRangeLabel && (
                           <p className="sm:col-span-2 -mt-1.5 text-xs text-red-600">วันที่ประชุม{projectRangeLabel}</p>
                         )}
+
+                        <div className="sm:col-span-2">
+                          <ReminderPicker value={meetingReminders} onChange={setMeetingReminders} />
+                        </div>
 
                         {creatorField}
 
@@ -1082,6 +1119,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                             employees={selectableEmployees(attendeeIds)}
                             valueIds={attendeeIds}
                             onChange={setAttendeeIds}
+                            selectAll
                             placeholder="ค้นหาหรือเลือกพนักงาน..."
                           />
                         </div>

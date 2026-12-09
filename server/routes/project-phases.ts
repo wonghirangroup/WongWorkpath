@@ -6,6 +6,7 @@ import { nowBangkokDateTime } from '../lib/datetime.ts';
 import { newId } from '../lib/ids.ts';
 import { isExecutiveActor, canOverrideActor } from '../lib/ownership.ts';
 import { isApprovalGated } from '../lib/projectApproval.ts';
+import { cleanRequirement, parseRequirement, richTextToPlain } from '../../src/data/requirementContent.ts';
 
 // Phase ของโครงการ (ข้อ 5, sql/060) — mounted on /api/projects next to projectsRouter.
 //  · ปิด Phase: the owner (or an executive), no approval. Done/deleted tasks are filed under that phase
@@ -60,14 +61,15 @@ projectPhasesRouter.get('/:id/phases', async (req, res) => {
     const phases = st.rows.map((r) => ({
       no: Number(r.phase_no), startedAt: r.started_at, closedAt: r.closed_at ?? undefined, closedBy: r.closed_by ?? undefined,
       summary: r.summary ?? undefined, carriedOver: r.carried_over ?? undefined,
-      requirements: reqs.filter((q) => Number(q.used_phase_no) === Number(r.phase_no)).map((q) => q.text as string),
+      requirements: reqs.filter((q) => Number(q.used_phase_no) === Number(r.phase_no)).map((q) => parseRequirement(q.text).title),
       ...(countOf.get(Number(r.phase_no)) ?? { tasks: 0, done: 0 }),
     }));
     // Phase 1 before anything was saved: it started with the project.
     if (phases.length === 0) phases.push({ no: 1, startedAt: p.start_date ?? p.created_at, closedAt: undefined, closedBy: undefined, summary: undefined, carriedOver: undefined, requirements: [], tasks: 0, done: 0 });
     res.json({
       current: st.current, open: st.open, phases,
-      requirements: reqs.map((q) => ({ id: q.id, text: q.text, createdBy: q.created_by ?? undefined, createdAt: q.created_at, usedPhaseNo: q.used_phase_no ?? undefined })),
+      // text = the title (older pages) · title/body/links/fileIds = the full requirement (แบบ e-Learning, 2569-12-09)
+      requirements: reqs.map((q) => { const c = parseRequirement(q.text); return { id: q.id, text: c.title, ...c, createdBy: q.created_by ?? undefined, createdAt: q.created_at, usedPhaseNo: q.used_phase_no ?? undefined }; }),
     });
   } catch (err) {
     console.error('GET /api/projects/:id/phases failed:', err);
@@ -125,10 +127,13 @@ projectPhasesRouter.post('/:id/phases/start', async (req, res) => {
       await conn.query('INSERT INTO project_phase (id, project_id, phase_no, started_at) VALUES (?, ?, ?, ?)', [newId('PHASE'), p.id, st.current, now]);
       for (const q of picked) {
         // A requirement becomes a task with nobody on it yet — the owner assigns it from the task list.
+        // Its details (and links) become the task's description; the files stay in the project's Drive.
         const tid = newId('PTASK');
+        const c = parseRequirement(q.text);
+        const desc = [richTextToPlain(c.body), ...c.links.map((l) => (l.label ? `${l.label}: ${l.url}` : l.url))].filter(Boolean).join(String.fromCharCode(10)) || null;
         await conn.query(
-          `INSERT INTO project_task (id, project_id, title, status, creator_employee_id, progress, visibility, created_at, updated_at)
-           VALUES (?, ?, ?, 'todo', ?, 0, 'public', ?, ?)`, [tid, p.id, String(q.text).slice(0, 255), me, now, now]);
+          `INSERT INTO project_task (id, project_id, title, description, status, creator_employee_id, progress, visibility, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'todo', ?, 0, 'public', ?, ?)`, [tid, p.id, c.title.slice(0, 255), desc, me, now, now]);
         await conn.query('INSERT INTO task_event (id, task_id, actor_id, kind, note, data, created_at) VALUES (?, ?, ?, ?, NULL, ?, ?)', [newId('TEV'), tid, me, 'created', JSON.stringify({ ids: [] }), now]);
       }
       if (picked.length) await conn.query('UPDATE project_requirement SET used_phase_no = ? WHERE id IN (?)', [st.current, picked.map((q) => q.id)]);
@@ -143,17 +148,16 @@ projectPhasesRouter.post('/:id/phases/start', async (req, res) => {
 
 projectPhasesRouter.post('/:id/requirements', async (req, res) => {
   const me = req.actorId as string;
-  const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+  const cleaned = cleanRequirement(req.body);
   try {
     const p = await loadProject(req.params.id);
     if (!p) return res.status(404).json({ message: 'ไม่พบโครงการ' });
     if (![...p.owners, ...p.members].includes(me) && !(await isExecutiveActor(me))) return res.status(403).json({ message: 'เฉพาะทีมโครงการ' });
-    if (!text) return res.status(400).json({ message: 'กรุณาพิมพ์ requirement' });
-    if (text.length > 1000) return res.status(400).json({ message: 'requirement ยาวเกิน 1,000 ตัวอักษร' });
+    if (!cleaned.ok) return res.status(400).json({ message: (cleaned as { message: string }).message });
     const id = newId('PREQ');
     const now = nowBangkokDateTime();
-    await pool.query('INSERT INTO project_requirement (id, project_id, text, created_by, created_at) VALUES (?, ?, ?, ?, ?)', [id, p.id, text, me, now]);
-    res.status(201).json({ id, text, createdBy: me, createdAt: now });
+    await pool.query('INSERT INTO project_requirement (id, project_id, text, created_by, created_at) VALUES (?, ?, ?, ?, ?)', [id, p.id, cleaned.stored, me, now]);
+    res.status(201).json({ id, text: cleaned.value.title, ...cleaned.value, createdBy: me, createdAt: now });
   } catch (err) {
     console.error('POST /api/projects/:id/requirements failed:', err);
     res.status(500).json(SERVER_ERROR);

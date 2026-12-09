@@ -59,6 +59,8 @@ interface ProjectTasksPanelProps {
   onStatusFilterChange: (v: TaskStatusFilter) => void;
   onView: (t: ProjectTaskItem) => void;
   onEdit: (t: ProjectTaskItem) => void;
+  // Who sees แก้ไข on a row (ผู้ใช้ 9 ธ.ค.: ไม่ควรเห็นปุ่มแก้ไขงานของคนอื่น) — default: everyone.
+  canEdit?: (t: ProjectTaskItem) => boolean;
   onAddSubtask: (t: ProjectTaskItem) => void;
   onSubmit: (t: ProjectTaskItem) => void;
   onReview: (t: ProjectTaskItem) => void;
@@ -74,7 +76,7 @@ interface ProjectTasksPanelProps {
 export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
   const {
     tasks, employees, currentUserId, statusFilter, onStatusFilterChange,
-    onView, onEdit, 
+    onView, onEdit, canEdit, 
   } = props;
   const [search, setSearch] = useState('');
   const [assignee, setAssignee] = useState<AssigneeFilter>('all');
@@ -190,8 +192,8 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
-        {/* Count summary only — not clickable. Filtering lives in the "สถานะ" dropdown below, so
+      <div className="max-sm:hidden grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
+        {/* Hidden on phones (user: too cluttered). Count summary only — not clickable. Filtering lives in the "สถานะ" dropdown below, so
             there's exactly one place that changes what the table shows. */}
         {tiles.map(({ key, label, icon: Icon, color }) => (
           <div
@@ -225,27 +227,27 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
             </button>
           )}
         </div>
-        <div className="w-full sm:w-44">
+        <div className="max-sm:w-[calc(50%-5px)] sm:w-44">
           <Dropdown<TaskStatusFilter>
             value={statusFilter}
             onChange={onStatusFilterChange}
             options={[{ value: 'all', label: 'สถานะ: ทั้งหมด' }, ...TASK_SUMMARY_ORDER.map((s) => ({ value: s as TaskStatusFilter, label: TASK_STATUS_LABEL[s] }))]}
           />
         </div>
-        <div className="w-full sm:w-48">
+        <div className="max-sm:w-[calc(50%-5px)] sm:w-48">
           <Dropdown<string> value={assignee} onChange={setAssignee} options={assigneeOptions} />
         </div>
-        <div className="w-full sm:w-44">
+        <div className="max-sm:w-[calc(50%-5px)] sm:w-44">
           <Dropdown<DueFilter> value={due} onChange={setDue} options={DUE_OPTIONS} />
         </div>
         {isFiltering && (
-          <button type="button" onClick={clearFilters} className="h-10 px-3 text-sm font-semibold text-[#0041B8] hover:underline cursor-pointer">
+          <button type="button" onClick={clearFilters} className="max-sm:hidden h-10 px-3 text-sm font-semibold text-[#0041B8] hover:underline cursor-pointer">
             ล้างตัวกรอง
           </button>
         )}
-        <div className="w-full sm:w-60 sm:ml-auto flex items-center gap-1.5">
-          <ArrowUpDown size={15} className="text-[#6F6F6F] shrink-0" aria-hidden />
-          <div className="flex-1"><Dropdown<SortKey> value={sortKey} onChange={setSortKey} options={SORT_OPTIONS} /></div>
+        <div className="max-sm:w-[calc(50%-5px)] sm:w-60 sm:ml-auto flex items-center gap-1.5">
+          <ArrowUpDown size={15} className="text-[#6F6F6F] shrink-0 max-sm:hidden" aria-hidden />
+          <div className="flex-1 min-w-0"><Dropdown<SortKey> value={sortKey} onChange={setSortKey} options={SORT_OPTIONS} /></div>
         </div>
       </div>
 
@@ -290,9 +292,9 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
                   <button type="button" onClick={() => onView(t)} className="flex-1 h-8 rounded-lg border border-slate-200 bg-white text-xs font-medium text-[#6F6F6F] inline-flex items-center justify-center gap-1 cursor-pointer">
                     <Eye size={14} /> ดูงาน
                   </button>
-                  <button type="button" onClick={() => onEdit(t)} className="flex-1 h-8 rounded-lg border border-slate-200 bg-white text-xs font-medium text-[#6F6F6F] inline-flex items-center justify-center gap-1 cursor-pointer">
+                  {(!canEdit || canEdit(t)) && <button type="button" onClick={() => onEdit(t)} className="flex-1 h-8 rounded-lg border border-slate-200 bg-white text-xs font-medium text-[#6F6F6F] inline-flex items-center justify-center gap-1 cursor-pointer">
                     <Pencil size={14} /> แก้ไข
-                  </button>
+                  </button>}
                 </div>
               </li>
             );
@@ -384,9 +386,9 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
                           <button type="button" onClick={() => onView(t)} className="inline-flex items-center gap-1 h-8 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-[#6F6F6F] hover:text-[#272220] hover:border-slate-300 hover:bg-slate-50 cursor-pointer transition-colors">
                             <Eye size={14} /> ดูงาน
                           </button>
-                          <button type="button" onClick={() => onEdit(t)} className="inline-flex items-center gap-1 h-8 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-[#6F6F6F] hover:text-[#272220] hover:border-slate-300 hover:bg-slate-50 cursor-pointer transition-colors">
+                          {(!canEdit || canEdit(t)) && <button type="button" onClick={() => onEdit(t)} className="inline-flex items-center gap-1 h-8 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-[#6F6F6F] hover:text-[#272220] hover:border-slate-300 hover:bg-slate-50 cursor-pointer transition-colors">
                             <Pencil size={13} /> แก้ไข
-                          </button>
+                          </button>}
                         </div>
                       </td>
                     </tr>

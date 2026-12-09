@@ -761,6 +761,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const pushNotification = (payload: CreateNotificationPayload) => {
     createNotification(payload)
       .then((created) => {
+        // Already there (re-sent by the reminder scan after a reload, often older than the 50 the inbox loads):
+        // never pop it up again (ผู้ใช้ 2569-12-09: รีทีไรขึ้นตลอด).
+        if (created.existing || !created.id) return;
+        // A category switched off in Settings → การแจ้งเตือน: kept in the table, never shown or popped up (same as the inbox).
+        if (payload.category && (currentUser?.mutedNotificationCategories ?? []).includes(payload.category)) return;
         if (payload.targetEmployeeId === currentUser?.id) {
           announceNewNotifications([created]);
           setNotifications((prev) => (prev.some((n) => n.id === created.id) ? prev : [created, ...prev]));

@@ -161,7 +161,9 @@ meetingsRouter.post('/', async (req, res) => {
 
     const id = newId('MEETING');
     const now = nowBangkokDateTime();
+    // A repeating meeting starts on the first date that fits the rule (m.date is just "ตั้งแต่").
     const dates = rule ? occurrenceDates(m.date, rule) : [m.date];
+    if (!dates.length) return res.status(400).json({ message: 'ไม่มีวันประชุมในช่วงวันที่ที่เลือก' });
     const seriesId = rule && dates.length > 1 ? newId('MSERIES') : null;
     await withTransaction(async (conn) => {
     await conn.query(
@@ -169,7 +171,7 @@ meetingsRouter.post('/', async (req, res) => {
          (id, project_id, task_id, department, title, description, date, start_time, end_time, attendee_ids, location, location_link, meeting_link, created_by, visibility, created_at, updated_at, series_id, recurrence, reminders)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        id, m.projectId || null, m.taskId || null, m.department?.trim() || null, m.title.trim(), m.description?.trim() || null, m.date, m.startTime,
+        id, m.projectId || null, m.taskId || null, m.department?.trim() || null, m.title.trim(), m.description?.trim() || null, dates[0], m.startTime,
         m.endTime || null, attendeeIds.length ? JSON.stringify(attendeeIds) : null, m.location?.trim() || null,
         m.locationLink?.trim() || null, m.meetingLink?.trim() || null, req.actorId,
         // ส่วนตัว only for a meeting not tied to a project (ผู้ใช้เลือกแบบ ก 2569-12-01).
@@ -238,6 +240,9 @@ meetingsRouter.put('/:id', async (req, res) => {
   try {
     const [[existing]] = await pool.query<MeetingRowDb[]>('SELECT id, date, project_id, task_id, visibility, created_by, attendee_ids, series_id, recurrence FROM meeting WHERE id = ?', [req.params.id]);
     if (!existing || !canSeeMeeting(existing, req.actorId)) return res.status(404).json({ message: 'ไม่พบการประชุมนี้' });
+    if (existing.created_by !== req.actorId && !(await isSuperadminActor(req.actorId))) {
+      return res.status(403).json({ message: 'แก้ไขหรือยกเลิกนัดได้เฉพาะคนที่นัด' });
+    }
     // ส่วนตัว/สาธารณะ: the creator only · a meeting tied to a project is always public.
     const nextProject = 'projectId' in m ? m.projectId || null : existing.project_id;
     if ('visibility' in m) {
@@ -284,8 +289,9 @@ meetingsRouter.put('/:id', async (req, res) => {
           touchedSeries = existing.series_id;
         }
         const dates = rule ? occurrenceDates(newDate, rule) : [newDate];
+        if (!dates.length) throw Object.assign(new Error('no dates'), { userMessage: 'ไม่มีวันประชุมในช่วงวันที่ที่เลือก' });
         const seriesId = rule && dates.length > 1 ? newId('MSERIES') : null;
-        await conn.query('UPDATE meeting SET series_id = ?, recurrence = ? WHERE id = ?', [seriesId, seriesId ? JSON.stringify(rule) : null, existing.id]);
+        await conn.query('UPDATE meeting SET series_id = ?, recurrence = ?, date = ? WHERE id = ?', [seriesId, seriesId ? JSON.stringify(rule) : null, dates[0], existing.id]);
         if (seriesId) { await fillSeries(conn, existing.id, dates); touchedSeries = seriesId; }
       }
     });
@@ -299,6 +305,8 @@ meetingsRouter.put('/:id', async (req, res) => {
     }
     res.json(toMeeting(row));
   } catch (err) {
+    const userMessage = (err as { userMessage?: string }).userMessage;
+    if (userMessage) return res.status(400).json({ message: userMessage });
     console.error('PUT /api/meetings/:id failed:', err);
     res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
   }

@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import type { RowDataPacket } from 'mysql2';
 import { pool, withTransaction } from '../db.ts';
 import { sendLineForNotification } from '../lib/line.ts';
-import { nowBangkokDateTime, formatThaiDateShort, daysUntilBangkokDate } from '../lib/datetime.ts';
+import { nowBangkokDateTime, formatThaiDateShort, daysUntilBangkokDate, bangkokDateTimeFrom } from '../lib/datetime.ts';
 import { newId } from '../lib/ids.ts';
 import { isOwner, isExecutiveActor, resolveValidOwnerIds, isEmployeeManagerActor, canOverrideActor, isSuperadminActor, isProjectDelegate, parseDelegatePerms, type DelegatePerm } from '../lib/ownership.ts';
 import { isApprovalGated, projectStatusOf, taskStatusChangeError, TASK_BLOCKED_BY_APPROVAL_MESSAGE } from '../lib/projectApproval.ts';
@@ -232,13 +232,17 @@ projectTasksRouter.post('/move-requests/:rid/decide', async (req, res) => {
 });
 
 // ลบแล้ว (H2): tasks deleted with their history kept — read-only, newest first, same visibility rule.
+// ถังขยะ keeps a deleted task for TRASH_DAYS (ผู้ใช้ 2569-12-09, like Google Drive). After that it leaves the trash and
+// can't be restored — the row and its history stay in the table (nothing is erased), it just isn't offered any more.
+const TRASH_DAYS = 30;
+const trashCutoff = () => bangkokDateTimeFrom(new Date(Date.now() - TRASH_DAYS * 86_400_000));
 projectTasksRouter.get('/cancelled', async (req, res) => {
   try {
     const [rows] = await pool.query<ProjectTaskRowDb[]>(
       `SELECT ${SELECT_FIELDS}, cancelled_reason, cancelled_by, cancelled_at FROM project_task
-       WHERE status = 'cancelled' AND (visibility = 'public' OR creator_employee_id = ? OR JSON_CONTAINS(COALESCE(assignee_employee_ids, '[]'), JSON_QUOTE(?)))
+       WHERE status = 'cancelled' AND (cancelled_at IS NULL OR cancelled_at >= ?) AND (visibility = 'public' OR creator_employee_id = ? OR JSON_CONTAINS(COALESCE(assignee_employee_ids, '[]'), JSON_QUOTE(?)))
        ORDER BY cancelled_at DESC`,
-      [req.actorId, req.actorId, req.actorId]
+      [req.actorId, trashCutoff(), req.actorId, req.actorId]
     );
     res.json(rows.map((r) => ({ ...toProjectTask(r), cancelledReason: r.cancelled_reason ?? undefined, cancelledBy: r.cancelled_by ?? undefined, cancelledAt: r.cancelled_at ?? undefined })));
   } catch (err) {
@@ -551,12 +555,14 @@ projectTasksRouter.put('/:id', async (req, res) => {
     // action, since this app has no real per-field permission model to split the two.
     // งานย่อย (a row with parent_task_id set) is exempt from this gate entirely — per the product
     // decision, only the main task goes through approval, so anyone can edit a subtask directly.
-    const [[existing]] = await pool.query<RowDataPacket[]>('SELECT assignee_employee_ids, reviewer_employee_ids, parent_task_id FROM project_task WHERE id = ?', [req.params.id]);
+    const [[existing]] = await pool.query<RowDataPacket[]>('SELECT assignee_employee_ids, reviewer_employee_ids, parent_task_id, creator_employee_id, from_executive_id FROM project_task WHERE id = ?', [req.params.id]);
     if (!existing) return res.status(404).json({ message: 'ไม่พบงานนี้' });
     const currentAssigneeIds: string[] = existing.assignee_employee_ids ? JSON.parse(existing.assignee_employee_ids) : [];
     const currentReviewerIds: string[] = existing.reviewer_employee_ids ? JSON.parse(existing.reviewer_employee_ids) : [];
-    const validOwnerIds = await resolveValidOwnerIds([...currentAssigneeIds, ...currentReviewerIds]);
-    if (!existing.parent_task_id && !isOwner(validOwnerIds, t.actorEmployeeId) && !(await canOverrideActor(t.actorEmployeeId))) {
+    // An executive who is only the reviewer doesn't edit the task (ผู้ใช้ 9 ธ.ค.) — they review it.
+    const reviewerEdits = !(await isExecutiveActor(t.actorEmployeeId));
+    const validOwnerIds = await resolveValidOwnerIds([...currentAssigneeIds, ...(reviewerEdits ? currentReviewerIds : [])]);
+    if (!existing.parent_task_id && !isOwner(validOwnerIds, t.actorEmployeeId) && !(await mayOverrideTask(existing, t.actorEmployeeId))) {
       return res.status(409).json({ message: 'ต้องขออนุมัติจากผู้รับผิดชอบก่อนจึงจะแก้ไขได้', requiresApproval: true });
     }
 
@@ -583,13 +589,22 @@ export async function logTaskEvent(taskId: string, actorId: string | undefined |
 const ACTIONS = ['start', 'submit', 'withdraw', 'pass', 'approve', 'send_back', 'reopen', 'flag', 'unflag', 'close_self',
   'cancel', 'reassign', 'request_extension', 'decide_extension', 'request_give_back', 'decide_give_back', 'make_public', 'move_to_project', 'add_relay', 'relay_back', 'accept', 'split', 'ack', 'ack_reject', 'ack_rerequest', 'exec_ok', 'exec_reject', 'exec_rerequest', 'request_move', 'restore'] as const;
 type TaskAction = (typeof ACTIONS)[number];
+// Edit / delete a task without asking its doer: Super Admin, or an executive who made or handed down this task
+// (ผู้ใช้ 9 ธ.ค. — executives no longer edit other people's tasks).
+async function mayOverrideTask(t: RowDataPacket, actorId: string | undefined | null): Promise<boolean> {
+  if (!actorId) return false;
+  if (await isSuperadminActor(actorId)) return true;
+  return (t.creator_employee_id === actorId || t.from_executive_id === actorId) && (await isExecutiveActor(actorId));
+}
+
 const ACK_BLOCKED_MESSAGE = 'หัวหน้าไม่อนุมัติงานนี้ · เริ่มหรือส่งงานไม่ได้จนกว่าหัวหน้าจะเปลี่ยนเป็นอนุมัติ';
 
 // Who may cancel / reassign / answer a request on a task (task-lifecycle-backend.md §3): its creator, the executive
-// who assigned it, a reviewer, an owner of its project, or any executive.
-async function managesTask(t: RowDataPacket, me: string, isExec: boolean): Promise<boolean> {
-  if (isExec || t.creator_employee_id === me || t.from_executive_id === me) return true;
-  if ((t.reviewer_employee_ids ? JSON.parse(t.reviewer_employee_ids) as string[] : []).includes(me)) return true;
+// who assigned it, a reviewer, or an owner of its project. `override` = Super Admin. Executives get no blanket right
+// any more (ผู้บริหาร 9 ธ.ค.: ติดตามงาน ไม่แก้งานคนอื่น) · `noReviewer` = an executive reviewer can't delete/reassign.
+async function managesTask(t: RowDataPacket, me: string, override: boolean, noReviewer = false): Promise<boolean> {
+  if (override || t.creator_employee_id === me || t.from_executive_id === me) return true;
+  if (!noReviewer && (t.reviewer_employee_ids ? JSON.parse(t.reviewer_employee_ids) as string[] : []).includes(me)) return true;
   if (!t.project_id) return false;
   const [[p]] = await pool.query<RowDataPacket[]>('SELECT owner_employee_ids FROM project WHERE id = ?', [t.project_id]);
   return (p?.owner_employee_ids ? JSON.parse(p.owner_employee_ids) as string[] : []).includes(me);
@@ -685,7 +700,7 @@ export async function taskActionHandler(req: Request, res: Response) {
   if (!ACTIONS.includes(action)) return res.status(400).json({ message: 'ไม่รู้จักคำสั่งนี้' });
   try {
     const [[t]] = await pool.query<RowDataPacket[]>(
-      'SELECT id, project_id, status, assignee_employee_ids, reviewer_employee_ids, creator_employee_id, visibility, is_important, review_stage, from_executive_id, parent_task_id, submission_file_ids, relay_legs, relay_leg, accepted_at, ack_status, ack_head_id, exec_ok, title FROM project_task WHERE id = ?', [req.params.id]);
+      'SELECT id, project_id, status, assignee_employee_ids, reviewer_employee_ids, creator_employee_id, visibility, is_important, review_stage, from_executive_id, parent_task_id, submission_file_ids, relay_legs, relay_leg, accepted_at, ack_status, ack_head_id, exec_ok, title, cancelled_by, cancelled_at FROM project_task WHERE id = ?', [req.params.id]);
     if (!t) return res.status(404).json({ message: 'ไม่พบงานนี้' });
     const assigneesAll: string[] = t.assignee_employee_ids ? JSON.parse(t.assignee_employee_ids) : [];
     if (t.visibility === 'private' && t.creator_employee_id !== me && !assigneesAll.includes(me)) return res.status(404).json({ message: 'ไม่พบงานนี้' });
@@ -705,14 +720,16 @@ export async function taskActionHandler(req: Request, res: Response) {
     const legNo: number | null = t.relay_leg === null || t.relay_leg === undefined ? null : Number(t.relay_leg);
 
     // กู้คืนงานจากแท็บ ลบแล้ว (ผู้ใช้ 2569-12-08): owner of its project / an executive / superadmin · a standalone one: its creator too.
+    // + whoever deleted it (ผู้ใช้ 2569-12-09: เหมือน Google Drive).
     if (action === 'restore') {
       if (t.status !== 'cancelled') return conflict('งานนี้ไม่ได้ถูกลบ');
-      let may = isExec || (await isSuperadminActor(me));
+      if (t.cancelled_at && String(t.cancelled_at) < trashCutoff()) return conflict(`งานนี้อยู่ในถังขยะเกิน ${TRASH_DAYS} วันแล้ว กู้คืนไม่ได้`);
+      let may = isExec || t.cancelled_by === me || (await isSuperadminActor(me));
       if (!may && t.project_id) {
         const [[p]] = await pool.query<RowDataPacket[]>('SELECT owner_employee_ids, status FROM project WHERE id = ?', [t.project_id]);
         may = (p?.owner_employee_ids ? JSON.parse(p.owner_employee_ids) as string[] : []).includes(me);
       } else if (!may) may = t.creator_employee_id === me;
-      if (!may) return deny('เฉพาะเจ้าของโครงการหรือผู้บริหาร');
+      if (!may) return deny('เฉพาะคนที่ลบ เจ้าของโครงการ หรือผู้บริหาร');
       if (t.project_id && ['completed', 'cancelled'].includes((await projectStatusOf(t.project_id)) ?? '')) return conflict('โครงการนี้ปิดแล้ว');
       const [[full]] = await pool.query<RowDataPacket[]>('SELECT progress FROM project_task WHERE id = ?', [t.id]);
       const [[started]] = await pool.query<RowDataPacket[]>(`SELECT id FROM task_event WHERE task_id = ? AND kind IN ('start', 'started') LIMIT 1`, [t.id]);
@@ -891,7 +908,7 @@ export async function taskActionHandler(req: Request, res: Response) {
       // ── ลบงานแบบเก็บประวัติ (H2) ──
       case 'cancel': {
         if (!note) return res.status(400).json({ message: 'กรุณาระบุเหตุผล' });
-        if (!(await managesTask(t, me, isExec || await isSuperadminActor(me)))) return deny('ไม่มีสิทธิ์ลบงานนี้');
+        if (!(await managesTask(t, me, await isSuperadminActor(me), isExec))) return deny('ไม่มีสิทธิ์ลบงานนี้');
         set.status = 'cancelled'; set.cancelled_reason = note; set.cancelled_by = me; set.cancelled_at = nowBangkokDateTime(); set.review_stage = 0;
         await pool.query(`UPDATE task_request SET status = 'withdrawn', decided_at = ? WHERE task_id = ? AND status = 'pending'`, [nowBangkokDateTime(), t.id]);
         await notifyTask(assignees, me, 'งานถูกลบ', `งานที่คุณรับผิดชอบถูกลบ: ${note}`, t.project_id, 'warning');
@@ -902,7 +919,7 @@ export async function taskActionHandler(req: Request, res: Response) {
       case 'reassign': {
         const to = typeof body.to === 'string' ? body.to : '';
         if (!to) return res.status(400).json({ message: 'กรุณาเลือกคนทำคนใหม่' });
-        if (!(await managesTask(t, me, isExec || await isSuperadminActor(me)))) return deny('ไม่มีสิทธิ์เปลี่ยนคนทำ');
+        if (!(await managesTask(t, me, await isSuperadminActor(me), isExec))) return deny('ไม่มีสิทธิ์เปลี่ยนคนทำ');
         if (t.status === 'done') return conflict('งานนี้เสร็จแล้ว');
         const [[who]] = await pool.query<RowDataPacket[]>('SELECT e.id, l.is_active FROM employee e LEFT JOIN login l ON l.employee_id = e.id WHERE e.id = ?', [to]);
         if (!who || who.is_active === 0) return res.status(400).json({ message: 'ไม่พบคนทำคนใหม่ หรือบัญชีถูกปิดใช้งาน' });
@@ -941,7 +958,7 @@ export async function taskActionHandler(req: Request, res: Response) {
         const want = action === 'decide_extension' ? 'extension' : 'give_back';
         const [[r]] = await pool.query<RowDataPacket[]>(`SELECT * FROM task_request WHERE task_id = ? AND kind = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1`, [t.id, want]);
         if (!r) return conflict('ไม่มีคำขอที่รออยู่');
-        if (!(await managesTask(t, me, isExec))) return deny('ไม่มีสิทธิ์ตอบคำขอนี้');
+        if (!(await managesTask(t, me, false))) return deny('ไม่มีสิทธิ์ตอบคำขอนี้');
         const ok = body.approve === true;
         if (want === 'give_back' && ok) return res.status(400).json({ message: 'อนุมัติคืนงาน = เลือกคนทำคนใหม่ (เปลี่ยนคนทำ)' });
         if (!ok && !note) return res.status(400).json({ message: 'กรุณาระบุเหตุผล' });
@@ -1062,7 +1079,7 @@ export async function taskActionHandler(req: Request, res: Response) {
       // ── ส่งต่อแผนก (F) ──
       case 'add_relay': {
         // Adds ฝ่าย after the last one — the task goes there once the current leg (and any before them) passes.
-        if (!assignees.includes(me) && !reviewers.includes(me) && !(await managesTask(t, me, isExec))) return deny('เฉพาะผู้รับผิดชอบหรือผู้ตรวจของงานนี้');
+        if (!assignees.includes(me) && !reviewers.includes(me) && !(await managesTask(t, me, false))) return deny('เฉพาะผู้รับผิดชอบหรือผู้ตรวจของงานนี้');
         if (!t.project_id || t.parent_task_id) return conflict('ส่งต่อแผนกได้เฉพาะงานหลักในโครงการ');
         if (t.status === 'done') return conflict('งานนี้เสร็จแล้ว');
         let current = legs;
@@ -1342,13 +1359,13 @@ projectTasksRouter.delete('/:id/comments/:commentId', async (req, res) => {
 projectTasksRouter.delete('/:id', async (req, res) => {
   try {
     if (await hiddenFrom(req.params.id, req.actorId)) return res.status(404).json(NOT_FOUND);
-    const [[existing]] = await pool.query<RowDataPacket[]>('SELECT assignee_employee_ids, parent_task_id FROM project_task WHERE id = ?', [req.params.id]);
+    const [[existing]] = await pool.query<RowDataPacket[]>('SELECT assignee_employee_ids, parent_task_id, creator_employee_id, from_executive_id FROM project_task WHERE id = ?', [req.params.id]);
     if (!existing) return res.status(404).json({ message: 'ไม่พบงานนี้' });
     const currentAssigneeIds: string[] = existing.assignee_employee_ids ? JSON.parse(existing.assignee_employee_ids) : [];
     const validAssigneeIds = await resolveValidOwnerIds(currentAssigneeIds);
     // งานย่อยลบตรงได้เลย ไม่ต้องขออนุมัติ (เหมือนกฎฝั่งแก้ไขด้านบน)
     const deleteActorId = typeof req.query.actorEmployeeId === 'string' ? req.query.actorEmployeeId : undefined;
-    if (!existing.parent_task_id && !isOwner(validAssigneeIds, deleteActorId) && !(await canOverrideActor(deleteActorId))) {
+    if (!existing.parent_task_id && !isOwner(validAssigneeIds, deleteActorId) && !(await mayOverrideTask(existing, deleteActorId))) {
       return res.status(409).json({ message: 'ต้องขออนุมัติจากผู้รับผิดชอบก่อนจึงจะลบได้', requiresApproval: true });
     }
 
