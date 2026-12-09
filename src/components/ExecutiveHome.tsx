@@ -12,6 +12,7 @@ import { openTaskPopup } from '../lib/taskPopup';
 import { CARD, CARD_H, CARD_TITLE, LINK, PILL, TONE } from './ui/wp';
 import { CompanyTags } from './ui/CompanyTags';
 import { ExecApprovalInbox } from './projectBoard/TaskAck';
+import { MoveRequestInbox } from './projectBoard/MoveRequestInbox';
 import { HeroBanner, shortDate } from './home/HomeParts';
 
 // "หน้าของฉัน" for ผู้บริหาร (mockup 2569-11-24). Executives don't take tasks — they approve, send back
@@ -69,6 +70,7 @@ export default function ExecutiveHome() {
       />
 
       <ExecApprovalInbox />
+      <MoveRequestInbox />
 
       {/* Display-only counts (CLAUDE.md §9.2) */}
       <section className="grid grid-cols-2 xl:grid-cols-4 gap-3">

@@ -5,7 +5,7 @@ import { pool, withTransaction } from '../db.ts';
 import { sendLineForNotification } from '../lib/line.ts';
 import { nowBangkokDateTime } from '../lib/datetime.ts';
 import { newId } from '../lib/ids.ts';
-import { isOwner, isExecutiveActor, resolveValidOwnerIds, isProjectDelegate, parseDelegatePerms } from '../lib/ownership.ts';
+import { isOwner, isExecutiveActor, resolveValidOwnerIds, isProjectDelegate, parseDelegatePerms, hasExecutiveOwner } from '../lib/ownership.ts';
 import { fetchProjectRow } from './projects.ts';
 
 // อนุมัติโครงการ (sql/056, 2569-12-01) — docs/handoff/project-approval-backend.md + the close/reopen flow
@@ -151,6 +151,10 @@ projectApprovalsRouter.post('/:projectId/:step', async (req, res) => {
       case 'submit':
         if (!mine) return forbid('เฉพาะผู้รับผิดชอบหลักหรือผู้สร้างโครงการเท่านั้นที่ส่งขออนุมัติได้');
         if (p.status !== 'draft' && p.status !== 'idea') return conflict('ส่งขออนุมัติได้เฉพาะโครงการที่เป็นร่างหรือไอเดีย');
+        // ผู้บริหารเป็นผู้รับผิดชอบหลัก (หรือผู้บริหารกดเอง) = ไม่ต้องขออนุมัติ — เริ่มโครงการได้เลย (ผู้ใช้ 2569-12-08)
+        if (exec || (await hasExecutiveOwner(p.ownerIds))) {
+          return res.json(await step(p, 'approved', me, note ?? 'มีผู้บริหารเป็นผู้รับผิดชอบหลัก', 'in_progress', { targets: responsibleIds(p), title: 'โครงการเริ่มแล้ว', message: `${t} เริ่มดำเนินงานแล้ว (มีผู้บริหารเป็นผู้รับผิดชอบหลัก)`, type: 'success' }));
+        }
         return res.json(await step(p, 'submitted', me, note, 'pending_review', { targets: await executiveIds(), title: 'มีโครงการรออนุมัติ', message: `${t} ส่งมาขออนุมัติก่อนเริ่มงาน`, type: 'info' }));
       case 'withdraw':
         if (!mine) return forbid('เฉพาะผู้รับผิดชอบหลักหรือผู้สร้างโครงการเท่านั้นที่ดึงคำขอคืนได้');

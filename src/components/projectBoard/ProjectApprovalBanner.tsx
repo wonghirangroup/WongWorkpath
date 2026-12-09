@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Clock, FileEdit, Send, Undo2, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, FileEdit, Play, Send, Undo2, XCircle } from 'lucide-react';
 import { Employee } from '../../types';
 import { ProjectRow } from './types';
 import { ApiError, ProjectApprovalLog, ProjectApprovalStep, fetchProjectApprovals } from '../../lib/api';
@@ -58,6 +58,9 @@ export default function ProjectApprovalBanner({ project, employees, currentUserI
     return e ? displayName(e) : 'ไม่ทราบผู้ใช้งาน';
   };
   const mine = canSubmitProjectApproval(project, currentUserId);
+  // ผู้บริหารเป็นผู้รับผิดชอบหลัก (หรือคนกดเป็นผู้บริหาร) = ไม่ต้องขออนุมัติ — any owner just starts it (server project-approvals submit).
+  const execOwner = project.ownerEmployeeIds.some((id) => { const e = employees.find((x) => x.id === id); return e?.accountType === 'executive' && e.isActive !== false; });
+  const selfStart = isExecutive || execOwner;
   const decider = mode === 'open' ? isExecutive : isExecutive || (!!canDecideClose && lastCR?.actorEmployeeId !== currentUserId);
   const waiting = mode === 'open' ? project.status === 'pending_review' : pendingClose || pendingReopen;
   const refused = mode === 'open' ? !waiting && latest?.action === 'rejected' : refusedClose || refusedReopen;
@@ -84,16 +87,19 @@ export default function ProjectApprovalBanner({ project, employees, currentUserI
   };
 
   const submit = async () => {
-    const ok = await confirm({ title: 'ส่งโครงการให้ผู้บริหารอนุมัติ?', message: `"${project.title}" · ระหว่างรอยังแก้รายละเอียดได้ หรือดึงคำขอคืนได้`, confirmLabel: 'ส่งขออนุมัติ' });
+    const ok = selfStart
+      ? await confirm({ title: 'เริ่มโครงการนี้?', message: `"${project.title}" · ${execOwner ? 'มีผู้บริหารเป็นผู้รับผิดชอบหลัก' : 'คุณเป็นผู้บริหาร'} ไม่ต้องขออนุมัติ เริ่มงานในโครงการได้ทันที`, confirmLabel: 'เริ่มโครงการ' })
+      : await confirm({ title: 'ส่งโครงการให้ผู้บริหารอนุมัติ?', message: `"${project.title}" · ระหว่างรอยังแก้รายละเอียดได้ หรือดึงคำขอคืนได้`, confirmLabel: 'ส่งขออนุมัติ' });
     if (ok) run('submit');
   };
 
   const TITLES = {
-    open: waiting ? (isExecutive ? 'โครงการนี้รอคุณอนุมัติ' : 'ส่งขออนุมัติแล้ว · รอผู้บริหาร') : refused ? 'ผู้บริหารตีกลับให้แก้ไข' : 'โครงการนี้ยังเป็นร่าง',
+    open: waiting ? (isExecutive ? 'โครงการนี้รอคุณอนุมัติ' : 'ส่งขออนุมัติแล้ว · รอผู้บริหาร') : refused ? 'ผู้บริหารตีกลับให้แก้ไข' : selfStart ? 'โครงการนี้ยังไม่เริ่ม' : 'โครงการนี้ยังเป็นร่าง',
     close: waiting ? (decider ? 'ขอปิดโครงการ · รอคุณอนุมัติ' : 'ส่งปิดโครงการแล้ว · รอผู้บริหาร') : 'ผู้บริหารยังไม่อนุมัติปิดโครงการ',
     reopen: waiting ? (decider ? 'ขอเปิดโครงการอีกครั้ง · รอคุณอนุมัติ' : 'ขอเปิดอีกครั้งแล้ว · รอผู้บริหาร') : 'ผู้บริหารไม่อนุมัติเปิดโครงการอีกครั้ง',
   };
-  const body = mode === 'open' && !waiting ? 'วางแผนและเพิ่มงานได้ แต่ยังเริ่มงานหรือส่งงานไม่ได้ จนกว่าผู้บริหารจะอนุมัติ'
+  const body = mode === 'open' && !waiting && selfStart ? (execOwner ? 'มีผู้บริหารเป็นผู้รับผิดชอบหลัก · ไม่ต้องขออนุมัติ กดเริ่มโครงการได้เลย' : 'คุณเป็นผู้บริหาร · ไม่ต้องขออนุมัติ กดเริ่มโครงการได้เลย')
+    : mode === 'open' && !waiting ? 'วางแผนและเพิ่มงานได้ แต่ยังเริ่มงานหรือส่งงานไม่ได้ จนกว่าผู้บริหารจะอนุมัติ'
     : waiting && lastCR && mode !== 'open' ? `ส่งโดย ${nameOf(lastCR.actorEmployeeId)} · ${formatThaiDateTimeShort(lastCR.createdAt)}${lastCR.note ? ` · ${lastCR.note}` : ''}`
     : waiting && latest?.action === 'submitted' ? `ส่งโดย ${nameOf(latest.actorEmployeeId)} · ${formatThaiDateTimeShort(latest.createdAt)}`
     : '';
@@ -119,7 +125,7 @@ export default function ProjectApprovalBanner({ project, employees, currentUserI
         <div className="flex flex-wrap gap-2 shrink-0">
           {mode === 'open' && !waiting && mine && (
             <button type="button" onClick={submit} disabled={!!busy || notInstalled} className={`${BTN} bg-brand hover:bg-brand-hover text-white`}>
-              <Send size={15} /> {busy === 'submit' ? 'กำลังส่ง…' : 'ส่งขออนุมัติ'}
+              {selfStart ? <Play size={15} /> : <Send size={15} />} {busy === 'submit' ? (selfStart ? 'กำลังเริ่ม…' : 'กำลังส่ง…') : selfStart ? 'เริ่มโครงการ' : 'ส่งขออนุมัติ'}
             </button>
           )}
           {waiting && decider && !rejecting && (

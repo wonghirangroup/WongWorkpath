@@ -19,7 +19,6 @@ import { useConfirm } from '../../context/ConfirmContext';
 import { useAppData } from '../../context/AppDataContext';
 import DeadlineReminderField from '../DeadlineReminderField';
 import { DEFAULT_DEADLINE_REMINDER_DAYS, reminderLimit } from '../../lib/deadlineReminders';
-import { selectableProjectStatuses } from '../../lib/projectApproval';
 import { canSeeAllProjects } from '../../lib/permissions';
 import PriorityPicker, { PriorityBadge } from './PriorityPicker';
 
@@ -331,7 +330,7 @@ interface CreateProjectModalProps {
   projects: ProjectRow[];
   // Steps 1–2 of the wizard (NewProjectWizard / TemplatePickerModal): what was picked there, shown
   // on the form and in the review, and how to go back to it.
-  wizard: { division: string; templateName: string; templateSteps: string[]; accent: string; onBack: () => void };
+  wizard: { division: string; templateName?: string; templateSteps?: string[]; accent: string; onBack: () => void };
 }
 
 // Sentinel dropdown value for "อื่นๆ ระบุ..." — picking it reveals free-entry name/abbreviation
@@ -389,7 +388,6 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
   const [abbreviationTouched, setAbbreviationTouched] = useState(false);
   const [ownerIds, setOwnerIds] = useState<string[]>([]);
   const [priority, setPriority] = useState<Priority | null>(null);
-  const [status, setStatus] = useState<string>('draft');
   const [budget, setBudget] = useState('');
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
   const [memberDuties, setMemberDuties] = useState<Record<string, string>>({});
@@ -458,7 +456,6 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
     setAbbreviationTouched(false);
     setOwnerIds([]);
     setPriority(null);
-    setStatus('draft');
     setBudget('');
     setAssigneeIds([]);
     setMemberDuties({});
@@ -525,7 +522,7 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
           Object.entries(memberDuties).filter(([id, duty]) => assigneeIds.includes(id) && duty.trim() !== '')
         ),
         createFolderName: willCreateFolder ? finalFolderName : undefined,
-        status,
+        status: startsNow ? 'in_progress' : 'draft',
         budget: budget.trim() !== '' && !isNaN(Number(budget)) ? Number(budget) : undefined,
         startDate: startDate || undefined,
         endDate: endDate || undefined,
@@ -547,6 +544,8 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
   };
 
   const ownerEmps = employees.filter((e) => ownerIds.includes(e.id));
+  // Same rule as the server (routes/projects.ts): an executive creating it, or among the main owners → it starts now.
+  const startsNow = isExecutive || ownerEmps.some((e) => e.accountType === 'executive');
   const assigneeEmps = employees.filter((e) => assigneeIds.includes(e.id));
 
   // Someone can't be both ผู้รับผิดชอบหลัก and ผู้รับผิดชอบร่วม at once — matches
@@ -606,7 +605,7 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
                 {step === 'form' && (
                   <>
                     <p className="text-[13px] text-ink-3">
-                      แผนก <b className="font-semibold text-ink">{wizard.division}</b> · รูปแบบ <b className="font-semibold text-ink">{wizard.templateName}</b> · รหัส <span className="tabular-nums text-ink-2">{getNextCodePreview(abbreviation.trim().toUpperCase(), isCustomTypeSelected ? (customTypeAbbrev.trim().toUpperCase() || null) : type)}</span>
+                      {wizard.division && <>แผนก <b className="font-semibold text-ink">{wizard.division}</b> · </>}รหัส <span className="tabular-nums text-ink-2">{getNextCodePreview(abbreviation.trim().toUpperCase(), isCustomTypeSelected ? (customTypeAbbrev.trim().toUpperCase() || null) : type)}</span>
                     </p>
                     {/* No ใครเห็นโครงการนี้ choice: every project is seen company-wide — only a งานเดี่ยว can be ส่วนตัว
                         (ผู้ใช้ตัดสิน 2569-12-01). */}
@@ -854,20 +853,9 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
                         {/* หน้าที่ในโครงการ inputs removed 2569-12-08 (ผู้ใช้) */}
                       </div>
 
+                      {/* สถานะ dropdown removed 2569-12-09 (ผู้ใช้): ร่าง / ไอเดีย did the same thing and confused people.
+                          A new project is ร่าง, or starts right away when an executive creates or owns it. */}
                       <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-[#272220] font-bold text-[11px] mb-1">สถานะ</label>
-                          <Dropdown<string>
-                            value={status}
-                            onChange={setStatus}
-                            options={selectableProjectStatuses(
-                              [...STATUS_OPTIONS, ...customStatuses.map((s) => s.id)],
-                              null,
-                              isExecutive
-                            ).filter((s) => isExecutive || s !== 'cancelled').map((s) => ({ value: s, label: STATUS_LABEL[s] }))}
-                          />
-                        </div>
-
                         <div>
                           <label className="block text-[#272220] font-bold text-[11px] mb-1">งบประมาณ (บาท)</label>
                           <div className="relative">
@@ -927,17 +915,10 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
                     : type ? `${PROJECT_TYPE_META[type].label} (${type})` : 'ไม่ระบุ';
                   return (
                     <div className="space-y-4">
-                      <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200 px-4 py-2.5 flex flex-wrap items-center gap-3">
-                        <Layers size={20} className="text-[#334155] shrink-0" />
-                        <span className="text-sm font-semibold text-[#272220]">กำลังสร้างโครงการจาก Template ที่มีอยู่ในระบบ</span>
-                        <span className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-xs font-bold text-[#334155]">ไม่ใช่การเพิ่ม Template ใหม่</span>
-                      </div>
                       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-4 items-start">
                         <div className="space-y-3 min-w-0">
                           <ReviewCard icon={Users} title="ข้อมูลพื้นฐาน">
-                            <ReviewRow label="แผนก">{wizard.division}</ReviewRow>
-                            <ReviewRow label="Template">{wizard.templateName}</ReviewRow>
-                            <ReviewRow label="ขั้นตอนส่งงาน"><StepFlow steps={wizard.templateSteps} accent={wizard.accent} /></ReviewRow>
+                            <ReviewRow label="แผนก">{wizard.division || '—'}</ReviewRow>
                           </ReviewCard>
                           <ReviewCard icon={FolderOpen} title="ข้อมูลโครงการ">
                             <ReviewRow label="ชื่อโครงการ"><b>{title}</b></ReviewRow>
@@ -959,7 +940,7 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
                             <ReviewRow label="กำหนดส่ง">{endDate ? formatThaiDateShort(endDate) : 'ไม่ระบุ'}</ReviewRow>
                             <ReviewRow label="ความสำคัญ"><PriorityBadge value={priority} emptyText="ไม่ระบุ" /></ReviewRow>
                             <ReviewRow label="สถานะ">
-                              <span className="inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold" style={{ backgroundColor: STATUS_PILL[status].bg, color: STATUS_PILL[status].text }}>{STATUS_LABEL[status]}</span>
+                              {(() => { const st = startsNow ? 'in_progress' : 'draft'; return <span className="inline-flex items-center gap-1.5"><span className="inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold" style={{ backgroundColor: STATUS_PILL[st].bg, color: STATUS_PILL[st].text }}>{STATUS_LABEL[st]}</span>{!startsNow && <span className="text-[12px] text-ink-3">ส่งขออนุมัติได้เมื่อพร้อม</span>}</span>; })()}
                             </ReviewRow>
                             <ReviewRow label="งบประมาณ">{budget.trim() !== '' && !isNaN(Number(budget)) ? `฿${Number(budget).toLocaleString('th-TH')}` : 'ไม่ระบุ'}</ReviewRow>
                             <ReviewRow label="โฟลเดอร์เอกสาร">{createFolder ? <span className="inline-flex items-center gap-1.5"><Folder size={14} className="text-[#334155]" />{folderName.trim() || title.trim()}</span> : 'ไม่สร้าง'}</ReviewRow>
@@ -1003,7 +984,7 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
                   onClick={() => (step === 'form' ? wizard.onBack() : setStep('form'))}
                   className="h-11 px-5 rounded-xl border border-slate-200 text-sm font-bold text-[#272220] hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <ChevronLeft size={18} /> ย้อนกลับ
+                  {step === 'form' ? 'ยกเลิก' : <><ChevronLeft size={18} /> ย้อนกลับ</>}
                 </button>
                 {step === 'form' ? (
                   <div className="flex items-center gap-3">

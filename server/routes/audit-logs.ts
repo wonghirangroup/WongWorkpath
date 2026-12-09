@@ -83,8 +83,8 @@ auditLogsRouter.post('/', async (req, res) => {
     const department: string = actor.department || '';
 
     await pool.query(
-      'INSERT INTO audit_log (id, timestamp, user_name, role, department, action, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [id, timestamp, userName, role, department, action, details, nowBangkokDateTime()]
+      'INSERT INTO audit_log (id, timestamp, user_name, role, department, action, details, actor_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [id, timestamp, userName, role, department, action, details, req.actorId, nowBangkokDateTime()]
     );
     res.status(201).json({ id, timestamp, user: userName, role, department, action, details });
   } catch (err) {

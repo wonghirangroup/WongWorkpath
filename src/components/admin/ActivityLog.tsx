@@ -19,7 +19,7 @@ type Kind = 'CREATE' | 'UPDATE' | 'DELETE' | 'SIGN';
 
 export const AREA: Record<string, string> = {
   task: 'งาน', project: 'โครงการ', meeting: 'ปฏิทิน/ประชุม', document: 'เอกสาร Drive', vault: 'คลังรหัสผ่าน',
-  employee: 'พนักงาน', org: 'โครงสร้างองค์กร', template: 'รูปแบบการส่งงาน', request: 'คำขออนุมัติ', auth: 'เข้า/ออกระบบ',
+  employee: 'พนักงาน', org: 'โครงสร้างองค์กร', template: 'หมวดงาน', request: 'คำขออนุมัติ', auth: 'เข้า/ออกระบบ',
 };
 export const KIND: Record<Kind, { l: string; fg: string; bg: string }> = {
   CREATE: { l: 'เพิ่ม', fg: TONE.done.fg, bg: TONE.done.bg },

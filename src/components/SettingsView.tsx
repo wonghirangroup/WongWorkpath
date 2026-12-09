@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, FormEvent, ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { TabFade } from './Motion';
-import { AlertTriangle, BadgeCheck, MessageCircle, Bell, Briefcase, CalendarDays, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight, Circle, ClipboardCheck, Clock, Eye, EyeOff, IdCard, KeyRound, Layers, LifeBuoy, Lock, Mail, Phone, RotateCcw, Save, Search, ShieldCheck, Trash2, Upload, User, User as UserIcon, Users } from 'lucide-react';
+import { AlertTriangle, BadgeCheck, MessageCircle, Bell, Briefcase, CalendarDays, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight, Circle, ClipboardCheck, Clock, Eye, EyeOff, IdCard, KeyRound, Layers, LifeBuoy, UserCheck, Lock, Mail, Phone, RotateCcw, Save, Search, ShieldCheck, Trash2, Upload, User, User as UserIcon, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Employee, NOTIFICATION_CATEGORY_IDS, NotificationCategory } from '../types';
 import { NOTIFICATION_CATEGORY_META } from '../lib/notificationCategories';
@@ -13,6 +13,7 @@ import { MAX_AVATAR_BYTES, formatFileSize, readFileAsDataUrl } from './EmployeeF
 import ToggleSwitch from './ToggleSwitch';
 import LineSettings from './settings/LineSettings';
 import SupportSettings from './settings/SupportSettings';
+import ReviewerSettings from './settings/ReviewerSettings';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_LENGTH = 6;
@@ -40,9 +41,9 @@ const INPUT_CLASS =
 
 const CARD_CLASS = 'bg-white rounded-2xl border border-[#EDEEEF] shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)]';
 
-type SettingsSection = 'profile' | 'password' | 'notifications' | 'line' | 'support';
+type SettingsSection = 'profile' | 'password' | 'notifications' | 'line' | 'support' | 'reviewers';
 
-const SECTION_ICON: Record<SettingsSection, LucideIcon> = { profile: User, password: Lock, notifications: Bell, line: MessageCircle, support: LifeBuoy };
+const SECTION_ICON: Record<SettingsSection, LucideIcon> = { profile: User, password: Lock, notifications: Bell, line: MessageCircle, support: LifeBuoy, reviewers: UserCheck };
 const CATEGORY_ICON: Record<NotificationCategory, LucideIcon> = {
   assignment: ClipboardCheck,
   review: Search,
@@ -66,6 +67,8 @@ const MENU_GROUPS: { label: string; items: { id: SettingsSection; label: string;
     label: 'การแจ้งเตือน',
     items: [{ id: 'notifications', label: 'เปิด/ปิดการแจ้งเตือน', icon: Bell }, { id: 'line', label: 'แจ้งเตือนทาง LINE', icon: MessageCircle }],
   },
+  // ผู้ตรวจงาน (2569-12-09) — everyone sees who reviews which project; executives edit it.
+  { label: 'งาน', items: [{ id: 'reviewers', label: 'ผู้ตรวจงาน', icon: UserCheck }] },
   // ติดต่อแอดมิน (065) — not shown to admin/superadmin themselves (they answer these in ภาพรวมระบบ).
   { label: 'ช่วยเหลือ', items: [{ id: 'support', label: 'ติดต่อแอดมิน', icon: LifeBuoy }] },
 ];
@@ -73,6 +76,7 @@ const MENU_GROUPS: { label: string; items: { id: SettingsSection; label: string;
 const SECTION_META: Record<SettingsSection, { title: string; description: string }> = {
   profile: { title: 'โปรไฟล์', description: 'จัดการข้อมูลส่วนตัวและข้อมูลบัญชีที่ใช้ใน SYNCZAG' },
   password: { title: 'เปลี่ยนรหัสผ่าน', description: 'อัปเดตรหัสผ่านเพื่อความปลอดภัยของบัญชีคุณ' },
+  reviewers: { title: 'ผู้ตรวจงาน', description: 'ใครตรวจงานของโครงการไหน' },
   support: { title: 'ติดต่อแอดมิน', description: 'แจ้งปัญหาการใช้งานหรือสอบถามแอดมิน · แอดมินตอบกลับแล้วจะมีแจ้งเตือน' },
   line: { title: 'แจ้งเตือนทาง LINE', description: 'เชื่อม LINE ครั้งเดียว แล้วเลือกเรื่องที่อยากให้ส่งเข้า LINE · ใช้ LINE Official Account ของบริษัท (LINE Messaging API)' },
   notifications: { title: 'การแจ้งเตือน', description: 'เปิดหรือปิดการแจ้งเตือนแต่ละประเภทได้ตามต้องการ ประเภทที่ปิดจะไม่แสดงในระบบจนกว่าจะเปิดอีกครั้ง · ช่วงเตือนก่อนกำหนดตั้งได้ในหน้าต่างของงาน/โครงการนั้น' },
@@ -177,7 +181,9 @@ export default function SettingsView({ currentUser, changeRequests, onUpdateEmpl
   // refresh brings in an admin-approved name) — keyed on the values themselves, not the object,
   // so unrelated context updates never wipe what someone is halfway through typing.
   const isAdminAccount = currentUser.accountType === 'admin' || currentUser.accountType === 'superadmin';
-  const menuGroups = MENU_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== 'support' || !isAdminAccount) })).filter((g) => g.items.length > 0);
+  // ติดต่อแอดมิน is for non-admins · ผู้ตรวจงาน not for superadmin (doesn't work on tasks — ผู้ใช้ 2569-12-09).
+  const hideSection = (id: string) => (id === 'support' && isAdminAccount) || (id === 'reviewers' && currentUser.accountType === 'superadmin');
+  const menuGroups = MENU_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !hideSection(i.id)) })).filter((g) => g.items.length > 0);
   const serverSnapshot = [currentUser.name, currentNickname, currentPhone, currentUser.email, currentAvatar].join('\u0000');
   useEffect(() => {
     setName(currentUser.name);
@@ -458,7 +464,7 @@ export default function SettingsView({ currentUser, changeRequests, onUpdateEmpl
       {/* Menu Zone — grouped under บัญชีของฉัน / การแจ้งเตือน (desktop). */}
       <nav
         aria-label="เมนูการตั้งค่า"
-        className="hidden lg:block lg:w-64 lg:shrink-0 lg:bg-white lg:rounded-2xl lg:border lg:border-[#EDEEEF] lg:shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.08)] lg:p-3"
+        className="hidden lg:block lg:self-start lg:w-64 lg:shrink-0 lg:bg-white lg:rounded-2xl lg:border lg:border-[#EDEEEF] lg:shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.08)] lg:p-3"
       >
         <div className="flex lg:flex-col gap-1 lg:gap-0 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0">
           {menuGroups.map((group, gi) => (
@@ -748,6 +754,7 @@ export default function SettingsView({ currentUser, changeRequests, onUpdateEmpl
 
         {section === 'line' && <LineSettings />}
         {section === 'support' && <SupportSettings />}
+        {section === 'reviewers' && !hideSection('reviewers') && <ReviewerSettings />}
 
         {section === 'notifications' && (
           <div className="flex-1 flex flex-col">

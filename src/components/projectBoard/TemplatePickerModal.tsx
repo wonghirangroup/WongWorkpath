@@ -48,11 +48,12 @@ export function divisionIcon(name: string): LucideIcon {
 // ข้อมูลโครงการ → ตรวจสอบ. The ฝ่าย comes from the creator (no step for it); only someone without a ฝ่าย
 // in the system gets a "เลือกแผนก" page first, which isn't counted as a step. Internally the pages keep
 // their old numbers (1 ฝ่าย · 2 รูปแบบ · 3 ข้อมูล · 4 ตรวจสอบ) and the stepper shows them as 1–3.
-export const WIZARD_STEPS = ['รูปแบบการส่งงาน', 'ข้อมูลโครงการ', 'ตรวจสอบ'];
+// รูปแบบการส่งงาน left the wizard (ผู้ใช้ 2569-12-09) — it's picked per task in เพิ่มงาน now. Pages 3–4 show as 1–2.
+export const WIZARD_STEPS = ['ข้อมูลโครงการ', 'ตรวจสอบ'];
 export const WIZARD_PANEL = 'relative bg-white rounded-[20px] shadow-[0_24px_60px_-20px_rgba(16,24,40,.35)] w-full max-w-4xl mx-4 max-h-[94vh] overflow-hidden flex flex-col';
 
 export function WizardStepper({ current }: { current: 1 | 2 | 3 | 4 }) {
-  const cur = Math.max(1, current - 1);
+  const cur = Math.max(1, current - 2);
   return (
     <ol className="flex items-center gap-2 sm:gap-3" aria-label="ขั้นตอนสร้างโครงการ">
       {WIZARD_STEPS.map((label, i) => {

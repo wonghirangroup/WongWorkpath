@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronRight, Inbox } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
+import { areaLabel, categoryOf, TicketImages } from '../settings/supportShared';
 import { closeSupportTicket, fetchSupportTickets, replySupportTicket, SupportTicket } from '../../lib/api';
 import { formatThaiDateTimeShort } from '../../lib/datetime';
 import EmployeeAvatar from '../EmployeeAvatar';
@@ -62,7 +63,7 @@ export default function AdminInbox({ pendingEdits, onOpenEdits, onWaiting }: { p
                   {e?.avatar ? <img src={e.avatar} alt="" className="w-7 h-7 rounded-full object-cover shrink-0" /> : <EmployeeAvatar name={e?.name ?? t.employeeId} sizePx={28} />}
                   <span className="min-w-0 flex-1">
                     <span className="block text-[13px] text-ink truncate"><b className="font-semibold">{e ? e.nickname || e.name : t.employeeId}</b> · {t.subject}</span>
-                    <span className="block text-[11.5px] text-ink-3 tabular-nums">{formatThaiDateTimeShort(t.createdAt)}</span>
+                    <span className="block text-[11.5px] text-ink-3 truncate">{[categoryOf(t.category)?.label, areaLabel(t.area)].filter(Boolean).map((x) => `${x} · `).join('')}<span className="tabular-nums">{formatThaiDateTimeShort(t.createdAt)}</span></span>
                   </span>
                   {t.status === 'open'
                     ? <span className="shrink-0 rounded-md px-1.5 py-px text-[11px] font-semibold bg-[#FDEBEC] text-[#B42318]">รอตอบ</span>
@@ -71,6 +72,7 @@ export default function AdminInbox({ pendingEdits, onOpenEdits, onWaiting }: { p
                 {isOpen && (
                   <div className="px-[18px] pb-3.5 space-y-2.5">
                     <p className="rounded-xl bg-soft-2 px-3.5 py-2.5 text-[13px] text-ink whitespace-pre-line break-words">{t.body}</p>
+                    <TicketImages id={t.id} count={t.imageCount} />
                     {t.reply && <p className="rounded-xl border border-line px-3.5 py-2.5 text-[13px] text-ink whitespace-pre-line break-words"><b className="block text-[12px] text-ink-3 font-medium mb-0.5">คำตอบ · {formatThaiDateTimeShort(t.repliedAt ?? '')}</b>{t.reply}</p>}
                     {t.status === 'open' && (
                       <>

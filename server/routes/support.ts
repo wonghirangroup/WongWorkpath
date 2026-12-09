@@ -20,10 +20,19 @@ async function accountType(id?: string | null): Promise<string | null> {
 }
 const isAdminType = (t: string | null) => t === 'admin' || t === 'superadmin';
 
-const SELECT = `SELECT id, employee_id, subject, body, status, reply, replied_by,
+export const SUPPORT_CATEGORIES = ['bug', 'login', 'access', 'data', 'idea', 'other'] as const;
+export const SUPPORT_AREAS = ['home', 'tasks', 'calendar', 'docs', 'vault', 'people', 'reports', 'notifications', 'settings', 'line', 'other'] as const;
+const MAX_IMAGES = 3;
+const MAX_IMAGE_CHARS = 1_500_000; // ~1.1 MB each after base64 — the page shrinks photos to ~200–400 KB first
+
+// The list never carries the pictures (a long inbox would be megabytes) — just how many there are.
+// GET /:id/images fetches them when someone opens that ticket.
+const SELECT = `SELECT id, employee_id, subject, body, status, reply, replied_by, category, area,
+  COALESCE(JSON_LENGTH(images), 0) AS image_count,
   DATE_FORMAT(replied_at, '%Y-%m-%d %H:%i:%s') AS replied_at_s, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS created_at_s FROM support_ticket`;
 const toDto = (r: RowDataPacket) => ({
   id: r.id as string, employeeId: r.employee_id as string, subject: r.subject as string, body: r.body as string,
+  category: (r.category as string | null) ?? null, area: (r.area as string | null) ?? null, imageCount: Number(r.image_count) || 0,
   status: r.status === 'closed' ? 'closed' as const : 'open' as const, reply: (r.reply as string | null) ?? null,
   repliedBy: (r.replied_by as string | null) ?? null, repliedAt: r.replied_at_s ? String(r.replied_at_s) : null, createdAt: String(r.created_at_s),
 });
@@ -48,13 +57,34 @@ supportRouter.get('/', async (req, res) => {
   }
 });
 
+supportRouter.get('/:id/images', async (req, res) => {
+  try {
+    const [[t]] = await pool.query<RowDataPacket[]>('SELECT employee_id, images FROM support_ticket WHERE id = ?', [req.params.id]);
+    if (!t || (t.employee_id !== req.actorId && !isAdminType(await accountType(req.actorId)))) return res.status(404).json({ message: 'ไม่พบข้อความนี้' });
+    let list: unknown = [];
+    try { list = t.images ? JSON.parse(String(t.images)) : []; } catch { list = []; }
+    res.json(Array.isArray(list) ? list.filter((x) => typeof x === 'string') : []);
+  } catch (err) {
+    console.error('GET /api/support/:id/images failed:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
+  }
+});
+
 supportRouter.post('/', async (req, res) => {
   const subject = typeof req.body?.subject === 'string' ? req.body.subject.trim().slice(0, 200) : '';
   const body = typeof req.body?.body === 'string' ? req.body.body.trim().slice(0, 4000) : '';
   if (!subject || !body) return res.status(400).json({ message: 'กรุณาใส่หัวข้อและรายละเอียด' });
+  const category = (SUPPORT_CATEGORIES as readonly string[]).includes(req.body?.category) ? String(req.body.category) : 'other';
+  const area = (SUPPORT_AREAS as readonly string[]).includes(req.body?.area) ? String(req.body.area) : null;
+  const rawImages: unknown[] = Array.isArray(req.body?.images) ? req.body.images : [];
+  if (rawImages.length > MAX_IMAGES) return res.status(400).json({ message: `แนบรูปได้ไม่เกิน ${MAX_IMAGES} รูป` });
+  const images = rawImages.filter((x): x is string => typeof x === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,/.test(x));
+  if (images.length !== rawImages.length) return res.status(400).json({ message: 'แนบได้เฉพาะไฟล์รูปภาพ' });
+  if (images.some((x) => x.length > MAX_IMAGE_CHARS)) return res.status(400).json({ message: 'รูปใหญ่เกินไป' });
   try {
     const id = newId('SUP');
-    await pool.query('INSERT INTO support_ticket (id, employee_id, subject, body, created_at) VALUES (?, ?, ?, ?, ?)', [id, req.actorId, subject, body, nowBangkokDateTime()]);
+    await pool.query('INSERT INTO support_ticket (id, employee_id, subject, body, category, area, images, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [id, req.actorId, subject, body, category, area, images.length ? JSON.stringify(images) : null, nowBangkokDateTime()]);
     const [admins] = await pool.query<RowDataPacket[]>(
       `SELECT e.id FROM employee e LEFT JOIN login l ON l.employee_id = e.id WHERE e.account_type IN ('admin', 'superadmin') AND COALESCE(l.is_active, 1) = 1 AND e.id <> ?`, [req.actorId]);
     for (const a of admins) await notify(a.id as string, SUPPORT_NEW_TITLE, `เรื่อง "${subject}"`, req.actorId);

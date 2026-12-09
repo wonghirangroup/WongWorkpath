@@ -3,7 +3,7 @@ import { consumeAddTask } from '../../lib/createIntent';
 import { motion } from 'motion/react';
 import { TabFade } from '../Motion';
 import { useNavigate } from 'react-router-dom';
-import { Settings2, SlidersHorizontal, FolderOpen, CheckCircle2, RotateCcw, Clock, Lock, X, ListChecks, Users2, Plus, Pencil, ArrowRight, BarChart3, Building2, CalendarDays, Flag, Gauge, LayoutGrid, Target, User as UserIcon, UserPlus, Wallet, type LucideIcon } from 'lucide-react';
+import { Settings2, SlidersHorizontal, FolderInput, FolderOpen, CheckCircle2, RotateCcw, Clock, Lock, X, ListChecks, Users2, Plus, Pencil, ArrowRight, BarChart3, Building2, CalendarDays, Flag, Gauge, LayoutGrid, Target, User as UserIcon, UserPlus, Wallet, type LucideIcon } from 'lucide-react';
 import { Employee, Meeting, LinkedDoc } from '../../types';
 import { ProjectRow, ProjectTaskItem, ProjectTaskStatus, CustomProjectStatus, CustomProjectType } from './types';
 import { STATUS_DOT, TASK_STATUS_LABEL, TASK_STATUS_COLOR, TASK_SUMMARY_ORDER, TASK_STATUS_ICON, resolveTaskDisplayStatus } from './statusMeta';
@@ -39,6 +39,7 @@ import PendingRequestCard from './PendingRequestCard';
 import DeleteRequestModal, { DeleteRequestTarget } from './DeleteRequestModal';
 import { CompanyTags } from '../ui/CompanyTags';
 import ProjectSettingsModal from './ProjectSettingsModal';
+import MoveTaskDialog from './MoveTaskDialog';
 import { PriorityBadge } from './PriorityPicker';
 
 type DetailTab = 'overview' | 'tasks' | 'team' | 'meetings' | 'phase' | 'timeline';
@@ -167,7 +168,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
   // the modal itself decides between saving directly and filing a change request.
   const [isAddOwnerOpen, setIsAddOwnerOpen] = useState(false);
   const [taskFilter, setTaskFilter] = useState<TaskFilter>('all');
-  const { handleProjectApproval, setDocCurrentFolderId, currentUser } = useAppData();
+  const { handleProjectApproval, setDocCurrentFolderId, currentUser, projectTasks: allTasks } = useAppData();
   const isSuper = currentUser?.accountType === 'superadmin';
   // Short notice above the tabs (project requests, delete-request clash, …).
   const [handoffNotice, setHandoffNotice] = useState('');
@@ -389,6 +390,10 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
 
   const [manageOpen, setManageOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // ย้ายงานเข้ามา (sql/069): my own standalone tasks, into this project — team members and executives, open projects only.
+  const [moveInOpen, setMoveInOpen] = useState(false);
+  const canMoveIn = !isClosed && (isExecutive || [...row.ownerEmployeeIds, ...(row.memberEmployeeIds ?? [])].includes(currentUserId))
+    && allTasks.some((t) => !t.projectId && !t.parentTaskId && t.creatorEmployeeId === currentUserId);
   const manageRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!manageOpen) return;
@@ -492,6 +497,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
                   {[
                     { icon: UserPlus, label: 'เพิ่มสมาชิก', on: () => setIsAddOwnerOpen(true) },
                     { icon: Pencil, label: 'แก้ไขโครงการ', on: () => setIsEditProjectOpen(true) },
+                    ...(canMoveIn ? [{ icon: FolderInput, label: 'ย้ายงานเข้ามา', on: () => setMoveInOpen(true) }] : []),
                     ...(isExecutive || isProjectDelegate(row, currentUserId) ? [{ icon: SlidersHorizontal, label: 'ตั้งค่าโครงการ', on: () => setSettingsOpen(true) }] : []),
                     ...(canAskClose ? [{ icon: CheckCircle2, label: isExecutive ? 'ปิดโครงการ' : 'ส่งปิดโครงการ', on: () => approvalStep('close_request', isExecutive ? 'ปิดโครงการนี้?' : 'ส่งปิดโครงการให้ผู้บริหารอนุมัติ?') }] : []),
                     ...(isClosed ? [{ icon: RotateCcw, label: isExecutive ? 'เปิดโครงการอีกครั้ง' : 'ขอเปิดโครงการอีกครั้ง', on: () => approvalStep('reopen', isExecutive ? 'เปิดโครงการอีกครั้ง?' : 'ส่งคำขอเปิดโครงการอีกครั้ง?') }] : []),
@@ -807,6 +813,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
       {taskModal}
       <DeleteRequestModal target={deleteReasonTarget} onClose={() => setDeleteReasonTarget(null)} />
       {settingsOpen && <ProjectSettingsModal project={row} onClose={() => setSettingsOpen(false)} />}
+      {moveInOpen && <MoveTaskDialog projectId={row.id} onClose={() => setMoveInOpen(false)} />}
 
       <EditProjectModal
         isOpen={isEditProjectOpen}

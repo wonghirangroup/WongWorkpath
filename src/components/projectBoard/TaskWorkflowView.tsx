@@ -88,7 +88,7 @@ const EVENT_LABEL: Record<string, string> = {
   assigned: 'เปลี่ยนคนทำ', approve: 'อนุมัติ', closed_self: 'ปิดงาน', send_back: 'ส่งกลับให้แก้ไข', reopen: 'เปิดงานใหม่', flag: 'ตั้งเป็นงานสำคัญ', unflag: 'เอาออกจากงานสำคัญ',
   cancelled: 'ลบงาน', reassigned: 'เปลี่ยนคนทำ', extension_requested: 'ขอเลื่อนกำหนดส่ง', extension_approved: 'อนุมัติเลื่อนกำหนดส่ง',
   extension_rejected: 'ไม่อนุมัติเลื่อนกำหนดส่ง', give_back_requested: 'ขอคืนงาน', give_back_rejected: 'ไม่อนุมัติคืนงาน',
-  made_public: 'เปลี่ยนเป็นสาธารณะ', moved_to_project: 'ย้ายเข้าโครงการ',
+  made_public: 'เปลี่ยนเป็นสาธารณะ', moved_to_project: 'ย้ายเข้าโครงการ', move_requested: 'ขอย้ายเข้าโครงการ (ชื่อซ้ำ)', restored: 'กู้คืนงาน',
   relayed: 'ตรวจผ่าน · ส่งต่อแผนก', relayed_back: 'ส่งกลับแผนกก่อนหน้า', relay_added: 'เพิ่มแผนกถัดไป',
   accepted: 'รับงาน', split: 'แตกงาน',
   ack_ok: 'รับทราบงาน', ack_rejected: 'ไม่อนุมัติงาน', ack_changed: 'เปลี่ยนเป็นอนุมัติ', ack_rerequested: 'แก้แล้วขอรับทราบใหม่',

@@ -139,6 +139,8 @@ interface AppDataContextValue {
   handleTaskAction: (taskId: string, action: TaskActionName, body?: TaskActionBody) => Promise<ProjectTaskItem>;
   /** Phase (sql/060): reload tasks after a phase closes/starts (tasks were filed away or created on the server). */
   reloadProjectTasks: () => Promise<void>;
+  /** Pull projects / tasks / meetings / … again now (the same pull the 30s auto-refresh does). */
+  refreshShared: () => void;
   handleTaskCommentCountChange: (taskId: string, commentCount: number) => void;
   handleDeleteProjectTask: (id: string) => Promise<void>;
   changeRequests: ChangeRequest[];
@@ -1115,7 +1117,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setProjectTasks(freshTasks); setProjects(freshProjects);
       return updated;
     }
-    if (action === 'move_to_project') {
+    if (action === 'move_to_project' || action === 'restore') {
       // Its subtasks moved along — reload rather than patch each one.
       setProjectTasks(await fetchProjectTasks());
       return updated;
@@ -1633,14 +1635,27 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // table, ProjectDetail's overview card) is meant to show live task-completion instead, so it's
   // computed once here and overridden on every ProjectRow exposed downstream — a single source of
   // truth, rather than each screen recomputing (or forgetting to recompute) its own done/total.
+  // ผู้บริหารไม่เห็นโครงการร่าง/ไอเดียของคนอื่น (ผู้ใช้ 2569-12-09): an unsubmitted plan isn't theirs to see yet —
+  // it shows up once the owner sends it for approval (รออนุมัติ). Unless they're on it (owner/member/creator).
+  // Its tasks go with it. Display filter only — the server still returns them.
+  const hiddenProjectIds = useMemo(() => {
+    const me = currentUser?.id;
+    if (!me || currentUser?.accountType !== 'executive') return new Set<string>();
+    return new Set(projects.filter((p) => (p.status === 'draft' || p.status === 'idea')
+      && !p.ownerEmployeeIds.includes(me) && !(p.memberEmployeeIds ?? []).includes(me) && p.createdByEmployeeId !== me).map((p) => p.id));
+  }, [projects, currentUser?.id, currentUser?.accountType]);
+  const visibleProjectTasks = useMemo(
+    () => (hiddenProjectIds.size ? projectTasks.filter((t) => !t.projectId || !hiddenProjectIds.has(t.projectId)) : projectTasks),
+    [projectTasks, hiddenProjectIds]
+  );
   const projectsWithComputedProgress = useMemo(
-    () => projects.map((p) => {
+    () => projects.filter((p) => !hiddenProjectIds.has(p.id)).map((p) => {
       const tasksInProject = projectTasks.filter((t) => t.projectId === p.id);
       if (tasksInProject.length === 0) return p;
       const doneCount = tasksInProject.filter((t) => t.status === 'done').length;
       return { ...p, progress: Math.round((doneCount / tasksInProject.length) * 100) };
     }),
-    [projects, projectTasks]
+    [projects, projectTasks, hiddenProjectIds]
   );
 
   const value: AppDataContextValue = {
@@ -1650,7 +1665,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     handleLogout,
     employees,
     projects: projectsWithComputedProgress,
-    projectTasks,
+    projectTasks: visibleProjectTasks,
     documents,
     credentials,
     meetings,
@@ -1678,6 +1693,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     handleUpdateProjectTask,
     handleTaskAction,
     reloadProjectTasks,
+    refreshShared: () => liveRefreshRef.current(),
     handleSetDivisionHeads,
     handleDeactivateEmployee,
     handleReactivateEmployee,

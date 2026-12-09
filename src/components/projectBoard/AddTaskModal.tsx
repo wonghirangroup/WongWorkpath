@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { X, Folder, ListChecks, Users2, Paperclip, Link2, Trash2, Flag, ChevronRight } from 'lucide-react';
+import { X, Folder, ListChecks, Users2, Paperclip, Link2, Trash2, Flag, ChevronRight, ChevronLeft, Tag } from 'lucide-react';
 import { Employee, LinkedDoc, Meeting } from '../../types';
 import { ProjectRow, ProjectTaskItem, ProjectTaskStatus } from './types';
 import { displayName } from '../../lib/people';
@@ -19,6 +19,8 @@ import ThaiDatePicker from '../ThaiDatePicker';
 import { useEscapeToClose } from '../../lib/useEscapeToClose';
 import { useConfirm } from '../../context/ConfirmContext';
 import { useAppData } from '../../context/AppDataContext';
+import { templatesForDivision, useReviewTemplates } from '../../lib/reviewTemplates';
+import { defaultReviewersFor, useReviewerSettings } from '../../lib/reviewerSettings';
 import DeadlineReminderField, { useSavedReminder } from '../DeadlineReminderField';
 import {
   DEFAULT_DEADLINE_REMINDER_DAYS,
@@ -132,6 +134,13 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   // ผู้ตรวจ is never picked for you (2569-11-30) — saving a new task without one opens this list instead.
   const [reviewerOpen, setReviewerOpen] = useState(false);
   const [important, setImportant] = useState(false); // 🚩 ผู้บริหารตรวจด้วย (new tasks)
+  // รูปแบบการส่งงาน (sql/070, ผู้ใช้ 2569-12-09): picked per new task — fills in the reviewers (and 🚩) the admin set; '' = ทั่วไป.
+  const [templateId, setTemplateId] = useState('');
+  // ผู้ตรวจ is pre-filled from ตั้งค่า → ผู้ตรวจงาน until the person changes it themselves.
+  const [reviewerTouched, setReviewerTouched] = useState(false);
+  const [catStep, setCatStep] = useState(true); // ขั้นแรก = เลือกหมวดงาน (new main task only)
+  const reviewerSettings = useReviewerSettings();
+  const { templates: allTemplates } = useReviewTemplates();
   const [relayNext, setRelayNext] = useState<string[]>([]); // ส่งต่อแผนก: ฝ่าย names after the doer's own
   const [reviewerMissing, setReviewerMissing] = useState(false);
   // Submission workflow (lib/taskWorkflow.ts) — '' = the normal ส่งงาน → ผู้ตรวจ loop.
@@ -203,6 +212,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   // a different task would still show whatever the previous open left behind.
   useEffect(() => {
     if (!isOpen) return;
+    setCatStep(true);
     setMode(initialMode === 'meeting' && !editingTask && !parentTask ? 'meeting' : 'task');
     setPickedProjectId('');
     if (editingTask) {
@@ -249,6 +259,8 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
     setReviewerOpen(false);
     setReviewerMissing(false);
     setImportant(false);
+    setTemplateId('');
+    setReviewerTouched(false);
     setRelayNext([]);
     setIsPrivate(defaultPrivate);
     if (standalone) setCreateFolder(false);
@@ -287,6 +299,25 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   // (on the team, or the project has no roster yet; executives don't take tasks). Several people = one task each.
   const meCanDo = !isExecutive && (projectMemberIdSet.size === 0 || projectMemberIdSet.has(currentUserId));
   const doerIds = assigneeIds.length > 0 ? assigneeIds : !isEditing && meCanDo ? [currentUserId] : [];
+  const pickedTemplate = templateId ? (allTemplates ?? []).find((t) => t.id === templateId) : undefined;
+  // หมวดงาน (2569-12-09): just what the task is about — the only thing it still does is 🚩 when the admin set that.
+  const applyTemplate = (id: string) => {
+    setTemplateId(id);
+    const t = id ? (allTemplates ?? []).find((x) => x.id === id) : undefined;
+    setImportant(!!t?.autoFlag);
+  };
+  const tplChoices = templatesForDivision(allTemplates ?? [], employees.find((e) => e.id === currentUserId)?.division);
+  const showCategories = !isEditing && mode === 'task' && !parentTask && !isPrivate && tplChoices.length > 0;
+  // ผู้ใช้ 2569-12-09: pick the หมวด first, then the form (← ย้อน returns here, keeping what was typed).
+  const onCatStep = showCategories && catStep;
+  const pickCategory = (id: string) => { applyTemplate(id); setCatStep(false); };
+  // ผู้ตรวจตั้งต้น: a new main task in a project goes to the project's ผู้แทน, else the executives (ตั้งค่า → ผู้ตรวจงาน).
+  const defaultReviewers = !isEditing && !standalone && !parentTask && mode === 'task'
+    ? defaultReviewersFor(allProjects.find((p) => p.id === effectiveProjectId), reviewerSettings, employees) : [];
+  useEffect(() => {
+    if (!isOpen || reviewerTouched || isEditing || standalone || parentTask) return;
+    setReviewerIds(defaultReviewers.filter((id) => !doerIds.includes(id)));
+  }, [isOpen, reviewerTouched, effectiveProjectId, defaultReviewers.join(','), doerIds.join(',')]);
   // Nobody reviews their own work: whoever does the task is dimmed in the ผู้ตรวจ list.
   const doerTags = Object.fromEntries(doerIds.map((id) => [id, 'คนทำ']));
   // 🚩 ผู้บริหารตรวจด้วย: executives and the project's owners, never on their own task (backend: §6).
@@ -346,13 +377,6 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!isFormValid || isSubmitting) return;
-    // A new task needs a reviewer, picked by a person — the list opens instead of saving.
-    if (mode !== 'meeting' && !editingTask && !standalone && reviewerIds.length === 0) {
-      setReviewerMissing(true);
-      setReviewerOpen(true);
-      return;
-    }
-
     // Only an edit of an existing task asks first — creating a new task/meeting isn't an edit or delete.
     if (mode !== 'meeting' && editingTask && onUpdateTask) {
       const confirmed = await confirm({
@@ -426,7 +450,8 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
               checklist: [],
               parentTaskId: parentTask?.id ?? null,
               ...taskFields,
-              isImportant: canFlag && important && !isPrivate,
+              isImportant: (canFlag && important && !isPrivate) || !!pickedTemplate?.autoFlag,
+              ...(templateId ? { templateId } : {}),
               ...(relayNext.length > 0 && !standalone && !parentTask ? { relayDivisions: relayNext } : {}),
               ...(standalone ? { visibility: isPrivate ? 'private' as const : 'public' as const } : {}),
               assigneeEmployeeIds: ids,
@@ -580,7 +605,11 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
             role="dialog" aria-modal="true" aria-label="เพิ่มงานใหม่" className="relative bg-white rounded-2xl shadow-[0px_12px_36px_-8px_rgba(0,0,0,0.12)] w-full max-w-2xl lg:max-w-6xl mx-4 max-h-[94vh] overflow-hidden flex flex-col"
           >
             <div className="flex justify-between items-center px-6 pt-5 pb-2 shrink-0">
-              <div>
+              <div className="flex items-center gap-2">
+                {showCategories && !onCatStep && (
+                  <button type="button" onClick={() => setCatStep(true)} aria-label="ย้อนไปเลือกหมวดงาน" className="w-8 h-8 -ml-2 rounded-lg grid place-items-center text-ink-3 hover:text-ink hover:bg-soft cursor-pointer"><ChevronLeft size={18} /></button>
+                )}
+                <div>
                 <h3 className="text-[19px] font-bold text-ink">
                   {isEditing
                     ? (editingTask?.parentTaskId ? 'แก้ไขงานย่อย' : 'แก้ไขงาน')
@@ -594,6 +623,8 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                 </h3>
                 {/* Mockup: title only — except a subtask, which names its parent. */}
                 {!isEditing && parentTask && <p className="text-[12.5px] text-ink-3 mt-0.5">งานย่อยของ “{parentTask.title}”</p>}
+                {onCatStep && <p className="text-[12.5px] text-ink-3 mt-0.5">เลือกหมวดงาน</p>}
+                </div>
               </div>
               <button onClick={resetAndClose} aria-label="ปิด" className="text-slate-500 hover:text-slate-800 cursor-pointer" type="button">
                 <X size={18} />
@@ -624,6 +655,30 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
             </div>
             )}
 
+            {onCatStep ? (
+              <div className="flex flex-col flex-1 min-h-0">
+                <div className="flex-1 min-h-0 overflow-y-auto px-6 pt-3 pb-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5" role="radiogroup" aria-label="หมวดงาน">
+                    {[{ id: '', name: 'ทั่วไป', flag: false, dept: null as string | null }, ...tplChoices.map((t) => ({ id: t.id, name: t.name, flag: !!t.autoFlag, dept: t.department }))].map((c) => (
+                      <button key={c.id || 'general'} type="button" role="radio" aria-checked={templateId === c.id} onClick={() => pickCategory(c.id)}
+                        className={`group flex items-start gap-3 rounded-xl border px-4 py-3.5 text-left cursor-pointer transition-colors hover:border-brand hover:bg-brand-soft ${templateId === c.id ? 'border-brand bg-brand-soft' : 'border-line'}`}>
+                        <span className="mt-0.5 w-8 h-8 shrink-0 rounded-lg bg-soft-2 text-ink-3 group-hover:bg-white group-hover:text-brand flex items-center justify-center"><Tag size={16} /></span>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-1.5 min-w-0"><b className="truncate text-[13.5px] font-semibold text-ink">{c.name}</b>{c.dept && <span className="shrink-0 rounded-md bg-soft-2 px-1.5 py-px text-[11px] text-ink-2">{c.dept}</span>}</span>
+                          {c.flag
+                            ? <span className="mt-0.5 inline-flex items-center gap-1 text-[12.5px] text-[#9E3A4B]"><Flag size={11} className="fill-current" />งานสำคัญ · ส่งต่อผู้บริหารตรวจด้วย</span>
+                            : <span className="block mt-0.5 text-[12.5px] text-ink-2">{c.id ? 'งานปกติ' : 'ไม่ระบุหมวด'}</span>}
+                        </span>
+                        <ChevronRight size={16} className="mt-2 shrink-0 text-ink-3 group-hover:text-brand" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2 px-6 py-3.5 border-t border-line shrink-0">
+                  <button type="button" onClick={resetAndClose} className="h-10 px-5 rounded-xl border border-line-2 text-[13.5px] font-semibold text-ink hover:bg-soft cursor-pointer">ยกเลิก</button>
+                </div>
+              </div>
+            ) : (
             <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
               <div className="flex-1 min-h-0 overflow-y-auto px-6 pt-4 pb-1">
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-6 gap-y-3 items-stretch">
@@ -811,6 +866,25 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                           </div>
                         )}
 
+                        {/* รูปแบบการส่งงาน (sql/070): optional, ทั่วไป by default — fills in ผู้ตรวจ (+ 🚩) as the admin set it. */}
+                        {showCategories && (
+                          <div className="sm:col-span-2">
+                            <span className="block mb-1.5 text-[12.5px] font-semibold text-ink">หมวดงาน <span className="font-normal text-ink-3">· ไม่บังคับ</span></span>
+                            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="หมวดงาน">
+                              {tplChoices.map((t) => {
+                                const on = templateId === t.id;
+                                return (
+                                  <button key={t.id} type="button" role="radio" aria-checked={on} onClick={() => applyTemplate(on ? '' : t.id)}
+                                    className={`inline-flex items-center gap-1 h-8 px-3 rounded-full border text-[12.5px] cursor-pointer transition-colors ${on ? 'border-brand bg-brand-soft text-brand-ink font-semibold' : 'border-line-2 text-ink-2 hover:border-ink-3 hover:text-ink'}`}>
+                                    {t.autoFlag && <Flag size={11} className={on ? 'text-[#9E3A4B] fill-current' : 'text-[#9E3A4B]'} />}{t.name}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            {pickedTemplate?.autoFlag && <p className="mt-1 inline-flex items-center gap-1 text-[12px] text-[#9E3A4B]"><Flag size={12} className="fill-current" />ผู้ตรวจผ่านแล้วส่งต่อผู้บริหารตรวจด้วย (ตามหมวดนี้)</p>}
+                          </div>
+                        )}
+
                         {/* ผู้รับผิดชอบ | ผู้ตรวจ — two short boxes side by side; each opens its list over the form. */}
                         <PeoplePicker
                           id="at-assignees"
@@ -825,18 +899,18 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                         />
                         <PeoplePicker
                           id="at-reviewer"
-                          label={<>ผู้ตรวจ{(isEditing || standalone) && <span className="font-normal text-ink-3"> · ไม่บังคับ</span>}</>}
+                          label={<>ผู้ตรวจ<span className="font-normal text-ink-3"> · ไม่บังคับ</span></>}
                           people={[...selectableEmployees(reviewerIds)].sort((a, b) => Number(b.id === currentUserId) - Number(a.id === currentUserId))}
                           value={reviewerIds}
-                          onChange={(ids) => { setReviewerIds(ids); if (ids.length) setReviewerMissing(false); }}
+                          onChange={(ids) => { setReviewerIds(ids); setReviewerTouched(true); if (ids.length) setReviewerMissing(false); }}
                           multiple={reviewerIds.length > 1}
                           meId={currentUserId}
                           disabled={doerTags}
-                          placeholder={standalone ? 'ไม่มีผู้ตรวจ' : 'เลือกผู้ตรวจ'}
+                          placeholder="ไม่มีผู้ตรวจ"
                           open={reviewerOpen}
                           onOpenChange={setReviewerOpen}
                           invalid={reviewerMissing}
-                          headerExtra={canFlag ? (
+                          headerExtra={canFlag && !pickedTemplate?.autoFlag ? (
                             <button type="button" aria-pressed={important} onClick={() => setImportant((v) => !v)}
                               className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-full border text-[12px] font-semibold cursor-pointer transition-colors ${important ? 'border-[#E0566F] bg-[#FBEFF1] text-[#9E3A4B]' : 'border-line-2 text-ink-2 hover:bg-soft'}`}>
                               <Flag size={12} className={important ? 'fill-current' : ''} /> ผู้บริหารตรวจด้วย
@@ -844,6 +918,8 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                           ) : undefined}
                         />
                         {reviewerMissing && <p role="alert" className="sm:col-start-2 -mt-1.5 text-[12px] font-medium text-[#B42318]">กรุณาเลือกผู้ตรวจ</p>}
+                        {defaultReviewers.length > 0 && !reviewerTouched && reviewerIds.length > 0 && <p className="sm:col-start-2 -mt-1.5 text-[12px] text-ink-3">ตามที่ตั้งไว้ใน ตั้งค่า → ผู้ตรวจงาน · เปลี่ยนได้</p>}
+                        {!standalone && !isEditing && reviewerIds.length === 0 && <p className="sm:col-start-2 -mt-1.5 text-[12px] text-ink-3">ไม่มีผู้ตรวจ = คนทำปิดงานเองได้</p>}
 
                         {/* ส่งต่อแผนก (server migration 058): the doer's ฝ่าย first, then the next ones. Once a ฝ่าย's reviewer
                             passes it, it goes to the next ฝ่าย's head (or deputy) — only ฝ่าย with one can be picked. */}
@@ -1201,6 +1277,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                 </button>
               </div>
             </form>
+            )}
           </motion.div>
         </motion.div>
       )}

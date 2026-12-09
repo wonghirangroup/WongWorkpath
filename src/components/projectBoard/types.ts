@@ -132,6 +132,7 @@ export interface ProjectTaskItem {
   commentCount?: number;
   // วงจรงาน ขั้น 1 (server migration 052): 🚩 = after the reviewer passes it, the executive approves it.
   isImportant?: boolean;
+  templateId?: string; // รูปแบบการส่งงานที่งานนี้ใช้ (sql/070) ว่าง = ทั่วไป
   // งานเดี่ยว only: ส่วนตัว = seen by its creator and doer alone (server-filtered).
   visibility?: 'public' | 'private';
   // While status is 'review': 1 = waiting on the reviewer, 2 = waiting on the executive.

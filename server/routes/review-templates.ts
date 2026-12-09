@@ -12,6 +12,8 @@ import { isSuperadminActor } from '../lib/ownership.ts';
 export const reviewTemplatesRouter = Router();
 
 type Step = { label: string; role: 'work' | 'review' };
+const REVIEWER_MODES = ['pick', 'none', 'head', 'fixed'] as const;
+type ReviewerMode = typeof REVIEWER_MODES[number];
 const MAX_STEPS = 5;
 
 function toDto(r: RowDataPacket) {
@@ -24,6 +26,11 @@ function toDto(r: RowDataPacket) {
     steps,
     isDefault: Boolean(r.is_default),
     projectCount: Number(r.project_count ?? 0),
+    // เลือกตอนเพิ่มงาน (sql/070): who reviews + 🚩 automatically. NULL mode = the person adding the task picks.
+    reviewerMode: (REVIEWER_MODES as readonly string[]).includes(r.reviewer_mode) ? r.reviewer_mode as ReviewerMode : 'pick',
+    reviewerIds: (() => { try { return r.reviewer_ids ? JSON.parse(r.reviewer_ids) as string[] : []; } catch { return []; } })(),
+    autoFlag: Boolean(Number(r.auto_flag ?? 0)),
+    taskCount: Number(r.task_count ?? 0),
   };
 }
 
@@ -49,7 +56,8 @@ async function isExecutive(actorId: string | undefined): Promise<boolean> {
   return ['executive', 'admin', 'superadmin'].includes(row?.account_type);
 }
 
-const SELECT = `SELECT t.*, (SELECT COUNT(*) FROM project p WHERE p.template_id = t.id) AS project_count FROM review_template t`;
+const SELECT = `SELECT t.*, (SELECT COUNT(*) FROM project p WHERE p.template_id = t.id) AS project_count,
+  (SELECT COUNT(*) FROM project_task pt WHERE pt.template_id = t.id AND pt.status <> 'cancelled') AS task_count FROM review_template t`;
 
 async function readOne(id: string) {
   const [[row]] = await pool.query<RowDataPacket[]>(`${SELECT} WHERE t.id = ?`, [id]);
@@ -66,7 +74,8 @@ reviewTemplatesRouter.get('/', async (_req, res) => {
   }
 });
 
-async function readBody(body: unknown): Promise<{ name: string; department: string | null; steps: Step[] } | string> {
+type Body = { name: string; department: string | null; steps: Step[]; reviewerMode: ReviewerMode; reviewerIds: string[]; autoFlag: boolean };
+async function readBody(body: unknown): Promise<Body | string> {
   const b = (body ?? {}) as Record<string, unknown>;
   const name = typeof b.name === 'string' ? b.name.trim().slice(0, 120) : '';
   if (!name) return 'กรุณาตั้งชื่อแม่แบบ';
@@ -77,7 +86,17 @@ async function readBody(body: unknown): Promise<{ name: string; department: stri
   }
   const steps = cleanSteps(b.steps);
   if (typeof steps === 'string') return steps;
-  return { name, department, steps };
+  const reviewerMode: ReviewerMode = (REVIEWER_MODES as readonly string[]).includes(b.reviewerMode as string) ? b.reviewerMode as ReviewerMode : 'pick';
+  let reviewerIds: string[] = [];
+  if (reviewerMode === 'fixed') {
+    const ids = Array.isArray(b.reviewerIds) ? [...new Set(b.reviewerIds.filter((x): x is string => typeof x === 'string' && !!x))].slice(0, 10) : [];
+    if (ids.length) {
+      const [rows] = await pool.query<RowDataPacket[]>('SELECT e.id FROM employee e LEFT JOIN login l ON l.employee_id = e.id WHERE e.id IN (?) AND COALESCE(l.is_active, 1) = 1', [ids]);
+      reviewerIds = ids.filter((id) => rows.some((r) => r.id === id));
+    }
+    if (!reviewerIds.length) return 'กรุณาเลือกผู้ตรวจ';
+  }
+  return { name, department, steps, reviewerMode, reviewerIds, autoFlag: b.autoFlag === true };
 }
 
 reviewTemplatesRouter.post('/', async (req, res) => {
@@ -87,8 +106,8 @@ reviewTemplatesRouter.post('/', async (req, res) => {
     if (typeof data === 'string') return res.status(400).json({ message: data });
     const id = `tpl-${randomUUID().slice(0, 8)}`;
     const now = nowBangkokDateTime();
-    await pool.query('INSERT INTO review_template (id, name, department, steps, is_default, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?)',
-      [id, data.name, data.department, JSON.stringify(data.steps), req.actorId, now, now]);
+    await pool.query('INSERT INTO review_template (id, name, department, steps, is_default, created_by, created_at, updated_at, reviewer_mode, reviewer_ids, auto_flag) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)',
+      [id, data.name, data.department, JSON.stringify(data.steps), req.actorId, now, now, data.reviewerMode, data.reviewerIds.length ? JSON.stringify(data.reviewerIds) : null, data.autoFlag ? 1 : 0]);
     res.status(201).json(await readOne(id));
   } catch (err) {
     console.error('POST /api/review-templates failed:', err);
@@ -102,8 +121,8 @@ reviewTemplatesRouter.put('/:id', async (req, res) => {
     if (!(await isExecutive(req.actorId)) && !(await isSuperadminActor(req.actorId))) return res.status(403).json({ message: 'เฉพาะแอดมินเท่านั้นที่แก้แม่แบบได้' });
     const data = await readBody(req.body);
     if (typeof data === 'string') return res.status(400).json({ message: data });
-    const [result] = await pool.query<ResultSetHeader>('UPDATE review_template SET name = ?, department = ?, steps = ?, updated_at = ? WHERE id = ?',
-      [data.name, data.department, JSON.stringify(data.steps), nowBangkokDateTime(), req.params.id]);
+    const [result] = await pool.query<ResultSetHeader>('UPDATE review_template SET name = ?, department = ?, steps = ?, reviewer_mode = ?, reviewer_ids = ?, auto_flag = ?, updated_at = ? WHERE id = ?',
+      [data.name, data.department, JSON.stringify(data.steps), data.reviewerMode, data.reviewerIds.length ? JSON.stringify(data.reviewerIds) : null, data.autoFlag ? 1 : 0, nowBangkokDateTime(), req.params.id]);
     if (!result.affectedRows) return res.status(404).json({ message: 'ไม่พบแม่แบบนี้' });
     res.json(await readOne(req.params.id));
   } catch (err) {
@@ -121,6 +140,8 @@ reviewTemplatesRouter.delete('/:id', async (req, res) => {
     if (t.isDefault) return res.status(409).json({ message: 'ลบแม่แบบค่าเริ่มต้นไม่ได้' });
     if (t.projectCount > 0) return res.status(409).json({ message: `ลบไม่ได้ มีโครงการใช้อยู่ ${t.projectCount} โครงการ` });
     await pool.query('DELETE FROM review_template WHERE id = ?', [req.params.id]);
+    // tasks that used it go back to ทั่วไป (their reviewers stay as they are)
+    await pool.query('UPDATE project_task SET template_id = NULL WHERE template_id = ?', [req.params.id]);
     res.status(204).end();
   } catch (err) {
     console.error('DELETE /api/review-templates/:id failed:', err);

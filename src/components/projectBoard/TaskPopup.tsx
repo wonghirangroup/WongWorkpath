@@ -28,6 +28,8 @@ import PeoplePicker from '../ui/PeoplePicker';
 import { formatThaiDateShort } from '../../lib/datetime';
 import { AckChip } from './TaskAck';
 import { CompanyTags } from '../ui/CompanyTags';
+import MoveTaskDialog from './MoveTaskDialog';
+import { useReviewTemplates } from '../../lib/reviewTemplates';
 import { preloadTaskDetail } from '../../lib/taskDetailCache';
 
 // The one task popup (mockup 2569-11-30). Header: เลขงาน · โปรเจกต์ · small tags, the title, then the status
@@ -100,6 +102,8 @@ export default function TaskPopup() {
   const [date, setDate] = useState('');
   const [pickId, setPickId] = useState<string[]>([]);
   const [moveTo, setMoveTo] = useState('');
+  const [moveOpen, setMoveOpen] = useState(false);
+  const { templates: reviewTemplates } = useReviewTemplates();
   const [requests, setRequests] = useState<TaskRequest[]>([]);
   const confirm = useConfirm();
   const keys = useTaskKeys();
@@ -181,8 +185,10 @@ export default function TaskPopup() {
         setFormError(err instanceof ApiError ? err.message : 'ทำรายการไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
       } finally { setBusy(false); }
     };
-    const pendingExt = requests.find((r) => r.kind === 'extension' && r.status === 'pending');
-    const pendingGive = requests.find((r) => r.kind === 'give_back' && r.status === 'pending');
+    // Requests left open on a task that's already finished (closed before this fix) aren't shown.
+    const closed = task.status === 'done';
+    const pendingExt = closed ? undefined : requests.find((r) => r.kind === 'extension' && r.status === 'pending');
+    const pendingGive = closed ? undefined : requests.find((r) => r.kind === 'give_back' && r.status === 'pending');
     const team = project ? Array.from(new Set([...project.ownerEmployeeIds, ...project.memberEmployeeIds])) : employees.map((e) => e.id);
     // ส่งต่อแผนก: the leg's head hands it to someone in their own ฝ่าย — who joins the project by themselves.
     const relayLegs = task.relayLeg !== undefined ? task.relayLegs ?? [] : [];
@@ -192,10 +198,10 @@ export default function TaskPopup() {
       : pick(team).filter((e) => e.accountType !== 'executive' || !project);
     const lastDivision = relayLegs.length ? relayLegs[relayLegs.length - 1].division : byId.get(task.assigneeEmployeeIds[0] ?? '')?.division ?? '';
     const relayChoices = orgDivisions.filter((d) => (d.headEmployeeId || d.deputyEmployeeId) && d.name !== lastDivision);
-    const myProjects = projects.filter((p) => !['completed', 'cancelled'].includes(p.status) && (isExec || p.ownerEmployeeIds.includes(me) || p.memberEmployeeIds.includes(me)));
     const done = task.status === 'done';
     const projectActions = actions && actions.projectId === task.projectId ? actions : null;
     const fromExec = byId.get(task.creatorEmployeeId ?? '')?.accountType === 'executive';
+    const templateName = task.templateId ? reviewTemplates?.find((x) => x.id === task.templateId)?.name : undefined;
     const toggle = (i: number) => {
       const next = chk.map((c, j) => (j === i ? { ...c, done: !c.done } : c));
       void handleUpdateProjectTask(task.id, { checklist: next });
@@ -215,7 +221,7 @@ export default function TaskPopup() {
       ] : []),
       ...(!done && (manages || isSuper) ? [{ key: 'reassign', label: 'เปลี่ยนคนทำ', Icon: UserRoundCog, onClick: () => openForm('reassign') }] : []),
       ...(standalone && isCreator && task.visibility === 'private' ? [{ key: 'public', label: 'เปลี่ยนเป็นสาธารณะ', Icon: Globe, onClick: () => { void run('make_public', {}, 'เปลี่ยนเป็นสาธารณะแล้ว'); } }] : []),
-      ...(standalone && isCreator && !task.parentTaskId ? [{ key: 'move', label: 'ย้ายเข้าโครงการ', Icon: FolderInput, onClick: () => openForm('move') }] : []),
+      ...(standalone && isCreator && !task.parentTaskId ? [{ key: 'move', label: 'ย้ายเข้าโครงการ', Icon: FolderInput, onClick: () => setMoveOpen(true) }] : []),
       ...(!done && !standalone && !task.parentTaskId && (isAssignee || isReviewer || manages) ? [{ key: 'relay', label: 'ส่งต่อให้แผนกอื่น', Icon: Share2, onClick: () => openForm('relay') }] : []),
       ...(!done && (task.relayLeg ?? 0) > 0 && (isAssignee || isReviewer || isExec) ? [{ key: 'relay_back', label: 'ส่งกลับแผนกก่อนหน้า', Icon: Undo2, onClick: () => openForm('relay_back') }] : []),
       ...(done && (isReviewer || isExec) ? [{ key: 'reopen', label: 'เปิดงานใหม่', Icon: RotateCcw, onClick: () => setReopening(true) }] : []),
@@ -259,6 +265,7 @@ export default function TaskPopup() {
               {project && <CompanyTags ids={project.companyIds} />}
               {parent && <><span aria-hidden>·</span><button type="button" onClick={() => openTaskPopup(parent.id)} className="hover:text-ink cursor-pointer truncate">งานหลัก: {parent.title}</button></>}
               {task.visibility === 'private' && <span className="ml-1 px-1.5 rounded-md bg-soft-2 text-ink-2 text-[11.5px] font-semibold">ส่วนตัว</span>}
+              {templateName && <span className="ml-1 px-1.5 rounded-md bg-soft-2 text-ink-2 text-[11.5px] font-semibold" title="หมวดงาน">{templateName}</span>}
               {fromExec && <span className="ml-1 px-1.5 rounded-md bg-brand-soft text-brand-ink text-[11.5px] font-semibold">จากผู้บริหาร</span>}
               {isImportant(task) && <span className="px-1.5 rounded-md border border-[#F3C1C8] bg-[#FDF2F3] text-[#B42318] text-[11.5px] font-semibold">สำคัญ</span>}
               <AckChip task={task} />
@@ -347,13 +354,13 @@ export default function TaskPopup() {
               })}
             </section>
           )}
+          {moveOpen && <MoveTaskDialog taskId={task.id} onClose={() => setMoveOpen(false)} onDone={setNotice} />}
           {form && form !== 'reopen' && (() => {
             const cfg = {
               ext: { title: 'ขอเลื่อนกำหนดส่ง', need: 'เหตุผล', ok: !!date && !!reason.trim(), btn: 'ส่งคำขอ', go: () => run('request_extension', { date, note: reason.trim() }, 'ส่งคำขอเลื่อนแล้ว') },
               give: { title: 'ขอคืนงาน', need: 'เหตุผล', ok: !!reason.trim(), btn: 'ส่งคำขอ', go: () => run('request_give_back', { note: reason.trim() }, 'ส่งคำขอคืนงานแล้ว') },
               reassign: { title: 'เปลี่ยนคนทำ', need: '', ok: pickId.length === 1, btn: 'เปลี่ยนคนทำ', go: () => run('reassign', { to: pickId[0] }, 'เปลี่ยนคนทำแล้ว') },
               cancel: { title: 'ลบงาน · เก็บประวัติไว้', need: 'เหตุผล', ok: !!reason.trim(), btn: 'ลบงาน', go: () => run('cancel', { note: reason.trim() }, 'ลบงานแล้ว') },
-              move: { title: 'ย้ายเข้าโครงการ', need: '', ok: !!moveTo, btn: 'ย้าย', go: () => run('move_to_project', { projectId: moveTo }, 'ย้ายเข้าโครงการแล้ว') },
               decline_ext: { title: 'ไม่อนุมัติเลื่อนกำหนดส่ง', need: 'เหตุผล', ok: !!reason.trim(), btn: 'ยืนยัน', go: () => run('decide_extension', { approve: false, note: reason.trim() }, 'แจ้งผลแล้ว') },
               split: { title: 'แตกงานให้ทีม', need: '', ok: splitOk, btn: `สร้าง ${splitRows.length} งานย่อย`,
                 go: () => run('split', { items: splitRows.map((r) => ({ title: r.title.trim(), assigneeId: r.ids[0], important: r.important })) }, `สร้าง ${splitRows.length} งานย่อยแล้ว · คุณเป็นผู้ตรวจ`) },
@@ -370,12 +377,6 @@ export default function TaskPopup() {
                 )}
                 {form === 'reassign' && <PeoplePicker id="reassign-to" label="คนทำคนใหม่" people={teamPeople} value={pickId} onChange={setPickId} placeholder="เลือกคน" meId={me}
                   disabled={Object.fromEntries([...task.assigneeEmployeeIds.map((id) => [id, 'คนทำอยู่']), ...((task.reviewerEmployeeIds ?? []).length === 1 ? [[task.reviewerEmployeeIds![0], 'ผู้ตรวจ']] : [])])} />}
-                {form === 'move' && (
-                  <select value={moveTo} onChange={(e) => setMoveTo(e.target.value)} aria-label="โครงการ" className="h-10 w-full rounded-[10px] border border-line-2 bg-white px-3 text-[13.5px] text-ink focus:outline-none focus:border-brand">
-                    <option value="">เลือกโครงการ…</option>
-                    {myProjects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
-                  </select>
-                )}
                 {form === 'split' && (
                   <div className="space-y-2">
                     {splitRows.map((r, i) => {

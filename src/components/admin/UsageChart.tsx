@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { AuditLog } from '../../types';
+import type { AuditLog, Employee } from '../../types';
 
 // ภาพรวมระบบ → การใช้งานระบบ 30 วัน (ผู้ใช้ 2569-12-08, ไอเดียจาก dashboard ตัวอย่าง "อัตราการใช้งานรายวัน"):
 // one series of thin bars — คนที่ใช้งาน (distinct people with any logged action that day, sign-ins included) or
@@ -11,28 +11,35 @@ const label = (iso: string) => `${Number(iso.slice(8, 10))} ${TH_MONTH[Number(is
 // Bangkok calendar date, i days ago.
 const dayIso = (i: number) => new Date(Date.now() + 7 * 3600_000 - i * 86400_000).toISOString().slice(0, 10);
 
-export function usageByDay(logs: AuditLog[]) {
+// One person = one account. Older entries (sign-in/out sent by the page) carry only the name, not the
+// account id — so names are matched back to the account (nickname or full name) and old ids of
+// accounts that no longer exist fall back to the name. Otherwise the same person counts twice.
+export function usageByDay(logs: AuditLog[], employees: Employee[] = []) {
+  const ids = new Set(employees.map((e) => e.id));
+  const byName = new Map<string, string>();
+  for (const e of employees) { if (e.name) byName.set(e.name, e.id); if (e.nickname && !byName.has(e.nickname)) byName.set(e.nickname, e.id); }
+  const who = (l: AuditLog) => (l.actorId && ids.has(l.actorId) ? l.actorId : byName.get(l.user) ?? l.actorId ?? l.user);
   const people = new Map<string, Set<string>>();
   const actions = new Map<string, number>();
   for (const l of logs) {
     const d = l.timestamp.slice(0, 10);
     if (!people.has(d)) people.set(d, new Set());
-    people.get(d)!.add(l.actorId || l.user);
+    people.get(d)!.add(who(l));
     if (!/^(LOGIN|LOGOUT)/.test(l.action)) actions.set(d, (actions.get(d) ?? 0) + 1);
   }
   return { people, actions };
 }
 
-export default function UsageChart({ logs }: { logs: AuditLog[] }) {
+export default function UsageChart({ logs, employees }: { logs: AuditLog[]; employees: Employee[] }) {
   const [mode, setMode] = useState<Mode>('people');
   const [hover, setHover] = useState<number | null>(null);
   const days = useMemo(() => {
-    const { people, actions } = usageByDay(logs);
+    const { people, actions } = usageByDay(logs, employees);
     return Array.from({ length: DAYS }, (_, k) => {
       const d = dayIso(DAYS - 1 - k);
       return { d, people: people.get(d)?.size ?? 0, actions: actions.get(d) ?? 0 };
     });
-  }, [logs]);
+  }, [logs, employees]);
   const vals = days.map((x) => x[mode]);
   const max = Math.max(1, ...vals);
   const top = Math.max(4, Math.ceil(max / 4) * 4); // a round axis top, 4 gridlines

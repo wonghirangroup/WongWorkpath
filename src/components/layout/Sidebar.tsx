@@ -31,7 +31,7 @@ export const NAV_ITEMS: { id: string; label: string; icon: LucideIcon }[] = [
   { id: 'employees', label: 'จัดการพนักงาน', icon: Users },
   { id: 'org', label: 'โครงสร้างองค์กร', icon: Network },
   { id: 'logs', label: 'บันทึกกิจกรรม', icon: ScrollText },
-  { id: 'flows', label: 'รูปแบบการส่งงาน', icon: ListOrdered },
+  { id: 'flows', label: 'หมวดงาน', icon: ListOrdered },
   // Open to every account type and never restrictable per-account (see RESTRICTABLE_NAV_ITEMS in
   // EmployeeFormShared.tsx) — it's where everyone manages their own account.
   { id: 'settings', label: 'การตั้งค่า', icon: Settings },

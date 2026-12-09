@@ -4,7 +4,7 @@ import { pool, withTransaction } from '../db.ts';
 import { nowBangkokDateTime, formatThaiDateShort, daysUntilBangkokDate } from '../lib/datetime.ts';
 import { customStatusIds } from './project-custom-statuses.ts';
 import { customTypeIds } from './project-custom-types.ts';
-import { isOwner, isExecutiveActor, isProjectDeleterActor, resolveValidOwnerIds, canOverrideActor, isProjectDelegate, parseDelegatePerms, DELEGATE_PERMS } from '../lib/ownership.ts';
+import { isOwner, isExecutiveActor, isProjectDeleterActor, resolveValidOwnerIds, canOverrideActor, hasExecutiveOwner, isProjectDelegate, parseDelegatePerms, DELEGATE_PERMS } from '../lib/ownership.ts';
 import { newId } from '../lib/ids.ts';
 import { projectStatusChangeError } from '../lib/projectApproval.ts';
 import { sanitizeCompanyIds } from './companies.ts';
@@ -210,7 +210,11 @@ projectsRouter.post('/', async (req, res) => {
   try {
     const requested = (await isValidProjectStatus(p.status)) ? p.status : 'draft';
     // อนุมัติโครงการ (sql/056): only an executive's project starts approved; anyone else's starts as ร่าง/ไอเดีย.
-    const status = (await isExecutiveActor(req.actorId)) ? requested : requested === 'idea' ? 'idea' : 'draft';
+    // An executive among the main owners counts as approved too (ผู้ใช้ 2569-12-08) — a ร่าง starts right away, a ไอเดีย stays one.
+    const execOwned = await hasExecutiveOwner(ownerEmployeeIds);
+    const status = (await isExecutiveActor(req.actorId)) ? requested
+      : execOwned ? (requested === 'idea' ? 'idea' : ['draft', 'pending_review'].includes(requested) ? 'in_progress' : requested)
+      : requested === 'idea' ? 'idea' : 'draft';
     const type = (await isValidProjectType(p.type)) ? p.type : null;
     const code = await generateProjectCode(abbreviation, type);
     // Server-generated. (An older browser tab may still send its own id along with a folder it made

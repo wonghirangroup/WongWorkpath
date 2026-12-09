@@ -87,3 +87,12 @@ export async function isProjectDelegate(projectId: string | null | undefined, ac
   const [[p]] = await pool.query<RowDataPacket[]>('SELECT approval_delegate_id, delegate_perms FROM project WHERE id = ?', [projectId]);
   return !!p && p.approval_delegate_id === actorId && parseDelegatePerms(p.delegate_perms).includes(perm);
 }
+
+// ผู้บริหารเป็นผู้รับผิดชอบหลักของโครงการ (ผู้ใช้ 2569-12-08) = the project needs no executive approval to start —
+// whichever owner presses "เริ่มโครงการ". True when any of these ids is an active executive.
+export async function hasExecutiveOwner(ownerIds: string[]): Promise<boolean> {
+  if (ownerIds.length === 0) return false;
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT e.id FROM employee e LEFT JOIN login l ON l.employee_id = e.id WHERE e.id IN (?) AND e.account_type = 'executive' AND COALESCE(l.is_active, 1) = 1 LIMIT 1`, [ownerIds]);
+  return rows.length > 0;
+}

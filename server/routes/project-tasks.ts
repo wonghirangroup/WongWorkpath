@@ -33,6 +33,7 @@ interface ProjectTaskRowDb extends RowDataPacket {
   blocked_reason: string | null;
   parent_task_id: string | null;
   is_important: number;
+  template_id?: string | null;
   visibility: string;
   review_stage: number;
   from_executive_id: string | null;
@@ -127,6 +128,7 @@ function toProjectTask(r: ProjectTaskRowDb) {
     execOk: r.exec_ok === 'wait' || r.exec_ok === 'ok' || r.exec_ok === 'no' ? r.exec_ok : undefined,
     execOkReason: r.exec_ok_reason ?? undefined,
     execOkBy: r.exec_ok_by ?? undefined,
+    templateId: r.template_id ?? undefined,
     // How many of this task's comments the CURRENT viewer hasn't seen yet (not the thread's total
     // size) — see the unread_comment_count subquery below and task_comment_read's own comment.
     commentCount: Number(r.unread_comment_count ?? 0),
@@ -139,7 +141,7 @@ function toProjectTask(r: ProjectTaskRowDb) {
 // always resolves unambiguously regardless of how many rows (one or the whole table) it selects.
 // No task_comment_read row for this employee+task = they've never opened it, so every comment in it
 // still counts (the '1970-01-01' fallback is older than anything real).
-const SELECT_FIELDS = `id, project_id, title, description, status, priority, assignee_employee_ids, reviewer_employee_ids, creator_employee_id, start_date, due_date, due_time, progress, checklist, submission_note, submission_file_ids, review_note, blocked_reason, parent_task_id, is_important, review_stage, from_executive_id, visibility, relay_legs, relay_leg, accepted_at, phase_no, ack_status, ack_head_id, ack_reason, ack_at, exec_ok, exec_ok_reason, exec_ok_by,
+const SELECT_FIELDS = `id, project_id, title, description, status, priority, assignee_employee_ids, reviewer_employee_ids, creator_employee_id, start_date, due_date, due_time, progress, checklist, submission_note, submission_file_ids, review_note, blocked_reason, parent_task_id, is_important, review_stage, from_executive_id, visibility, relay_legs, relay_leg, accepted_at, phase_no, ack_status, ack_head_id, ack_reason, ack_at, exec_ok, exec_ok_reason, exec_ok_by, template_id,
   (SELECT COUNT(*) FROM task_comment tc WHERE tc.task_id = project_task.id
      AND tc.created_at > COALESCE((SELECT tcr.last_read_at FROM task_comment_read tcr WHERE tcr.employee_id = ? AND tcr.task_id = project_task.id), '1970-01-01 00:00:00')
   ) AS unread_comment_count`;
@@ -167,6 +169,67 @@ export async function recomputeAncestorStatuses(startParentId: string): Promise<
     pid = parentRow.parent_task_id;
   }
 }
+
+// คำขอย้ายงานเข้าโครงการที่ชื่อซ้ำ — pending ones I may decide (creator of the existing task / executive) or that I sent.
+projectTasksRouter.get('/move-requests', async (req, res) => {
+  try {
+    const me = req.actorId as string;
+    const exec = await isExecutiveActor(me);
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT r.id, r.task_id, r.requester_id, r.reason, r.created_at, r.target_project_id, r.target_task_id,
+              t.title AS task_title, d.title AS target_title, d.creator_employee_id AS target_creator, p.title AS project_title
+       FROM task_request r JOIN project_task t ON t.id = r.task_id
+       LEFT JOIN project_task d ON d.id = r.target_task_id LEFT JOIN project p ON p.id = r.target_project_id
+       WHERE r.kind = 'move' AND r.status = 'pending' ORDER BY r.created_at`);
+    res.json(rows.filter((r) => exec || r.target_creator === me || r.requester_id === me).map((r) => ({
+      id: r.id, taskId: r.task_id, taskTitle: r.task_title, requesterId: r.requester_id, reason: r.reason, createdAt: r.created_at,
+      projectId: r.target_project_id, projectTitle: r.project_title, targetTaskId: r.target_task_id, targetTitle: r.target_title,
+      canDecide: exec || r.target_creator === me,
+    })));
+  } catch (err) {
+    if ((err as { code?: string }).code === 'ER_BAD_FIELD_ERROR') return res.json([]);
+    console.error('GET /api/project-tasks/move-requests failed:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
+  }
+});
+projectTasksRouter.post('/move-requests/:rid/decide', async (req, res) => {
+  const me = req.actorId as string;
+  const choice = req.body?.choice;
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+  if (!['replace', 'copy', 'reject'].includes(choice)) return res.status(400).json({ message: 'กรุณาเลือก ย้ายทับ / เก็บทั้งคู่ / ไม่ย้าย' });
+  try {
+    const [[r]] = await pool.query<RowDataPacket[]>(`SELECT * FROM task_request WHERE id = ? AND kind = 'move'`, [req.params.rid]);
+    if (!r) return res.status(404).json({ message: 'ไม่พบคำขอนี้' });
+    if (r.status !== 'pending') return res.status(409).json({ message: 'คำขอนี้ตัดสินไปแล้ว' });
+    const exec = await isExecutiveActor(me);
+    const [[dup]] = await pool.query<RowDataPacket[]>('SELECT id, title, creator_employee_id, status, assignee_employee_ids, parent_task_id FROM project_task WHERE id = ?', [r.target_task_id]);
+    if (!exec && dup?.creator_employee_id !== me) return res.status(403).json({ message: 'เฉพาะคนสร้างงานเดิมหรือผู้บริหาร' });
+    const [[t]] = await pool.query<RowDataPacket[]>('SELECT id, project_id, status, creator_employee_id, visibility, parent_task_id, ack_status, exec_ok, title FROM project_task WHERE id = ?', [r.task_id]);
+    const close = async (status: string) => pool.query('UPDATE task_request SET status = ?, decided_by = ?, decided_at = ?, decision_note = ? WHERE id = ?', [status, me, nowBangkokDateTime(), note || choice, r.id]);
+    if (choice === 'reject') {
+      await close('rejected');
+      await notifyTask([r.requester_id], me, 'ไม่อนุมัติย้ายงานเข้าโครงการ', `งาน "${t?.title ?? ''}"${note ? `: ${note}` : ''}`, r.target_project_id, 'warning');
+      return res.json({ ok: true });
+    }
+    if (!t || t.status === 'cancelled') { await close('withdrawn'); return res.status(409).json({ message: 'งานที่ขอย้ายถูกลบไปแล้ว' }); }
+    // Checked again as the requester: the task may have moved, the project closed, or they left the team since.
+    const chk = await moveCheck(t, r.target_project_id, t.creator_employee_id, await isExecutiveActor(t.creator_employee_id));
+    if ('error' in chk) { await close('withdrawn'); return res.status(chk.status).json({ message: chk.error }); }
+    const live = dup && dup.status !== 'cancelled' && dup.title.trim().toLowerCase() === t.title.trim().toLowerCase();
+    if (live && choice === 'replace') await replaceTask(dup, me, t.title);
+    const set = await moveFields(t, chk.p, me);
+    if (live && choice === 'copy') set.title = copyTitle(t.title);
+    set.updated_at = nowBangkokDateTime();
+    await pool.query(`UPDATE project_task SET ${Object.keys(set).map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, [...Object.values(set), t.id]);
+    await logTaskEvent(t.id, me, 'moved_to_project', choice === 'replace' ? 'ย้ายทับงานเดิม' : 'เก็บทั้งคู่');
+    await close('approved');
+    await notifyTask([r.requester_id], me, 'ย้ายงานเข้าโครงการแล้ว', `งาน "${t.title}" เข้าโครงการ "${chk.p.title}" แล้ว · ${choice === 'replace' ? 'แทนที่งานเดิม' : 'เก็บทั้งคู่ (สำเนา)'}`, chk.p.id, 'success');
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('POST /api/project-tasks/move-requests/:rid/decide failed:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
+  }
+});
 
 // ลบแล้ว (H2): tasks deleted with their history kept — read-only, newest first, same visibility rule.
 projectTasksRouter.get('/cancelled', async (req, res) => {
@@ -323,7 +386,13 @@ projectTasksRouter.post('/', async (req, res) => {
   const assigneeIds = sanitizeIds(t.assigneeEmployeeIds);
   const reviewerIds = sanitizeIds(t.reviewerEmployeeIds);
   const parentTaskId = typeof t.parentTaskId === 'string' && t.parentTaskId ? t.parentTaskId : null;
-  const isImportant = t.isImportant === true;
+  let isImportant = t.isImportant === true;
+  // รูปแบบการส่งงาน (sql/070): which one this task uses — its 🚩 rule is applied here, reviewers come filled in by the form.
+  let templateId: string | null = null;
+  if (typeof t.templateId === 'string' && t.templateId) {
+    const [[tpl]] = await pool.query<RowDataPacket[]>('SELECT id, auto_flag FROM review_template WHERE id = ?', [t.templateId]);
+    if (tpl) { templateId = tpl.id; if (Number(tpl.auto_flag)) isImportant = true; }
+  }
 
   try {
     const fromExecutiveId = (await isExecutiveActor(req.actorId)) && !assigneeIds.includes(req.actorId as string) ? req.actorId : null;
@@ -356,15 +425,15 @@ projectTasksRouter.post('/', async (req, res) => {
     await pool.query(
       `INSERT INTO project_task
          (id, project_id, title, description, status, priority, assignee_employee_ids, reviewer_employee_ids,
-          creator_employee_id, start_date, due_date, due_time, progress, checklist, parent_task_id, is_important, from_executive_id, visibility, relay_legs, relay_leg, ack_status, ack_head_id, ack_at, exec_ok, exec_ok_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          creator_employee_id, start_date, due_date, due_time, progress, checklist, parent_task_id, is_important, from_executive_id, visibility, relay_legs, relay_leg, ack_status, ack_head_id, ack_at, exec_ok, exec_ok_at, template_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id, projectId, t.title.trim(), t.description?.trim() || null, status, priority,
         assigneeIds.length ? JSON.stringify(assigneeIds) : null, reviewerIds.length ? JSON.stringify(reviewerIds) : null,
         req.actorId, t.startDate || null, t.dueDate || null, t.dueTime || null, t.progress ?? 0,
         checklist.length ? JSON.stringify(checklist) : null, parentTaskId, isImportant && visibility === 'public' ? 1 : 0, fromExecutiveId, visibility,
         relayLegs ? JSON.stringify(relayLegs) : null, relayLegs ? 0 : null,
-        ackHead ? 'wait' : null, ackHead, ackHead ? now : null, execGate ? 'wait' : null, execGate ? now : null, now, now,
+        ackHead ? 'wait' : null, ackHead, ackHead ? now : null, execGate ? 'wait' : null, execGate ? now : null, templateId, now, now,
       ]
     );
     // ระยะเวลาการทำงาน: who the task went to, so the waiting clock knows whose it is.
@@ -512,7 +581,7 @@ export async function logTaskEvent(taskId: string, actorId: string | undefined |
 }
 
 const ACTIONS = ['start', 'submit', 'withdraw', 'pass', 'approve', 'send_back', 'reopen', 'flag', 'unflag', 'close_self',
-  'cancel', 'reassign', 'request_extension', 'decide_extension', 'request_give_back', 'decide_give_back', 'make_public', 'move_to_project', 'add_relay', 'relay_back', 'accept', 'split', 'ack', 'ack_reject', 'ack_rerequest', 'exec_ok', 'exec_reject', 'exec_rerequest'] as const;
+  'cancel', 'reassign', 'request_extension', 'decide_extension', 'request_give_back', 'decide_give_back', 'make_public', 'move_to_project', 'add_relay', 'relay_back', 'accept', 'split', 'ack', 'ack_reject', 'ack_rerequest', 'exec_ok', 'exec_reject', 'exec_rerequest', 'request_move', 'restore'] as const;
 type TaskAction = (typeof ACTIONS)[number];
 const ACK_BLOCKED_MESSAGE = 'หัวหน้าไม่อนุมัติงานนี้ · เริ่มหรือส่งงานไม่ได้จนกว่าหัวหน้าจะเปลี่ยนเป็นอนุมัติ';
 
@@ -535,6 +604,58 @@ async function notifyTask(targets: string[], me: string, title: string, message:
       [nid, target, title, message, type, projectId ? 'project' : null, projectId, now]);
     void sendLineForNotification({ id: nid, targetEmployeeId: target, title, message, category: 'assignment', actorId: me });
   }
+}
+
+// ─── ย้ายงานเดี่ยวเข้าโครงการ (move_to_project / request_move / move-requests) ───
+type MoveProject = { id: string; title: string; status: string };
+async function moveCheck(t: RowDataPacket, pid: string, me: string, isExec: boolean): Promise<{ p: MoveProject } | { error: string; status: number }> {
+  if (t.creator_employee_id !== me) return { error: 'เฉพาะคนสร้างงาน', status: 403 };
+  if (t.project_id) return { error: 'งานนี้อยู่ในโครงการแล้ว', status: 409 };
+  if (t.parent_task_id) return { error: 'ย้ายงานย่อยไม่ได้ ย้ายงานหลักแทน', status: 409 };
+  const [[p]] = await pool.query<RowDataPacket[]>('SELECT id, title, status, owner_employee_ids, member_employee_ids FROM project WHERE id = ?', [pid]);
+  if (!p) return { error: 'ไม่พบโครงการนี้', status: 400 };
+  const team = [...(p.owner_employee_ids ? JSON.parse(p.owner_employee_ids) : []), ...(p.member_employee_ids ? JSON.parse(p.member_employee_ids) : [])];
+  if (!isExec && !team.includes(me)) return { error: 'คุณไม่ได้อยู่ในทีมโครงการนี้', status: 403 };
+  if (['completed', 'cancelled'].includes(p.status)) return { error: 'โครงการนี้ปิดแล้ว', status: 409 };
+  if (isApprovalGated(p.status) && t.status !== 'todo') return { error: TASK_BLOCKED_BY_APPROVAL_MESSAGE, status: 409 };
+  return { p: { id: p.id, title: p.title, status: p.status } };
+}
+// A main task in the project with the same title (case / spaces ignored), not deleted.
+async function findDuplicate(projectId: string, title: string, excludeId: string): Promise<RowDataPacket | null> {
+  const [[d]] = await pool.query<RowDataPacket[]>(
+    `SELECT id, title, creator_employee_id, assignee_employee_ids, parent_task_id FROM project_task
+     WHERE project_id = ? AND parent_task_id IS NULL AND status <> 'cancelled' AND id <> ? AND LOWER(TRIM(title)) = LOWER(TRIM(?)) LIMIT 1`, [projectId, excludeId, title]);
+  return d ?? null;
+}
+const copyTitle = (title: string) => `${title} (สำเนา)`;
+// ย้ายทับ: the existing task goes to ลบแล้ว (restorable), its history kept.
+async function replaceTask(dup: RowDataPacket, me: string, newTitle: string) {
+  const why = `ถูกแทนที่ด้วยงานที่ย้ายเข้ามา "${newTitle}"`;
+  await pool.query(`UPDATE project_task SET status = 'cancelled', review_stage = 0, cancelled_reason = ?, cancelled_by = ?, cancelled_at = ?, updated_at = ? WHERE id = ?`,
+    [why, me, nowBangkokDateTime(), nowBangkokDateTime(), dup.id]);
+  await pool.query(`UPDATE task_request SET status = 'withdrawn', decided_at = ? WHERE task_id = ? AND status = 'pending'`, [nowBangkokDateTime(), dup.id]);
+  await logTaskEvent(dup.id, me, 'cancelled', why);
+}
+// The row changes of a move (subtasks follow · private → public waits for the head · the project's approval gate).
+async function moveFields(t: RowDataPacket, p: MoveProject, me: string): Promise<Record<string, unknown>> {
+  const set: Record<string, unknown> = { project_id: p.id, visibility: 'public' };
+  await pool.query('UPDATE project_task SET project_id = ? WHERE parent_task_id = ?', [p.id, t.id]);
+  if (t.visibility === 'private' && !t.ack_status) {
+    const head = await ackHeadFor(t.creator_employee_id);
+    if (head) {
+      set.ack_status = 'wait'; set.ack_head_id = head; set.ack_at = nowBangkokDateTime();
+      await notifyTask([head], me, 'มีงานใหม่รอคุณรับทราบ', `งาน "${t.title}"`, p.id);
+    }
+  }
+  if (!t.exec_ok) {
+    const gate = await execGateFor(p.id, t.creator_employee_id);
+    if (gate) { set.exec_ok = 'wait'; set.exec_ok_at = nowBangkokDateTime(); await notifyTask(gate, me, 'มีงานรออนุมัติก่อนเริ่ม', `งาน "${t.title}" ย้ายเข้าโครงการ รอคุณอนุมัติ`, p.id); }
+  }
+  return set;
+}
+async function activeExecutiveIds(): Promise<string[]> {
+  const [rows] = await pool.query<RowDataPacket[]>(`SELECT e.id FROM employee e LEFT JOIN login l ON l.employee_id = e.id WHERE e.account_type = 'executive' AND COALESCE(l.is_active, 1) = 1`);
+  return rows.map((r) => r.id as string);
 }
 
 // Also called by the LINE webhook (server/routes/lineWebhook.ts) with that person as req.actorId — one set of rules.
@@ -565,6 +686,26 @@ export async function taskActionHandler(req: Request, res: Response) {
     const legs = parseLegs(t.relay_legs);
     const legNo: number | null = t.relay_leg === null || t.relay_leg === undefined ? null : Number(t.relay_leg);
 
+    // กู้คืนงานจากแท็บ ลบแล้ว (ผู้ใช้ 2569-12-08): owner of its project / an executive / superadmin · a standalone one: its creator too.
+    if (action === 'restore') {
+      if (t.status !== 'cancelled') return conflict('งานนี้ไม่ได้ถูกลบ');
+      let may = isExec || (await isSuperadminActor(me));
+      if (!may && t.project_id) {
+        const [[p]] = await pool.query<RowDataPacket[]>('SELECT owner_employee_ids, status FROM project WHERE id = ?', [t.project_id]);
+        may = (p?.owner_employee_ids ? JSON.parse(p.owner_employee_ids) as string[] : []).includes(me);
+      } else if (!may) may = t.creator_employee_id === me;
+      if (!may) return deny('เฉพาะเจ้าของโครงการหรือผู้บริหาร');
+      if (t.project_id && ['completed', 'cancelled'].includes((await projectStatusOf(t.project_id)) ?? '')) return conflict('โครงการนี้ปิดแล้ว');
+      const [[full]] = await pool.query<RowDataPacket[]>('SELECT progress FROM project_task WHERE id = ?', [t.id]);
+      const [[started]] = await pool.query<RowDataPacket[]>(`SELECT id FROM task_event WHERE task_id = ? AND kind IN ('start', 'started') LIMIT 1`, [t.id]);
+      const back = Number(full?.progress) >= 100 ? 'done' : started ? 'in_progress' : 'todo';
+      await pool.query('UPDATE project_task SET status = ?, review_stage = 0, cancelled_reason = NULL, cancelled_by = NULL, cancelled_at = NULL, updated_at = ? WHERE id = ?', [back, nowBangkokDateTime(), t.id]);
+      await logTaskEvent(t.id, me, 'restored', note || null);
+      await notifyTask(assigneesAll, me, 'งานถูกกู้คืน', `งาน "${t.title}" ถูกกู้คืนจากรายการที่ลบแล้ว`, t.project_id, 'success');
+      if (t.parent_task_id) await recomputeAncestorStatuses(t.parent_task_id);
+      const [[row]] = await pool.query<ProjectTaskRowDb[]>(`SELECT ${SELECT_FIELDS} FROM project_task WHERE id = ?`, [me, t.id]);
+      return res.json(toProjectTask(row));
+    }
     if (t.status === 'cancelled') return conflict('งานนี้ถูกลบแล้ว');
     // อนุมัติโครงการ: nothing in an unapproved project starts, gets sent or closes (planning only).
     if (['start', 'submit', 'close_self', 'split'].includes(action) && t.project_id && isApprovalGated(await projectStatusOf(t.project_id))) return deny(TASK_BLOCKED_BY_APPROVAL_MESSAGE);
@@ -817,32 +958,34 @@ export async function taskActionHandler(req: Request, res: Response) {
         break;
       }
       case 'move_to_project': {
-        const pid = typeof body.projectId === 'string' ? body.projectId : '';
-        if (t.creator_employee_id !== me) return deny('เฉพาะคนสร้างงาน');
-        if (t.project_id) return conflict('งานนี้อยู่ในโครงการแล้ว');
-        if (t.parent_task_id) return conflict('ย้ายงานย่อยไม่ได้ ย้ายงานหลักแทน');
-        const [[p]] = await pool.query<RowDataPacket[]>('SELECT id, status, owner_employee_ids, member_employee_ids FROM project WHERE id = ?', [pid]);
-        if (!p) return res.status(400).json({ message: 'ไม่พบโครงการนี้' });
-        const team = [...(p.owner_employee_ids ? JSON.parse(p.owner_employee_ids) : []), ...(p.member_employee_ids ? JSON.parse(p.member_employee_ids) : [])];
-        if (!isExec && !team.includes(me)) return deny('คุณไม่ได้อยู่ในทีมโครงการนี้');
-        if (['completed', 'cancelled'].includes(p.status)) return conflict('โครงการนี้ปิดแล้ว');
-        if (isApprovalGated(p.status) && t.status !== 'todo') return conflict(TASK_BLOCKED_BY_APPROVAL_MESSAGE);
-        set.project_id = p.id; set.visibility = 'public';
-        await pool.query('UPDATE project_task SET project_id = ? WHERE parent_task_id = ?', [p.id, t.id]);
-        // A private task becomes public here → it now waits for the head like any new task.
-        if (t.visibility === 'private' && !t.ack_status) {
-          const head = await ackHeadFor(me);
-          if (head) {
-            set.ack_status = 'wait'; set.ack_head_id = head; set.ack_at = nowBangkokDateTime();
-            await notifyTask([head], me, 'มีงานใหม่รอคุณรับทราบ', `งาน "${t.title}"`, p.id);
-          }
+        const chk = await moveCheck(t, typeof body.projectId === 'string' ? body.projectId : '', me, isExec);
+        if ('error' in chk) return res.status(chk.status).json({ message: chk.error });
+        // ชื่อซ้ำกับงานในโครงการ (ผู้ใช้ 2569-12-08): the creator of the existing task or an executive decides —
+        // ย้ายทับ (old one → ลบแล้ว) · เก็บทั้งคู่ (+ " (สำเนา)") · ไม่ย้าย. Anyone else files a request (request_move).
+        const dup = await findDuplicate(chk.p.id, t.title, t.id);
+        const choice = body.onDuplicate === 'replace' || body.onDuplicate === 'copy' ? body.onDuplicate : null;
+        if (dup && !choice) {
+          return res.status(409).json({ message: `โครงการนี้มีงานชื่อ "${dup.title}" อยู่แล้ว`, duplicate: { taskId: dup.id, title: dup.title, creatorId: dup.creator_employee_id, canDecide: isExec || dup.creator_employee_id === me } });
         }
-        // อนุมัติงานก่อนเริ่ม (067): moving into a project that has it on = waits like a new task there.
-        if (!t.exec_ok) {
-          const gate = await execGateFor(p.id, me);
-          if (gate) { set.exec_ok = 'wait'; set.exec_ok_at = nowBangkokDateTime(); await notifyTask(gate, me, 'มีงานรออนุมัติก่อนเริ่ม', `งาน "${t.title}" ย้ายเข้าโครงการ รอคุณอนุมัติ`, p.id); }
-        }
+        if (dup && !(isExec || dup.creator_employee_id === me)) return deny('เฉพาะคนสร้างงานเดิมหรือผู้บริหาร · ส่งคำขอแทน');
+        if (dup && choice === 'replace') await replaceTask(dup, me, t.title);
+        Object.assign(set, await moveFields(t, chk.p, me));
+        if (dup && choice === 'copy') set.title = copyTitle(t.title);
         kind = 'moved_to_project';
+        break;
+      }
+      case 'request_move': {
+        const chk = await moveCheck(t, typeof body.projectId === 'string' ? body.projectId : '', me, isExec);
+        if ('error' in chk) return res.status(chk.status).json({ message: chk.error });
+        const dup = await findDuplicate(chk.p.id, t.title, t.id);
+        if (!dup) return conflict('ไม่มีงานชื่อซ้ำแล้ว ย้ายได้เลย');
+        const [[pending]] = await pool.query<RowDataPacket[]>(`SELECT id FROM task_request WHERE task_id = ? AND kind = 'move' AND status = 'pending'`, [t.id]);
+        if (pending) return conflict('ส่งคำขอย้ายงานนี้ไปแล้ว รอการตัดสิน');
+        await pool.query('INSERT INTO task_request (id, task_id, kind, requester_id, reason, status, created_at, target_project_id, target_task_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [newId('TREQ'), t.id, 'move', me, note || 'ขอย้ายงานเข้าโครงการ', 'pending', nowBangkokDateTime(), chk.p.id, dup.id]);
+        await notifyTask([dup.creator_employee_id, ...(await activeExecutiveIds())], me, 'มีคำขอย้ายงานเข้าโครงการ',
+          `งาน "${t.title}" ขอย้ายเข้าโครงการ "${chk.p.title}" แต่ชื่อซ้ำกับงานเดิม · เลือก ย้ายทับ / เก็บทั้งคู่ / ไม่ย้าย`, chk.p.id);
+        kind = 'move_requested';
         break;
       }
       // ── หัวหน้ารับหัวข้อจากผู้บริหาร: รับงาน → ทำเอง (start) หรือ แตกงาน (split) ──
@@ -973,6 +1116,11 @@ export async function taskActionHandler(req: Request, res: Response) {
     set.updated_at = nowBangkokDateTime();
     await pool.query(`UPDATE project_task SET ${[...cols, 'updated_at'].map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, [...Object.values(set), t.id]);
     await logTaskEvent(t.id, me, kind, note || null, eventData);
+    // A task that's finished or deleted has nothing left to postpone or hand back: close any open
+    // ขอเลื่อน / ขอคืนงาน so it doesn't sit there "รอคำตอบ" forever.
+    if (set.status === 'done' || set.status === 'cancelled') {
+      await pool.query(`UPDATE task_request SET status = 'withdrawn', decided_at = ? WHERE task_id = ? AND kind IN ('extension', 'give_back') AND status = 'pending'`, [nowBangkokDateTime(), t.id]);
+    }
     if (t.parent_task_id && 'status' in set) await recomputeAncestorStatuses(t.parent_task_id);
     const [[row]] = await pool.query<ProjectTaskRowDb[]>(`SELECT ${SELECT_FIELDS} FROM project_task WHERE id = ?`, [me, t.id]);
     res.json(toProjectTask(row));

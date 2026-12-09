@@ -6,8 +6,12 @@ import { ApiError, authFetch, API_BASE_URL } from './api';
 // the new-project wizard; every change refreshes the shared list.
 
 export interface ReviewStep { label: string; role: 'work' | 'review' }
-export interface ReviewTemplate { id: string; name: string; department: string | null; steps: ReviewStep[]; isDefault: boolean; projectCount: number }
-export type ReviewTemplateInput = { name: string; department: string | null; steps: ReviewStep[] };
+// ใครตรวจ (sql/070): pick = the person adding the task chooses · none · head = the doer's ฝ่าย head (deputy if none) · fixed = reviewerIds
+export type ReviewerMode = 'pick' | 'none' | 'head' | 'fixed';
+export interface ReviewTemplate { id: string; name: string; department: string | null; steps: ReviewStep[]; isDefault: boolean; projectCount: number;
+  reviewerMode: ReviewerMode; reviewerIds: string[]; autoFlag: boolean; taskCount: number }
+export type ReviewTemplateInput = { name: string; department: string | null; steps: ReviewStep[]; reviewerMode: ReviewerMode; reviewerIds: string[]; autoFlag: boolean };
+export const REVIEWER_MODE_LABEL: Record<ReviewerMode, string> = { pick: 'คนเพิ่มงานเลือกเอง', head: 'หัวหน้าฝ่ายของคนทำ', fixed: 'คนที่ระบุไว้', none: 'ไม่มีผู้ตรวจ' };
 
 let list: ReviewTemplate[] | null = null;
 let loading: Promise<void> | null = null;

@@ -9,10 +9,13 @@ export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undef
 
 export class ApiError extends Error {
   status: number;
+  /** The rest of the error body, when the server sent more than a message (e.g. move_to_project's duplicate). */
+  data?: Record<string, unknown>;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, data?: Record<string, unknown>) {
     super(message);
     this.status = status;
+    this.data = data;
   }
 }
 
@@ -1031,8 +1034,8 @@ export function rejectProject(projectId: string, reason: string): Promise<Projec
 // ─── วงจรงาน: every step change goes through POST /api/project-tasks/:id/actions (server checks who may) ──
 export type TaskActionName = 'start' | 'submit' | 'withdraw' | 'pass' | 'approve' | 'send_back' | 'reopen' | 'flag' | 'unflag' | 'close_self'
   | 'cancel' | 'reassign' | 'request_extension' | 'decide_extension' | 'request_give_back' | 'decide_give_back' | 'make_public' | 'move_to_project'
-  | 'add_relay' | 'relay_back' | 'accept' | 'split' | 'ack' | 'ack_reject' | 'ack_rerequest' | 'exec_ok' | 'exec_reject' | 'exec_rerequest';
-export interface TaskActionBody { note?: string; fileIds?: string[]; keepFileIds?: string[]; reviewerIds?: string[]; to?: string; date?: string; approve?: boolean; projectId?: string; divisions?: string[];
+  | 'add_relay' | 'relay_back' | 'accept' | 'split' | 'ack' | 'ack_reject' | 'ack_rerequest' | 'exec_ok' | 'exec_reject' | 'exec_rerequest' | 'request_move' | 'restore';
+export interface TaskActionBody { note?: string; fileIds?: string[]; keepFileIds?: string[]; reviewerIds?: string[]; to?: string; date?: string; approve?: boolean; projectId?: string; divisions?: string[]; onDuplicate?: 'replace' | 'copy';
   items?: { title: string; assigneeId: string; important?: boolean }[] }
 
 // ─── Phase ของโครงการ (sql/060) ──
@@ -1085,9 +1088,15 @@ export async function taskActionRemote(taskId: string, action: TaskActionName, b
     throw new ApiError('ไม่สามารถเชื่อมต่อระบบได้ กรุณาลองใหม่อีกครั้ง', 0);
   }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(data.message ?? 'บันทึกไม่สำเร็จ', res.status);
+  if (!res.ok) throw new ApiError(data.message ?? 'บันทึกไม่สำเร็จ', res.status, data);
   return data as ProjectTaskItem;
 }
+// ย้ายงานเข้าโครงการแล้วชื่อซ้ำ (sql/069): move_to_project answers 409 with this in ApiError.data.duplicate.
+export interface MoveDuplicate { taskId: string; title: string; creatorId: string; canDecide: boolean }
+export interface MoveRequest { id: string; taskId: string; taskTitle: string; requesterId: string; reason: string; createdAt: string; projectId: string; projectTitle: string; targetTaskId: string; targetTitle: string; canDecide: boolean }
+export const fetchMoveRequests = () => apiCall<MoveRequest[]>('GET', '/project-tasks/move-requests', undefined, 'โหลดคำขอย้ายงานไม่สำเร็จ');
+export const decideMoveRequest = (id: string, choice: 'replace' | 'copy' | 'reject', note?: string) =>
+  apiCall<{ ok: true }>('POST', `/project-tasks/move-requests/${encodeURIComponent(id)}/decide`, { choice, note }, 'ตัดสินคำขอไม่สำเร็จ');
 export interface TaskEvent { id: string; actorId?: string; kind: string; note?: string; data?: { from?: string; to?: string; divisions?: string[]; count?: number; ids?: string[]; prevIds?: string[] }; at: string }
 /** ระยะเวลาการทำงาน: clock-moving steps of every task I can see, oldest first (หน้ารายงาน). */
 export interface TimingEvent { taskId: string; kind: string; at: string; data?: { ids?: string[]; prevIds?: string[] } }
@@ -1145,9 +1154,16 @@ export const fetchAnnouncements = () => apiCall<Announcement[]>('GET', '/announc
 export const createAnnouncement = (a: { title: string; body: string; expiresOn: string | null; sendLine: boolean }) => apiCall<Announcement>('POST', '/announcements', a, 'ประกาศไม่สำเร็จ');
 export const removeAnnouncement = (id: string) => apiCall<{ ok: true }>('DELETE', `/announcements/${encodeURIComponent(id)}`, undefined, 'เอาประกาศลงไม่สำเร็จ');
 
-export interface SupportTicket { id: string; employeeId: string; subject: string; body: string; status: 'open' | 'closed'; reply: string | null; repliedBy: string | null; repliedAt: string | null; createdAt: string }
+export interface SupportTicket { id: string; employeeId: string; subject: string; body: string; category: string | null; area: string | null; imageCount: number; status: 'open' | 'closed'; reply: string | null; repliedBy: string | null; repliedAt: string | null; createdAt: string }
 export const fetchSupportTickets = () => apiCall<SupportTicket[]>('GET', '/support', undefined, 'โหลดข้อความไม่สำเร็จ');
-export const sendSupportTicket = (t: { subject: string; body: string }) => apiCall<SupportTicket>('POST', '/support', t, 'ส่งข้อความไม่สำเร็จ');
+// ตั้งค่า → ผู้ตรวจงาน (server/routes/reviewer-settings.ts)
+export interface MyReviewers { defaultIds: string[]; projects: { projectId: string; reviewerIds: string[] }[] }
+export interface ReviewerSettings { executiveIds: string[]; delegates: { employeeId: string; projectIds: string[] }[]; mine?: MyReviewers }
+export const fetchReviewerSettings = () => apiCall<ReviewerSettings>('GET', '/reviewer-settings', undefined, 'โหลดผู้ตรวจงานไม่สำเร็จ');
+export const saveMyReviewers = (m: MyReviewers) => apiCall<ReviewerSettings>('PUT', '/reviewer-settings/mine', m, 'บันทึกผู้ตรวจของฉันไม่สำเร็จ');
+export const saveReviewerSettings = (s: ReviewerSettings) => apiCall<ReviewerSettings>('PUT', '/reviewer-settings', s, 'บันทึกผู้ตรวจงานไม่สำเร็จ');
+export const fetchSupportImages = (id: string) => apiCall<string[]>('GET', `/support/${encodeURIComponent(id)}/images`, undefined, 'โหลดรูปไม่สำเร็จ');
+export const sendSupportTicket = (t: { subject: string; body: string; category: string; area: string | null; images: string[] }) => apiCall<SupportTicket>('POST', '/support', t, 'ส่งข้อความไม่สำเร็จ');
 export const replySupportTicket = (id: string, reply: string) => apiCall<SupportTicket>('POST', `/support/${encodeURIComponent(id)}/reply`, { reply }, 'ตอบกลับไม่สำเร็จ');
 export const closeSupportTicket = (id: string) => apiCall<SupportTicket>('POST', `/support/${encodeURIComponent(id)}/close`, {}, 'ปิดเรื่องไม่สำเร็จ');
 

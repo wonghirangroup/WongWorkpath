@@ -13,7 +13,7 @@ interface Target { area: string; table?: string; id?: string; nameCol?: string; 
 
 // (Change requests are logged by the page — its text names the task/project; see AppDataContext.handleLogAudit.)
 // Columns never copied into the log (noise, secrets or big blobs).
-const SKIP = new Set(['created_at', 'updated_at', 'last_updated', 'history', 'file_data_url', 'avatar', 'password', 'password_hash', 'key_value',
+const SKIP = new Set(['created_at', 'updated_at', 'last_updated', 'history', 'file_data_url', 'avatar', 'images', 'password', 'password_hash', 'key_value',
   'line_user_id', 'line_linked_at', 'line_muted_topics', 'muted_notification_categories', 'last_viewed_at', 'notes_updated_at', 'notes_updated_by']);
 const MAX = 300;
 
@@ -81,6 +81,9 @@ function targetOf(method: string, path: string, body: any): Target | undefined {
     // ประกาศ (แอดมิน) · ข้อความถึงแอดมิน (065) — logged without the message text itself.
     case 'announcements':
       return { area: 'announcement', table: 'announcement', id, nameCol: 'title', label: method === 'DELETE' ? 'เอาประกาศลง' : 'ประกาศถึงทุกคน', kind: method === 'DELETE' ? 'DELETE' : 'CREATE', noDiff: true };
+    case 'reviewer-settings':
+      return id === 'mine' ? { area: 'project', label: 'ตั้งผู้ตรวจของฉัน', kind: 'UPDATE', noDiff: true, name: 'ผู้ตรวจของฉัน' }
+        : { area: 'project', label: 'ตั้งผู้ตรวจงาน', kind: 'UPDATE', noDiff: true, name: 'ผู้ตรวจงาน' };
     case 'companies':
       return { area: 'org', table: 'company', id, nameCol: 'name', kind, label: method === 'POST' ? 'เพิ่มบริษัท' : method === 'DELETE' ? 'ลบบริษัท' : 'แก้บริษัท' };
     case 'support':

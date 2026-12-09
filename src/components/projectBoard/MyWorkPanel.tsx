@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, RotateCcw } from 'lucide-react';
 import { motion } from 'motion/react';
 import { MyWorkFilter, matchesMyWorkFilter, needsRevision } from '../../lib/myWork';
 import { useTaskKeys } from '../../lib/useTaskKeys';
@@ -75,7 +75,23 @@ interface MyWorkPanelProps {
 }
 
 export default function MyWorkPanel({ search, scope, presetFilter }: MyWorkPanelProps) {
-  const { projects, projectTasks, employees, currentUser } = useAppData();
+  const { projects, projectTasks, employees, currentUser, handleTaskAction } = useAppData();
+  // กู้คืน (sql/069 work): owner of the task's project / an executive / superadmin · a standalone one: its creator too.
+  const [restoring, setRestoring] = useState('');
+  const [restoreError, setRestoreError] = useState('');
+  const canRestore = (t: CancelledTask) => {
+    const role = currentUser?.accountType;
+    if (role === 'executive' || role === 'superadmin') return true;
+    const p = t.projectId ? projects.find((x) => x.id === t.projectId) : undefined;
+    if (p) return p.ownerEmployeeIds.includes(currentUser?.id ?? '') && !['completed', 'cancelled'].includes(p.status);
+    return !t.projectId && t.creatorEmployeeId === currentUser?.id;
+  };
+  const restore = async (t: CancelledTask) => {
+    setRestoring(t.id); setRestoreError('');
+    try { await handleTaskAction(t.id, 'restore'); setDeleted((d) => d?.filter((x) => x.id !== t.id) ?? null); }
+    catch (err) { setRestoreError(err instanceof Error ? err.message : 'กู้คืนไม่สำเร็จ'); }
+    finally { setRestoring(''); }
+  };
   const isExecutive = currentUser?.accountType === 'executive';
   const me = currentUser?.id ?? '';
   const [chip, setChip] = useState<Chip>(scope === 'all' ? 'all' : 'mine');
@@ -167,16 +183,25 @@ export default function MyWorkPanel({ search, scope, presetFilter }: MyWorkPanel
           : deleted.length === 0 ? <p className="px-5 py-12 text-center text-sm text-ink-3 border-t border-line">ยังไม่มีงานที่ลบ</p>
           : (
             <ul className="border-t border-line divide-y divide-line">
+              {restoreError && <li role="alert" className="px-5 py-2.5 text-[13px] text-[#B42318] bg-[#FDF2F3]">{restoreError}</li>}
               {deleted.map((t) => {
                 const by = t.cancelledBy ? employeeById.get(t.cancelledBy) : undefined;
                 return (
-                  <li key={t.id} className="px-5 py-3">
+                  <li key={t.id} className="px-5 py-3 flex items-start gap-3">
+                    <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-baseline gap-x-2 text-[14px]">
                       <span className="font-semibold text-ink line-through decoration-ink-3/60">{t.title}</span>
                       <span className="text-[12px] text-ink-3">{projectById.get(t.projectId)?.title ?? 'งานเดี่ยว'}</span>
                     </p>
                     <p className="text-[12.5px] text-ink-2">{t.cancelledReason}</p>
                     <p className="text-[12px] text-ink-3">ลบโดย {by ? displayName(by) : '—'}{t.cancelledAt ? ` · ${formatThaiDateTimeShort(t.cancelledAt)}` : ''}</p>
+                    </div>
+                    {canRestore(t) && (
+                      <button type="button" disabled={!!restoring} onClick={() => restore(t)}
+                        className="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-[9px] border border-line-2 bg-white text-[12.5px] font-semibold text-ink hover:bg-soft cursor-pointer disabled:opacity-50">
+                        <RotateCcw size={14} /> {restoring === t.id ? 'กำลังกู้คืน…' : 'กู้คืน'}
+                      </button>
+                    )}
                   </li>
                 );
               })}

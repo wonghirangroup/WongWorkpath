@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useMemo, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import UsageChart, { usageByDay } from './admin/UsageChart';
 import { useNavigate } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
@@ -20,6 +20,8 @@ import type { EmployeeSection as Tab } from './EmployeeManagement';
 // left = กิจกรรมล่าสุด (กรองตามฝ่าย / คน, ดูทั้งหมด → /logs พร้อมตัวกรองเดียวกัน) · right = ต้องจัดการ, เข้าใช้ล่าสุด, ประเภทบัญชี.
 // Number cards stay display-only (CLAUDE.md §9.2).
 const ROWS = 10;
+const ROW_H = 61; // one activity row (60px) + its divider — the desktop list shows as many as fit
+const MIN_ROWS = 3; // keep lg:min-h-[184px] on the list = MIN_ROWS * ROW_H + 1
 
 export default function AdminOverview({ auditLogs: initial, pendingCount, canHeads, onGo }: { auditLogs: AuditLog[]; pendingCount: number; canHeads: boolean; onGo: (t: Tab) => void }) {
   const { employees, orgDivisions } = useAppData();
@@ -48,7 +50,7 @@ export default function AdminOverview({ auditLogs: initial, pendingCount, canHea
   const noHead = orgDivisions.filter((d) => !d.headEmployeeId || !byId.get(d.headEmployeeId));
   // ใช้งานวันนี้ / เดือนนี้ vs เดือนก่อน — from the activity log (the API returns the latest 5000 rows).
   const usage = useMemo(() => {
-    const { people, actions } = usageByDay(logs);
+    const { people, actions } = usageByDay(logs, employees);
     const bkk = (ms: number) => new Date(ms + 7 * 3600_000).toISOString().slice(0, 10);
     const today = bkk(Date.now());
     const ym = today.slice(0, 7);
@@ -58,13 +60,26 @@ export default function AdminOverview({ auditLogs: initial, pendingCount, canHea
     let month = 0, lastMonth = 0;
     for (const [k, n] of actions) { if (k.startsWith(ym)) month += n; else if (k.startsWith(prev) && Number(k.slice(8, 10)) <= day) lastMonth += n; }
     return { today: people.get(today)?.size ?? 0, yesterday: people.get(bkk(Date.now() - 86400_000))?.size ?? 0, month, lastMonth };
-  }, [logs]);
+  }, [logs, employees]);
   const types = (['employee', 'admin', 'superadmin', 'executive'] as const).map((t) => [t, active.filter((e) => e.accountType === t).length] as const);
 
   // คนในตัวเลือก "ทุกคน" = ชื่อที่มีในบันทึก (ตามฝ่ายที่เลือก)
   const people = useMemo(() => Array.from(new Set(logs.filter((l) => div === '__all__' || actorOf(l, employees)?.division === div).map((l) => l.user)))
     .sort((a, b) => a.localeCompare(b, 'th')), [logs, div, employees]);
   useEffect(() => { if (who !== '__all__' && !people.includes(who)) setWho('__all__'); }, [people, who]);
+  // Desktop: กิจกรรมล่าสุด ends level with the right column — the list fills the space left and shows the
+  // rows that fit whole (ResizeObserver). Phone/tablet: a plain list of ROWS.
+  const listRef = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState(ROWS);
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const wide = window.matchMedia('(min-width: 1024px)');
+    const measure = () => setFit(wide.matches ? Math.max(MIN_ROWS, Math.floor((el.clientHeight - 1) / ROW_H)) : ROWS);
+    const ro = new ResizeObserver(measure);
+    ro.observe(el); wide.addEventListener('change', measure); measure();
+    return () => { ro.disconnect(); wide.removeEventListener('change', measure); };
+  }, []);
   const shown = useMemo(() => logs.filter((l) => (div === '__all__' || actorOf(l, employees)?.division === div) && (who === '__all__' || l.user === who)),
     [logs, div, who, employees]);
   const seeAll = () => {
@@ -95,25 +110,26 @@ export default function AdminOverview({ auditLogs: initial, pendingCount, canHea
         {stat('ข้อความรอตอบ', waiting ?? '—', '#E0566F', waiting ? 'ตอบได้ที่กล่องข้อความด้านล่าง' : 'ไม่มีข้อความค้าง')}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-4 items-start">
-        <div className="space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-4 items-start lg:items-stretch">
+        <div className="flex flex-col gap-4">
         <section className={`${CARD} overflow-hidden`}>
           <div className={CARD_H}><h2 className={CARD_TITLE}>การใช้งานระบบ 30 วันล่าสุด</h2></div>
-          <UsageChart logs={logs} />
+          <UsageChart logs={logs} employees={employees} />
         </section>
-        <section className={`${CARD} overflow-hidden`}>
+        <section className={`${CARD} overflow-hidden flex flex-col lg:flex-1`}>
           <div className={CARD_H}><h2 className={CARD_TITLE}>กิจกรรมล่าสุด</h2><button type="button" onClick={seeAll} className={`${LINK} shrink-0`}>ดูทั้งหมด <ChevronRight size={14} /></button></div>
           <div className="flex items-center gap-2 px-[18px] pb-3">
             <div className="flex-1 sm:flex-none sm:w-48 min-w-0"><Dropdown<string> value={div} onChange={setDiv} options={[{ value: '__all__', label: 'ทุกฝ่าย' }, ...orgDivisions.map((d) => ({ value: d.name, label: d.name }))]} /></div>
             <div className="flex-1 sm:flex-none sm:w-44 min-w-0"><Dropdown<string> value={who} onChange={setWho} options={[{ value: '__all__', label: 'ทุกคน' }, ...people.map((p) => ({ value: p, label: p }))]} /></div>
           </div>
+          <div ref={listRef} className="lg:relative lg:flex-1 lg:min-h-[184px]">
           {shown.length === 0 ? <p className="px-[18px] py-6 border-t border-line text-[13px] text-ink-3 text-center">ยังไม่มีกิจกรรม</p> : (
-            <ul className="divide-y divide-line border-t border-line">
-              {shown.slice(0, ROWS).map((l) => {
+            <ul className="divide-y divide-line border-t border-line lg:absolute lg:inset-x-0 lg:top-0">
+              {shown.slice(0, fit).map((l) => {
                 const k = KIND[kindOf(l)];
                 const area = AREA[areaOf(l)];
                 return (
-                  <li key={l.id} className="flex items-center gap-3 px-[18px] py-2.5">
+                  <li key={l.id} className="flex items-center gap-3 px-[18px] py-2.5 lg:h-[60px] lg:py-0">
                     {avatar(actorOf(l, employees), l.user, 30)}
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5 min-w-0">
@@ -129,7 +145,8 @@ export default function AdminOverview({ auditLogs: initial, pendingCount, canHea
               })}
             </ul>
           )}
-          {shown.length > ROWS && <button type="button" onClick={seeAll} className="w-full border-t border-line py-2.5 text-[12.5px] text-ink-3 hover:text-ink hover:bg-soft-2 cursor-pointer">อีก {shown.length - ROWS} รายการ · ดูทั้งหมด</button>}
+          </div>
+          {shown.length > fit && <button type="button" onClick={seeAll} className="w-full border-t border-line py-2.5 text-[12.5px] text-ink-3 hover:text-ink hover:bg-soft-2 cursor-pointer">อีก {shown.length - fit} รายการ · ดูทั้งหมด</button>}
         </section>
         </div>
 

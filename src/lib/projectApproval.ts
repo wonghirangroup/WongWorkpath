@@ -24,7 +24,9 @@ export function canSubmitProjectApproval(project: ProjectRow, userId: string): b
 
 // Status choices a non-executive may pick by hand: only the unapproved ones (and ยกเลิก for a
 // project that should be dropped). Mirrors projectStatusChangeError on the server.
+// ไอเดีย is no longer offered (2569-12-09: it behaved exactly like ร่าง) — only a project already in it keeps it.
 export function selectableProjectStatuses(all: string[], current: string | null, isExecutive: boolean): string[] {
+  all = all.filter((s) => s !== 'idea' || current === 'idea');
   if (isExecutive) return all;
   return all.filter((s) => {
     if (s === current) return true;
