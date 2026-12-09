@@ -1,11 +1,23 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, type Plugin} from 'vite';
+
+// One id per build: baked into the page (__APP_VERSION__) and written to /version.json, so an open page can tell
+// that a newer version was deployed and reload itself (components/layout/VersionWatcher.tsx, 2569-12-09).
+const BUILD_ID = Date.now().toString(36);
+const versionFile = (): Plugin => ({
+  name: 'workpath-version-file',
+  apply: 'build',
+  generateBundle() {
+    this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ v: BUILD_ID }) });
+  },
+});
 
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), versionFile()],
+    define: { __APP_VERSION__: JSON.stringify(BUILD_ID) },
     build: {
       rollupOptions: {
         output: {

@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { AppDataProvider, useAppData } from './context/AppDataContext';
 import { ConfirmProvider } from './context/ConfirmContext';
+import VersionWatcher from './components/layout/VersionWatcher';
 import { canAccessNavItem } from './lib/permissions';
 import { Employee } from './types';
 import AppLayout from './components/layout/AppLayout';
@@ -104,6 +105,7 @@ export default function App() {
     <AppDataProvider>
       <ConfirmProvider>
         <AppRoutes />
+        <VersionWatcher />
       </ConfirmProvider>
     </AppDataProvider>
   );

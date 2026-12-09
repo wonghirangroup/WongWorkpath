@@ -424,16 +424,22 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       ]).finally(() => { busy = false; });
     };
     liveRefreshRef.current = pull;
-    const interval = setInterval(pull, 30_000);
+    // 15 s (ผู้ใช้ 9 ธ.ค.: อยากให้ข้อมูลใหม่ขึ้นเองเร็วขึ้น) · also when a phone brings the page back (pageshow) or the
+    // connection returns (online).
+    const interval = setInterval(pull, 15_000);
     const onVisible = () => { if (document.visibilityState === 'visible') pull(); };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onVisible);
+    window.addEventListener('pageshow', onVisible);
+    window.addEventListener('online', onVisible);
     return () => {
       cancelled = true;
       liveRefreshRef.current = () => {};
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
+      window.removeEventListener('pageshow', onVisible);
+      window.removeEventListener('online', onVisible);
     };
   }, [userId]);
 
