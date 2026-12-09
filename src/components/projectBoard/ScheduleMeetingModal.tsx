@@ -5,7 +5,9 @@ import { X, Users2, Globe, Lock } from 'lucide-react';
 import { Employee, Meeting } from '../../types';
 import { ProjectRow } from './types';
 import { EmployeeMultiSelect, formatThaiDateShort } from './CreateProjectModal';
-import { ApiError } from '../../lib/api';
+import { ApiError, MeetingUpdate } from '../../lib/api';
+import { RepeatPicker, ReminderPicker, RepeatState, NO_REPEAT, repeatFromRule, ruleOf } from './MeetingRepeat';
+import { describeRecurrence } from '../../data/meetingRecurrence';
 import Dropdown from '../Dropdown';
 import ThaiDatePicker from '../ThaiDatePicker';
 import { useEscapeToClose } from '../../lib/useEscapeToClose';
@@ -23,7 +25,7 @@ interface ScheduleMeetingModalProps {
   // it's not persisted on the meeting row itself (only cancellationReason is), it's just logged
   // via the normal audit trail so there's still a record of why a scheduled meeting changed.
   meetingToEdit?: Meeting | null;
-  onUpdateMeeting?: (id: string, updates: Partial<Meeting>, reasonForChange: string) => Promise<void>;
+  onUpdateMeeting?: (id: string, updates: MeetingUpdate, reasonForChange: string) => Promise<void>;
   orgSections: string[];
 }
 
@@ -46,6 +48,11 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
   const [meetingLink, setMeetingLink] = useState('');
   // ประชุมส่วนตัว (sql/061): only for a meeting not tied to a project — seen by you and the attendees alone.
   const [isPrivate, setIsPrivate] = useState(false);
+  // นัดประชุมประจำ + แจ้งเตือนล่วงหน้า (sql/073)
+  const [repeat, setRepeat] = useState<RepeatState>(NO_REPEAT);
+  const [reminders, setReminders] = useState<number[]>([1440]);
+  // Editing one meeting of a series: just this one, or this and every later one.
+  const [scope, setScope] = useState<'this' | 'following'>('this');
   const [reasonForChange, setReasonForChange] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
@@ -65,7 +72,11 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
       setLocationLink(meetingToEdit.locationLink ?? '');
       setMeetingLink(meetingToEdit.meetingLink ?? '');
       setIsPrivate(meetingToEdit.visibility === 'private');
+      setRepeat(repeatFromRule(meetingToEdit.recurrence));
+      setReminders(meetingToEdit.reminders ?? []);
     } else {
+      setRepeat(NO_REPEAT);
+      setReminders([1440]);
       setIsPrivate(false);
       setTitle('');
       setDescription('');
@@ -79,9 +90,18 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
       setLocationLink('');
       setMeetingLink('');
     }
+    setScope('this');
     setReasonForChange('');
     setFormError('');
   }, [isOpen, meetingToEdit]);
+
+  const inSeries = Boolean(meetingToEdit?.seriesId);
+  // A series row can only change its repeat as "this and following"; a plain meeting may start repeating.
+  const repeatEditable = !inSeries || scope === 'following';
+  const rule = ruleOf(repeat, meetingDate);
+  const repeatValid = repeat.freq === 'none' || Boolean(rule);
+  const originalRule = meetingToEdit?.recurrence ? ruleOf(repeatFromRule(meetingToEdit.recurrence), meetingToEdit.date) : null;
+  const ruleChanged = JSON.stringify(rule) !== JSON.stringify(originalRule);
 
   const selectedProject = useMemo(() => projects.find((p) => p.id === projectId), [projects, projectId]);
   const projectStartDate = selectedProject?.startDateISO ?? null;
@@ -127,6 +147,7 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
     : '';
 
   const isFormValid = titleValid && meetingDate.trim() !== '' && meetingStartTime.trim() !== '' && meetingTimeOrderValid && meetingDateInRange
+    && (!repeatEditable || repeatValid)
     && (!isEditMode || reasonForChange.trim() !== '');
 
   const resetAndClose = () => {
@@ -144,7 +165,9 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
     if (isEditMode && meetingToEdit && onUpdateMeeting) {
       const confirmed = await confirm({
         title: 'ยืนยันการบันทึกการแก้ไขนัดประชุม?',
-        message: `บันทึกการแก้ไขนัดประชุม "${title.trim()}"`,
+        message: inSeries && scope === 'following'
+          ? `บันทึกการแก้ไข "${title.trim()}" ครั้งนี้และทุกครั้งถัดไป`
+          : `บันทึกการแก้ไขนัดประชุม "${title.trim()}"`,
         confirmLabel: 'บันทึก',
       });
       if (!confirmed) return;
@@ -166,11 +189,15 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
         meetingLink: meetingLink.trim() || undefined,
         // Only the creator may switch it (the server says so too) — anyone else editing leaves it as is.
         ...(!isEditMode || meetingToEdit?.createdBy === currentUserId ? { visibility: !projectId && isPrivate ? 'private' as const : 'public' as const } : {}),
+        reminders,
       };
       if (isEditMode && meetingToEdit && onUpdateMeeting) {
-        await onUpdateMeeting(meetingToEdit.id, payload, reasonForChange.trim());
+        const extra: MeetingUpdate = {};
+        if (inSeries) extra.scope = scope;
+        if (repeatEditable && ruleChanged) extra.recurrence = rule;
+        await onUpdateMeeting(meetingToEdit.id, { ...payload, ...extra }, reasonForChange.trim());
       } else {
-        await onAddMeeting({ ...payload, createdBy: currentUserId, status: 'scheduled' });
+        await onAddMeeting({ ...payload, createdBy: currentUserId, status: 'scheduled', ...(rule ? { recurrence: rule } : {}) });
       }
       resetAndClose();
     } catch (err) {
@@ -213,6 +240,21 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
 
             <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
               <div className="flex-1 min-h-0 overflow-y-auto px-5 pt-4 pb-1 space-y-3">
+                {isEditMode && inSeries && (
+                  <div>
+                    <span className="block text-[#272220] font-bold text-[11px] mb-1">
+                      นัดประจำ · {meetingToEdit?.recurrence ? `${describeRecurrence(meetingToEdit.recurrence, meetingToEdit.date)} ถึง ${formatThaiDateShort(meetingToEdit.recurrence.until)}` : ''}
+                    </span>
+                    <div role="radiogroup" aria-label="แก้ไขนัดไหน" className="grid grid-cols-2 gap-1 p-1 rounded-[11px] bg-soft border border-line">
+                      {([['this', 'เฉพาะนัดนี้'], ['following', 'นัดนี้และครั้งถัดไปทั้งหมด']] as const).map(([v, l]) => (
+                        <button key={v} type="button" role="radio" aria-checked={scope === v} onClick={() => setScope(v)}
+                          className={`h-8 rounded-lg text-[13px] font-semibold transition-colors ${scope === v ? 'bg-white text-brand-ink shadow-[0_1px_3px_rgba(11,27,54,.12)]' : 'text-ink-2 hover:text-ink cursor-pointer'}`}>
+                          {l}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div>
                   <label className="block text-[#272220] font-bold text-[11px] mb-1">
                     ชื่อการประชุม <span className="text-[#0066FF]">*</span>
@@ -317,6 +359,12 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                     <p className="text-xs text-red-600 mt-1.5">วันที่ประชุม{projectRangeLabel}</p>
                   )}
                 </div>
+
+                {repeatEditable && (
+                  <RepeatPicker value={repeat} onChange={setRepeat} startISO={meetingDate} maxISO={projectEndDate} />
+                )}
+
+                <ReminderPicker value={reminders} onChange={setReminders} />
 
                 <div>
                   <label className="block text-[#272220] font-bold text-[11px] mb-1">ผู้เข้าร่วมประชุม (ไม่บังคับ)</label>

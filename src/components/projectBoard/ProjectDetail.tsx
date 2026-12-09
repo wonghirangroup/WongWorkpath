@@ -118,7 +118,7 @@ interface ProjectDetailProps {
   onUpdateTask: (id: string, updates: Partial<ProjectTaskItem>) => Promise<void>;
   onDeleteTask: (id: string) => Promise<void>;
   onAddMeeting: (meeting: Omit<Meeting, 'id'>) => Promise<void>;
-  onUpdateMeeting: (id: string, updates: Partial<Meeting>, reason?: string) => Promise<void>;
+  onUpdateMeeting: (id: string, updates: import('../../lib/api').MeetingUpdate, reason?: string) => Promise<void>;
   onCreateFolder: (name: string, parentId: string | null, taskId: string | undefined, projectId: string) => Promise<string>;
   onUpdateProject: (updates: Partial<ProjectRow>) => Promise<void>;
   existingProjectTitles: string[];

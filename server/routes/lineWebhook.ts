@@ -39,8 +39,13 @@ export async function lineWebhook(req: Request, res: Response) {
   try { payload = JSON.parse(raw.toString('utf8')); } catch { return; }
   for (const ev of payload.events ?? []) {
     if (ev.type !== 'postback' || !ev.source?.userId || !ev.replyToken) continue;
-    handlePostback(ev.source.userId, String(ev.postback?.data ?? ''), ev.replyToken)
-      .catch((err) => console.error('LINE postback failed:', (err as Error).message));
+    const replyToken = ev.replyToken;
+    handlePostback(ev.source.userId, String(ev.postback?.data ?? ''), replyToken)
+      .catch((err) => {
+        console.error('LINE postback failed:', (err as Error).message);
+        // Never leave the person with a silent button.
+        void replyLineMessages(replyToken, [text('ทำรายการไม่สำเร็จ กรุณาลองใหม่ หรือเปิดงานในเว็บ')]).catch(() => {});
+      });
   }
 }
 

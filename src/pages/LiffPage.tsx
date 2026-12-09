@@ -15,6 +15,7 @@ interface Liff {
   isLoggedIn(): boolean;
   login(o?: { redirectUri?: string }): void;
   getIDToken(): string | null;
+  logout(): void;
 }
 declare global { interface Window { liff?: Liff } }
 
@@ -39,7 +40,24 @@ const target = () => {
   const to = q.get('to') ?? new URLSearchParams(state.slice(state.indexOf('?') + 1)).get('to') ?? saved ?? '/';
   return to.startsWith('/') && !to.startsWith('//') ? to : '/';
 };
+// LINE keeps the LIFF login between visits but its ID token expires (~1 hour) — reopening the page later hands over
+// a stale one and LINE's own check says no (the red "ยืนยันตัวตนกับ LINE ไม่สำเร็จ"). Log out of LIFF and in again ONCE
+// to get a fresh token; the flag stops a loop if LINE keeps refusing.
+const RELOGIN = 'liff_relogin';
+function tokenExpired(token: string): boolean {
+  try {
+    const p = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as { exp?: number };
+    return typeof p.exp === 'number' && p.exp * 1000 < Date.now() + 60_000;
+  } catch { return false; }
+}
+function reloginOnce(liff: Liff): boolean {
+  try { if (sessionStorage.getItem(RELOGIN)) return false; sessionStorage.setItem(RELOGIN, '1'); } catch { return false; }
+  liff.logout();
+  liff.login({ redirectUri: window.location.href });
+  return true;
+}
 const go = () => {
+  try { sessionStorage.removeItem(RELOGIN); } catch { /* ignore */ }
   const to = target();
   try { sessionStorage.removeItem('liff_to'); } catch { /* ignore */ }
   window.location.replace(to);
@@ -60,11 +78,17 @@ export default function LiffPage() {
         await liff.init({ liffId: LIFF_ID });
         if (!liff.isLoggedIn()) { liff.login({ redirectUri: window.location.href }); return; }
         const token = liff.getIDToken();
+        if (!token || tokenExpired(token)) { if (reloginOnce(liff)) return; }
         if (!token) throw new Error('no id token');
         setIdToken(token);
         const r = await liffLoginRequest(token);
         if ('result' in r) { setAuthToken(r.result.token); go(); return; }
-        if (!r.notLinked) { setMessage(r.message); setStage('error'); return; }
+        if (!r.notLinked) {
+          if (reloginOnce(liff)) return; // LINE refused the token — fetch a fresh one and try again
+          // Still refused, but this browser is already signed in to the site → just carry on to the page.
+          if (getAuthToken()) { go(); return; }
+          setMessage(r.message); setStage('error'); return;
+        }
         // Already signed in on this browser (but LINE not linked yet) → link it and carry on.
         if (getAuthToken()) {
           try { await linkLineFromLiff(token); go(); return; } catch { /* session expired — fall through to the form */ }

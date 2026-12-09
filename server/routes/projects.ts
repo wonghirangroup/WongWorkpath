@@ -6,6 +6,7 @@ import { customStatusIds } from './project-custom-statuses.ts';
 import { customTypeIds } from './project-custom-types.ts';
 import { isOwner, isExecutiveActor, isProjectDeleterActor, resolveValidOwnerIds, canOverrideActor, hasExecutiveOwner, isProjectDelegate, parseDelegatePerms, DELEGATE_PERMS } from '../lib/ownership.ts';
 import { newId } from '../lib/ids.ts';
+import { notifyProjectRole } from '../lib/projectRoleNotify.ts';
 import { projectStatusChangeError } from '../lib/projectApproval.ts';
 import { sanitizeCompanyIds } from './companies.ts';
 import { toLinkedDoc, SELECT_FIELDS as DOCUMENT_SELECT_FIELDS, type DocumentRowDb } from './documents.ts';
@@ -451,6 +452,7 @@ projectsRouter.put('/:id/settings', async (req, res) => {
     }
     const now = nowBangkokDateTime();
     await pool.query('UPDATE project SET task_approval = ?, approval_delegate_id = ?, delegate_perms = ?, updated_at = ? WHERE id = ?', [on ? 1 : 0, delegate, JSON.stringify(perms), now, req.params.id]);
+    if (delegate) await notifyProjectRole('delegate', cur.approval_delegate_id ? [cur.approval_delegate_id] : [], [delegate], req.params.id, req.actorId).catch((e) => console.error('notify delegate failed:', e));
     if (!on) await pool.query("UPDATE project_task SET exec_ok = NULL, exec_ok_at = NULL WHERE project_id = ? AND exec_ok = 'wait'", [req.params.id]);
     const [[row]] = await pool.query<ProjectRowDb[]>(
       `SELECT id, code, title, description, department, type, abbreviation, priority, budget, owner_employee_ids,

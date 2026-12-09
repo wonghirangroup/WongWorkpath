@@ -417,7 +417,12 @@ export async function fetchMeetings(): Promise<Meeting[]> {
   return res.json();
 }
 
-export async function createMeeting(meeting: Omit<Meeting, 'id'>): Promise<Meeting> {
+// A recurring meeting (sql/073) answers with every meeting of its series; an edit that touched other meetings of a
+// series answers with all of them plus the series ids whose old rows the client should drop.
+export type MeetingSaveResult = Meeting & { seriesMeetings?: Meeting[]; replacedSeriesIds?: string[] };
+export type MeetingUpdate = Partial<Omit<Meeting, 'recurrence'>> & { scope?: 'this' | 'following'; recurrence?: Meeting['recurrence'] | null };
+
+export async function createMeeting(meeting: Omit<Meeting, 'id'>): Promise<MeetingSaveResult> {
   let res: Response;
   try {
     res = await authFetch(`${API_BASE_URL}/api/meetings`, {
@@ -433,10 +438,10 @@ export async function createMeeting(meeting: Omit<Meeting, 'id'>): Promise<Meeti
   if (!res.ok) {
     throw new ApiError(data.message ?? 'นัดประชุมไม่สำเร็จ', res.status);
   }
-  return data as Meeting;
+  return data as MeetingSaveResult;
 }
 
-export async function updateMeetingRemote(id: string, updates: Partial<Meeting>): Promise<Meeting> {
+export async function updateMeetingRemote(id: string, updates: MeetingUpdate): Promise<MeetingSaveResult> {
   let res: Response;
   try {
     res = await authFetch(`${API_BASE_URL}/api/meetings/${encodeURIComponent(id)}`, {
@@ -452,7 +457,7 @@ export async function updateMeetingRemote(id: string, updates: Partial<Meeting>)
   if (!res.ok) {
     throw new ApiError(data.message ?? 'บันทึกข้อมูลการประชุมไม่สำเร็จ', res.status);
   }
-  return data as Meeting;
+  return data as MeetingSaveResult;
 }
 
 // บันทึกการประชุม (sql/061)

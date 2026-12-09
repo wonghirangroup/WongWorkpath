@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import type { RowDataPacket } from 'mysql2';
-import { pool } from '../db.ts';
+import type { PoolConnection } from 'mysql2/promise';
+import { pool, withTransaction } from '../db.ts';
+import { sanitizeRecurrence, sanitizeReminders, occurrenceDates, type MeetingRecurrence } from '../../src/data/meetingRecurrence.ts';
 import { sendLineForNotification } from '../lib/line.ts';
 import { nowBangkokDateTime } from '../lib/datetime.ts';
 import { newId } from '../lib/ids.ts';
@@ -44,6 +46,9 @@ interface MeetingRowDb extends RowDataPacket {
   notes_updated_by: string | null;
   notes_updated_at: string | null;
   notes_sent_at: string | null;
+  series_id: string | null;
+  recurrence: string | null;
+  reminders: string | null;
 }
 
 // ประชุมส่วนตัว (sql/061): seen by its creator and attendees alone — anyone else gets 404, executives included.
@@ -99,10 +104,32 @@ function toMeeting(r: MeetingRowDb) {
     notesUpdatedBy: r.notes_updated_by ?? undefined,
     notesUpdatedAt: r.notes_updated_at ?? undefined,
     notesSentAt: r.notes_sent_at ?? undefined,
+    seriesId: r.series_id ?? undefined,
+    recurrence: r.recurrence ? JSON.parse(r.recurrence) as MeetingRecurrence : undefined,
+    reminders: r.reminders ? JSON.parse(r.reminders) as number[] : [],
   };
 }
 
-const SELECT_FIELDS = `id, project_id, task_id, department, title, description, date, start_time, end_time, attendee_ids, location, location_link, meeting_link, created_by, status, cancellation_reason, cancelled_by, visibility, notes, notes_links, notes_file_ids, notes_updated_by, notes_updated_at, notes_sent_at`;
+const SELECT_FIELDS = `id, project_id, task_id, department, title, description, date, start_time, end_time, attendee_ids, location, location_link, meeting_link, created_by, status, cancellation_reason, cancelled_by, visibility, notes, notes_links, notes_file_ids, notes_updated_by, notes_updated_at, notes_sent_at, series_id, recurrence, reminders`;
+
+// ── นัดประชุมประจำ (sql/073): one row per date, all sharing series_id + the rule. ──
+// Copies row baseId onto every date after the first (dates[0] is baseId's own date).
+async function fillSeries(conn: PoolConnection, baseId: string, dates: string[]): Promise<void> {
+  const now = nowBangkokDateTime();
+  for (const date of dates.slice(1)) {
+    await conn.query(
+      `INSERT INTO meeting (id, project_id, task_id, department, title, description, date, start_time, end_time, attendee_ids, location, location_link, meeting_link,
+                            created_by, visibility, series_id, recurrence, reminders, status, created_at, updated_at)
+       SELECT ?, project_id, task_id, department, title, description, ?, start_time, end_time, attendee_ids, location, location_link, meeting_link,
+              created_by, visibility, series_id, recurrence, reminders, 'scheduled', ?, ?
+         FROM meeting WHERE id = ?`, [newId('MEETING'), date, now, now, baseId]);
+  }
+}
+const dayBefore = (iso: string) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); };
+async function seriesRows(seriesId: string): Promise<MeetingRowDb[]> {
+  const [rows] = await pool.query<MeetingRowDb[]>(`SELECT ${SELECT_FIELDS} FROM meeting WHERE series_id = ? ORDER BY date`, [seriesId]);
+  return rows;
+}
 
 meetingsRouter.get('/', async (req, res) => {
   try {
@@ -125,6 +152,8 @@ meetingsRouter.post('/', async (req, res) => {
     return res.status(400).json({ message: 'กรุณาระบุวันที่และเวลาเริ่มประชุม' });
   }
   const attendeeIds = sanitizeAttendeeIds(m.attendeeIds);
+  const rule = sanitizeRecurrence(m.recurrence, m.date);
+  const reminders = sanitizeReminders(m.reminders);
 
   try {
     const linkError = await meetingLinkError(m.projectId || null, m.taskId || null);
@@ -132,21 +161,28 @@ meetingsRouter.post('/', async (req, res) => {
 
     const id = newId('MEETING');
     const now = nowBangkokDateTime();
-    await pool.query(
+    const dates = rule ? occurrenceDates(m.date, rule) : [m.date];
+    const seriesId = rule && dates.length > 1 ? newId('MSERIES') : null;
+    await withTransaction(async (conn) => {
+    await conn.query(
       `INSERT INTO meeting
-         (id, project_id, task_id, department, title, description, date, start_time, end_time, attendee_ids, location, location_link, meeting_link, created_by, visibility, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, project_id, task_id, department, title, description, date, start_time, end_time, attendee_ids, location, location_link, meeting_link, created_by, visibility, created_at, updated_at, series_id, recurrence, reminders)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id, m.projectId || null, m.taskId || null, m.department?.trim() || null, m.title.trim(), m.description?.trim() || null, m.date, m.startTime,
         m.endTime || null, attendeeIds.length ? JSON.stringify(attendeeIds) : null, m.location?.trim() || null,
         m.locationLink?.trim() || null, m.meetingLink?.trim() || null, req.actorId,
         // ส่วนตัว only for a meeting not tied to a project (ผู้ใช้เลือกแบบ ก 2569-12-01).
         !m.projectId && m.visibility === 'private' ? 'private' : 'public', now, now,
+        seriesId, seriesId ? JSON.stringify(rule) : null, reminders.length ? JSON.stringify(reminders) : null,
       ]
     );
+    if (seriesId) await fillSeries(conn, id, dates);
+    });
 
     const [[row]] = await pool.query<MeetingRowDb[]>(`SELECT ${SELECT_FIELDS} FROM meeting WHERE id = ?`, [id]);
-    res.status(201).json(toMeeting(row));
+    // A series answers with every meeting it made (the first one first) so the calendar shows them at once.
+    res.status(201).json({ ...toMeeting(row), ...(seriesId ? { seriesMeetings: (await seriesRows(seriesId)).map(toMeeting) } : {}) });
   } catch (err) {
     console.error('POST /api/meetings failed:', err);
     res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
@@ -174,6 +210,7 @@ meetingsRouter.put('/:id', async (req, res) => {
   if ('location' in m) { fields.push('location = ?'); values.push(m.location?.trim() || null); }
   if ('locationLink' in m) { fields.push('location_link = ?'); values.push(m.locationLink?.trim() || null); }
   if ('meetingLink' in m) { fields.push('meeting_link = ?'); values.push(m.meetingLink?.trim() || null); }
+  if ('reminders' in m) { const r = sanitizeReminders(m.reminders); fields.push('reminders = ?'); values.push(r.length ? JSON.stringify(r) : null); }
 
   // Cancelling always requires a reason — set together in the same request so a meeting can
   // never end up cancelled with no explanation on record. cancelled_by is never taken from the
@@ -189,12 +226,17 @@ meetingsRouter.put('/:id', async (req, res) => {
     values.push('scheduled', null, null);
   }
 
-  if (fields.length === 0 && !('visibility' in m)) {
+  // scope 'following' (นัดนี้และครั้งถัดไปทั้งหมด) applies the change to this meeting and every later one of its series.
+  // 'recurrence' in the body (null = stop repeating) rebuilds the series from this meeting on.
+  const following = m.scope === 'following';
+  const ruleChange = 'recurrence' in m;
+
+  if (fields.length === 0 && !('visibility' in m) && !ruleChange) {
     return res.status(400).json({ message: 'ไม่มีข้อมูลที่จะอัปเดต' });
   }
 
   try {
-    const [[existing]] = await pool.query<MeetingRowDb[]>('SELECT project_id, task_id, visibility, created_by, attendee_ids FROM meeting WHERE id = ?', [req.params.id]);
+    const [[existing]] = await pool.query<MeetingRowDb[]>('SELECT id, date, project_id, task_id, visibility, created_by, attendee_ids, series_id, recurrence FROM meeting WHERE id = ?', [req.params.id]);
     if (!existing || !canSeeMeeting(existing, req.actorId)) return res.status(404).json({ message: 'ไม่พบการประชุมนี้' });
     // ส่วนตัว/สาธารณะ: the creator only · a meeting tied to a project is always public.
     const nextProject = 'projectId' in m ? m.projectId || null : existing.project_id;
@@ -215,9 +257,46 @@ meetingsRouter.put('/:id', async (req, res) => {
 
     fields.push('updated_at = ?');
     values.push(nowBangkokDateTime());
-    await pool.query(`UPDATE meeting SET ${fields.join(', ')} WHERE id = ?`, [...values, req.params.id]);
+    const newDate = typeof m.date === 'string' && m.date ? m.date : existing.date;
+    const rebuild = ruleChange || (following && existing.series_id && newDate !== existing.date);
+    let touchedSeries: string | null = null;
 
-    const [[row]] = await pool.query<MeetingRowDb[]>(`SELECT ${SELECT_FIELDS} FROM meeting WHERE id = ?`, [req.params.id]);
+    await withTransaction(async (conn) => {
+      await conn.query(`UPDATE meeting SET ${fields.join(', ')} WHERE id = ?`, [...values, existing.id]);
+      if (following && existing.series_id && !rebuild) {
+        // Same change on every later meeting of the series — never its date (each keeps its own day).
+        const rest = fields.map((f, i) => [f, values[i]] as const).filter(([f]) => !f.startsWith('date ='));
+        await conn.query(`UPDATE meeting SET ${rest.map(([f]) => f).join(', ')} WHERE series_id = ? AND date > ? AND status = 'scheduled'`,
+          [...rest.map(([, v]) => v), existing.series_id, existing.date]);
+        touchedSeries = existing.series_id;
+      }
+      if (rebuild) {
+        const oldRule = existing.recurrence ? JSON.parse(existing.recurrence) as MeetingRecurrence : null;
+        const rule = ruleChange ? sanitizeRecurrence(m.recurrence, newDate) : oldRule ? sanitizeRecurrence(oldRule, newDate) : null;
+        if (existing.series_id) {
+          // Later meetings of the old series go (kept if someone already wrote notes on one), and the earlier ones end the day before.
+          await conn.query(`DELETE FROM meeting WHERE series_id = ? AND date > ? AND id <> ? AND notes IS NULL AND notes_file_ids IS NULL`, [existing.series_id, existing.date, existing.id]);
+          const [earlier] = await conn.query<RowDataPacket[]>('SELECT id, recurrence FROM meeting WHERE series_id = ? AND date < ?', [existing.series_id, existing.date]);
+          for (const e of earlier) {
+            const r = e.recurrence ? { ...JSON.parse(e.recurrence), until: dayBefore(existing.date) } : null;
+            await conn.query('UPDATE meeting SET recurrence = ? WHERE id = ?', [r ? JSON.stringify(r) : null, e.id]);
+          }
+          touchedSeries = existing.series_id;
+        }
+        const dates = rule ? occurrenceDates(newDate, rule) : [newDate];
+        const seriesId = rule && dates.length > 1 ? newId('MSERIES') : null;
+        await conn.query('UPDATE meeting SET series_id = ?, recurrence = ? WHERE id = ?', [seriesId, seriesId ? JSON.stringify(rule) : null, existing.id]);
+        if (seriesId) { await fillSeries(conn, existing.id, dates); touchedSeries = seriesId; }
+      }
+    });
+
+    const [[row]] = await pool.query<MeetingRowDb[]>(`SELECT ${SELECT_FIELDS} FROM meeting WHERE id = ?`, [existing.id]);
+    // When other meetings changed too, send the whole picture so the client can swap them in one go.
+    if (touchedSeries || existing.series_id) {
+      const ids = new Set([touchedSeries, existing.series_id, row.series_id].filter((x): x is string => !!x));
+      const [all] = await pool.query<MeetingRowDb[]>(`SELECT ${SELECT_FIELDS} FROM meeting WHERE series_id IN (?)`, [[...ids]]);
+      return res.json({ ...toMeeting(row), seriesMeetings: all.map(toMeeting), replacedSeriesIds: [...ids] });
+    }
     res.json(toMeeting(row));
   } catch (err) {
     console.error('PUT /api/meetings/:id failed:', err);

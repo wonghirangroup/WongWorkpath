@@ -8,7 +8,8 @@ import {
   AuditLog,
 } from '../types';
 import { DEFAULT_ORG_DIVISIONS, OrgDivisionData } from '../data/orgStructure';
-import { ApiError, fetchCurrentUser, getAuthToken, clearAuthToken, setSessionExpiredHandler, fetchEmployees, createEmployee, updateEmployeeRemote, changeSelfPassword, deleteEmployeeRemote, fetchCredentials, createCredential, updateCredentialRemote, deleteCredentialRemote, fetchProjects, createProject, updateProjectRemote, deleteProjectRemote, CreateProjectPayload, fetchMeetings, createMeeting, updateMeetingRemote, fetchProjectTasks, createProjectTask, updateProjectTaskRemote, deleteProjectTaskRemote, fetchProjectCustomStatuses, createProjectCustomStatus, deleteProjectCustomStatusRemote, fetchNotifications, createNotification, markNotificationRead, markAllNotificationsRead, CreateNotificationPayload, fetchChangeRequests, createChangeRequest, decideChangeRequest, ChangeRequest, fetchDocuments, createDocument, updateDocumentRemote, deleteDocumentRemote, fetchOrgStructure, addOrgDivision, renameOrgDivision, deleteOrgDivision, addOrgSection, renameOrgSection, deleteOrgSection, fetchAuditLogs, createAuditLog, fetchProjectCustomTypes, createProjectCustomType, deleteProjectCustomTypeRemote, fetchDeadlineReminders, setDeadlineReminderRemote, submitProjectApproval, withdrawProjectApproval, approveProject, rejectProject, taskActionRemote, saveMeetingNotesRemote, sendMeetingNotesRemote, TaskActionName, TaskActionBody, setDivisionHeadsRemote, handoverEmployeeRemote, projectApprovalStep, fetchProjectRequests, ProjectApprovalStep, ProjectApprovalLog, setEmployeeActiveRemote, HandoverSummary, updateProjectSettings } from '../lib/api';
+import { describeRecurrence } from '../data/meetingRecurrence';
+import { ApiError, fetchCurrentUser, getAuthToken, clearAuthToken, setSessionExpiredHandler, fetchEmployees, createEmployee, updateEmployeeRemote, changeSelfPassword, deleteEmployeeRemote, fetchCredentials, createCredential, updateCredentialRemote, deleteCredentialRemote, fetchProjects, createProject, updateProjectRemote, deleteProjectRemote, CreateProjectPayload, fetchMeetings, createMeeting, updateMeetingRemote, fetchProjectTasks, createProjectTask, updateProjectTaskRemote, deleteProjectTaskRemote, fetchProjectCustomStatuses, createProjectCustomStatus, deleteProjectCustomStatusRemote, fetchNotifications, createNotification, markNotificationRead, markAllNotificationsRead, CreateNotificationPayload, fetchChangeRequests, createChangeRequest, decideChangeRequest, ChangeRequest, fetchDocuments, createDocument, updateDocumentRemote, deleteDocumentRemote, fetchOrgStructure, addOrgDivision, renameOrgDivision, deleteOrgDivision, addOrgSection, renameOrgSection, deleteOrgSection, fetchAuditLogs, createAuditLog, fetchProjectCustomTypes, createProjectCustomType, deleteProjectCustomTypeRemote, fetchDeadlineReminders, setDeadlineReminderRemote, submitProjectApproval, withdrawProjectApproval, approveProject, rejectProject, taskActionRemote, saveMeetingNotesRemote, MeetingUpdate, MeetingSaveResult, sendMeetingNotesRemote, TaskActionName, TaskActionBody, setDivisionHeadsRemote, handoverEmployeeRemote, projectApprovalStep, fetchProjectRequests, ProjectApprovalStep, ProjectApprovalLog, setEmployeeActiveRemote, HandoverSummary, updateProjectSettings } from '../lib/api';
 import { nowTimestamp, formatThaiDateShort } from '../lib/datetime';
 import {
   ReminderMap,
@@ -172,7 +173,7 @@ interface AppDataContextValue {
   taskSelectedTab: string | null;
   setTaskSelectedTab: (tab: string | null) => void;
   handleAddMeeting: (newMeeting: Omit<Meeting, 'id'>) => Promise<void>;
-  handleUpdateMeeting: (id: string, updates: Partial<Meeting>, reason?: string) => Promise<void>;
+  handleUpdateMeeting: (id: string, updates: MeetingUpdate, reason?: string) => Promise<void>;
   /** บันทึกการประชุม (sql/061): save the notes · send = notify everyone else in the meeting (returns how many). */
   handleSaveMeetingNotes: (id: string, notes: { notes: string; links: { label: string; url: string }[]; fileIds: string[] }) => Promise<void>;
   handleSendMeetingNotes: (id: string) => Promise<number>;
@@ -609,7 +610,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     tomorrow.setDate(tomorrow.getDate() + 1);
     const tomorrowISO = isoOf(tomorrow);
     meetings
-      .filter((m) => m.status !== 'cancelled' && m.attendeeIds.includes(me) && (m.date === todayISO || m.date === tomorrowISO))
+      .filter((m) => m.status !== 'cancelled' && !m.reminders?.length && m.attendeeIds.includes(me) && (m.date === todayISO || m.date === tomorrowISO))
       .forEach((m) => {
         attempt(`notif_meetingsoon_${m.id}`, {
           title: 'ใกล้ถึงเวลานัดประชุม',
@@ -1530,10 +1531,21 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  // A series save (sql/073) brings back every meeting of the series — drop the old copies, put the new ones in.
+  const mergeMeetingSave = (res: MeetingSaveResult): Meeting => {
+    const { seriesMeetings, replacedSeriesIds, ...one } = res;
+    const fresh = seriesMeetings?.length ? seriesMeetings : [one];
+    const ids = new Set(fresh.map((m) => m.id));
+    const dropSeries = new Set(replacedSeriesIds ?? []);
+    setMeetings((prev) => [...fresh, ...prev.filter((m) => !ids.has(m.id) && !(m.seriesId && dropSeries.has(m.seriesId)) && m.id !== one.id)]);
+    return one;
+  };
+
   const handleAddMeeting = async (newMeeting: Omit<Meeting, 'id'>) => {
-    const created = await createMeeting(newMeeting);
-    setMeetings((prev) => [created, ...prev]);
-    handleLogAudit('CREATE_MEETING', `นัดประชุม "${created.title}" วันที่ ${formatThaiDateShort(created.date)} เวลา ${created.startTime}`);
+    const res = await createMeeting(newMeeting);
+    const created = mergeMeetingSave(res);
+    const repeat = created.recurrence ? ` · ${describeRecurrence(created.recurrence, created.date)} ถึง ${formatThaiDateShort(created.recurrence.until)}` : '';
+    handleLogAudit('CREATE_MEETING', `นัดประชุม "${created.title}" วันที่ ${formatThaiDateShort(created.date)} เวลา ${created.startTime}${repeat}`);
 
     created.attendeeIds
       .filter((attendeeId) => attendeeId !== currentUser?.id)
@@ -1542,7 +1554,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           targetEmployeeId: attendeeId,
           title: 'มีนัดประชุมใหม่',
           category: 'meeting',
-          message: `"${created.title}" วันที่ ${formatThaiDateShort(created.date)} เวลา ${created.startTime}`,
+          message: `"${created.title}" ${repeat ? `เริ่ม ${formatThaiDateShort(created.date)}${repeat}` : `วันที่ ${formatThaiDateShort(created.date)}`} เวลา ${created.startTime}`,
           type: 'info',
           linkType: created.projectId ? 'project' : undefined,
           linkId: created.projectId,
@@ -1563,9 +1575,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     return sentTo ?? 0;
   };
 
-  const handleUpdateMeeting = async (id: string, updates: Partial<Meeting>, reason?: string) => {
-    const updated = await updateMeetingRemote(id, updates);
-    setMeetings((prev) => prev.map((m) => (m.id === id ? updated : m)));
+  const handleUpdateMeeting = async (id: string, updates: MeetingUpdate, reason?: string) => {
+    const updated = mergeMeetingSave(await updateMeetingRemote(id, updates));
+    const following = updates.scope === 'following' && !!updated.seriesId;
     if (reason) {
       const action = updates.status === 'cancelled' ? 'CANCEL_MEETING' : 'UPDATE_MEETING';
       const verb = updates.status === 'cancelled' ? 'ยกเลิกการประชุม' : 'แก้ไขการประชุม';
@@ -1580,7 +1592,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             targetEmployeeId: attendeeId,
             title: 'การประชุมถูกยกเลิก',
             category: 'meeting',
-            message: `"${updated.title}" วันที่ ${formatThaiDateShort(updated.date)} ถูกยกเลิก: ${updated.cancellationReason || 'ไม่ได้ระบุเหตุผล'}`,
+            message: `"${updated.title}" ${following ? `ตั้งแต่วันที่ ${formatThaiDateShort(updated.date)} เป็นต้นไป` : `วันที่ ${formatThaiDateShort(updated.date)}`} ถูกยกเลิก: ${updated.cancellationReason || 'ไม่ได้ระบุเหตุผล'}`,
             type: 'warning',
             linkType: updated.projectId ? 'project' : undefined,
             linkId: updated.projectId,

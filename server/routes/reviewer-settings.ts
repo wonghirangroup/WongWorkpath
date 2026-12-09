@@ -3,6 +3,7 @@ import type { RowDataPacket } from 'mysql2';
 import { pool } from '../db.ts';
 import { nowBangkokDateTime } from '../lib/datetime.ts';
 import { isExecutiveActor } from '../lib/ownership.ts';
+import { notifyProjectRole } from '../lib/projectRoleNotify.ts';
 
 // ผู้ตรวจงานของโครงการ (ผู้ใช้ 2569-12-09, sql/072 app_setting): set per project in ตั้งค่าโครงการ — who a new
 // task in that project goes to for review. The add-task form pre-fills it (changeable); a project with none
@@ -54,12 +55,14 @@ reviewerSettingsRouter.put('/project/:id', async (req, res) => {
   const raw: unknown[] = Array.isArray(req.body?.reviewerIds) ? req.body.reviewerIds : [];
   const ids = [...new Set(raw.filter((x): x is string => typeof x === 'string' && people.has(x)))];
   try {
+    const before = (await readAll())[p.id] ?? [];
     if (ids.length) {
       await pool.query('INSERT INTO app_setting (k, v, updated_by, updated_at) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v), updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)',
         [keyOf(p.id), JSON.stringify(ids), me, nowBangkokDateTime()]);
     } else {
       await pool.query('DELETE FROM app_setting WHERE k = ?', [keyOf(p.id)]);
     }
+    await notifyProjectRole('reviewer', before, ids, p.id, me).catch((e) => console.error('notify reviewers failed:', e));
     res.json({ projects: await readAll() });
   } catch (err) {
     console.error('PUT /api/reviewer-settings/project failed:', err);

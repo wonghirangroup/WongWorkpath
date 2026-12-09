@@ -4,11 +4,12 @@ import { AnimatePresence, motion } from 'motion/react';
 import { X, Ban } from 'lucide-react';
 import { Meeting } from '../../types';
 import { useEscapeToClose } from '../../lib/useEscapeToClose';
+import type { MeetingUpdate } from '../../lib/api';
 
 interface CancelMeetingModalProps {
   meeting: Meeting | null;
   onClose: () => void;
-  onConfirm: (id: string, updates: Partial<Meeting>, reason: string) => Promise<void>;
+  onConfirm: (id: string, updates: MeetingUpdate, reason: string) => Promise<void>;
 }
 
 // Requires a typed reason before a meeting can be cancelled — sets status to 'cancelled' rather
@@ -19,9 +20,12 @@ export default function CancelMeetingModal({ meeting, onClose, onConfirm }: Canc
   const [reason, setReason] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
+  // นัดประจำ (sql/073): cancel just this one, or this and every later one.
+  const [scope, setScope] = useState<'this' | 'following'>('this');
 
   useEffect(() => {
     setReason('');
+    setScope('this');
     setFormError('');
   }, [meeting]);
 
@@ -35,7 +39,7 @@ export default function CancelMeetingModal({ meeting, onClose, onConfirm }: Canc
     setFormError('');
     setIsSubmitting(true);
     try {
-      await onConfirm(meeting.id, { status: 'cancelled', cancellationReason: reason.trim() }, reason.trim());
+      await onConfirm(meeting.id, { status: 'cancelled', cancellationReason: reason.trim(), ...(meeting.seriesId ? { scope } : {}) }, reason.trim());
       onClose();
     } catch {
       setFormError('ยกเลิกการประชุมไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
@@ -76,6 +80,16 @@ export default function CancelMeetingModal({ meeting, onClose, onConfirm }: Canc
             </div>
 
             <form onSubmit={handleSubmit} className="px-5 pt-3 pb-5 space-y-3">
+              {meeting.seriesId && (
+                <div role="radiogroup" aria-label="ยกเลิกนัดไหน" className="grid grid-cols-2 gap-1 p-1 rounded-[11px] bg-soft border border-line">
+                  {([['this', 'เฉพาะนัดนี้'], ['following', 'นัดนี้และครั้งถัดไป']] as const).map(([v, l]) => (
+                    <button key={v} type="button" role="radio" aria-checked={scope === v} onClick={() => setScope(v)}
+                      className={`h-8 rounded-lg text-[13px] font-semibold transition-colors ${scope === v ? 'bg-white text-ink shadow-[0_1px_3px_rgba(11,27,54,.12)]' : 'text-ink-2 hover:text-ink cursor-pointer'}`}>
+                      {l}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div>
                 <label className="block text-[#272220] font-bold text-[11px] mb-1">
                   เหตุผลที่ยกเลิก <span className="text-[#0066FF]">*</span>

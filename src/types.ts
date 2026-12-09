@@ -163,6 +163,10 @@ export interface Meeting {
   notesUpdatedBy?: string;
   notesUpdatedAt?: string;
   notesSentAt?: string;
+  // นัดประชุมประจำ + แจ้งเตือนล่วงหน้า (sql/073)
+  seriesId?: string;
+  recurrence?: import('./data/meetingRecurrence').MeetingRecurrence;
+  reminders?: number[]; // minutes before the start
 }
 
 export interface Notification {

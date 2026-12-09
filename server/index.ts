@@ -25,6 +25,7 @@ import { projectPhasesRouter } from './routes/project-phases.ts';
 import { lineCallback, lineRouter } from './routes/line.ts';
 import { lineWebhook } from './routes/lineWebhook.ts';
 import { startDeadlineScheduler } from './lib/deadlineScheduler.ts';
+import { startMeetingReminderScheduler } from './lib/meetingReminderScheduler.ts';
 import { assertDbConnection } from './db.ts';
 import { requireAuth } from './lib/auth.ts';
 import { auditMiddleware } from './lib/auditTrail.ts';
@@ -102,5 +103,6 @@ process.on('unhandledRejection', (reason) => {
 
 app.listen(port, () => {
   console.log(`API server listening on http://localhost:${port}`);
+  startMeetingReminderScheduler(); // same switch — see server/lib/meetingReminderScheduler.ts
   startDeadlineScheduler(); // only where DEADLINE_SCHEDULER=on (the VPS) — see server/lib/deadlineScheduler.ts
 });

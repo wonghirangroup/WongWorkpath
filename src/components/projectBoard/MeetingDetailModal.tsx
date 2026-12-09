@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { useRef, useState } from 'react';
-import { X, Clock, MapPin, Link2, Ban, Pencil, ArrowUpRight, ListChecks, Folder, Paperclip, Send, NotebookPen, Lock, Check, FileText } from 'lucide-react';
+import { X, Clock, MapPin, Link2, Ban, Pencil, ArrowUpRight, ListChecks, Folder, Paperclip, Send, NotebookPen, Lock, Check, FileText, Repeat, Bell } from 'lucide-react';
 import { Employee, Meeting } from '../../types';
 import { displayName } from '../../lib/people';
 import { formatThaiDateShort } from '../../lib/datetime';
@@ -11,6 +11,7 @@ import EmployeeAvatar from '../EmployeeAvatar';
 import { BTN, BTN_PRI } from '../ui/wp';
 import { useAppData } from '../../context/AppDataContext';
 import { ApiError } from '../../lib/api';
+import { describeRecurrence, reminderLabel } from '../../data/meetingRecurrence';
 import { readFileAsDataUrl, MAX_FILE_BYTES, formatFileSize } from '../../lib/docFiles';
 import { nowTimestamp, formatThaiDateTimeShort } from '../../lib/datetime';
 
@@ -197,6 +198,8 @@ export default function MeetingDetailModal({ meeting, employees, onClose, onEdit
             <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4">
               <div className="space-y-2.5">
                 <p className={row}><Clock size={16} className="text-ink-3 shrink-0 mt-0.5" /><span className="tabular-nums">{formatThaiDateShort(meeting.date)} · {meeting.startTime}{meeting.endTime ? `–${meeting.endTime}` : ''}</span></p>
+                {meeting.recurrence && <p className={row}><Repeat size={16} className="text-ink-3 shrink-0 mt-0.5" /><span>นัดประจำ · {describeRecurrence(meeting.recurrence, meeting.date)} ถึง {formatThaiDateShort(meeting.recurrence.until)}</span></p>}
+                {!!meeting.reminders?.length && <p className={row}><Bell size={16} className="text-ink-3 shrink-0 mt-0.5" /><span>แจ้งเตือนก่อน {[...meeting.reminders].sort((a, b) => b - a).map(reminderLabel).join(" · ")}</span></p>}
                 {taskTitle && <p className={row}><ListChecks size={16} className="text-ink-3 shrink-0 mt-0.5" /><span className="break-words">{taskTitle}</span></p>}
                 {meeting.location && (
                   <p className={row}>
