@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
@@ -13,6 +14,7 @@ import { notificationsRouter } from './routes/notifications.ts';
 import { announcementsRouter } from './routes/announcements.ts';
 import { supportRouter } from './routes/support.ts';
 import { companiesRouter } from './routes/companies.ts';
+import { holidaysRouter } from './routes/holidays.ts';
 import { reviewerSettingsRouter } from './routes/reviewer-settings.ts';
 import { changeRequestsRouter } from './routes/change-requests.ts';
 import { documentsRouter } from './routes/documents.ts';
@@ -26,6 +28,8 @@ import { lineCallback, lineRouter } from './routes/line.ts';
 import { lineWebhook } from './routes/lineWebhook.ts';
 import { startDeadlineScheduler } from './lib/deadlineScheduler.ts';
 import { startMeetingReminderScheduler } from './lib/meetingReminderScheduler.ts';
+import { startRoutineScheduler } from './lib/routineRunner.ts';
+import { routinesRouter } from './routes/routines.ts';
 import { assertDbConnection } from './db.ts';
 import { requireAuth } from './lib/auth.ts';
 import { auditMiddleware } from './lib/auditTrail.ts';
@@ -45,10 +49,13 @@ app.use(cors({ origin: corsOrigin }));
 app.post('/api/line/webhook', express.raw({ type: '*/*', limit: '1mb' }), lineWebhook);
 app.use(express.json({ limit: '6mb' }));
 
+// The release number (package.json, same as the web's "เวอร์ชัน") — shows which backend version is live.
+const RELEASE = (() => { try { return (JSON.parse(readFileSync('package.json', 'utf8')) as { version?: string }).version ?? 'unknown'; } catch { return 'unknown'; } })();
+
 app.get('/api/health', async (_req, res) => {
   try {
     await assertDbConnection();
-    res.json({ status: 'ok', db: 'connected' });
+    res.json({ status: 'ok', db: 'connected', version: RELEASE });
   } catch (err) {
     res.status(503).json({ status: 'error', db: 'unreachable', message: (err as Error).message });
   }
@@ -74,6 +81,8 @@ app.use('/api/notifications', notificationsRouter);
 app.use('/api/announcements', announcementsRouter);
 app.use('/api/support', supportRouter);
 app.use('/api/companies', companiesRouter);
+app.use('/api/holidays', holidaysRouter);
+app.use('/api/routines', routinesRouter);
 app.use('/api/reviewer-settings', reviewerSettingsRouter);
 app.use('/api/change-requests', changeRequestsRouter);
 app.use('/api/documents', documentsRouter);
@@ -104,5 +113,6 @@ process.on('unhandledRejection', (reason) => {
 app.listen(port, () => {
   console.log(`API server listening on http://localhost:${port}`);
   startMeetingReminderScheduler(); // same switch — see server/lib/meetingReminderScheduler.ts
+  startRoutineScheduler(); // งานประจำ — same switch, see server/lib/routineRunner.ts
   startDeadlineScheduler(); // only where DEADLINE_SCHEDULER=on (the VPS) — see server/lib/deadlineScheduler.ts
 });

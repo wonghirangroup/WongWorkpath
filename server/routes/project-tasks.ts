@@ -40,6 +40,7 @@ interface ProjectTaskRowDb extends RowDataPacket {
   relay_legs: string | null;
   relay_leg: number | null;
   accepted_at: string | null;
+  routine_id?: string | null;
   phase_no: number | null;
   ack_status: string | null;
   ack_head_id: string | null;
@@ -117,6 +118,8 @@ function toProjectTask(r: ProjectTaskRowDb) {
     relayLeg: r.relay_leg ?? undefined,
     // รับงานแล้ว (migration 059): the doer accepted a topic an executive handed them.
     acceptedAt: r.accepted_at ?? undefined,
+    // งานประจำ (migration 075): made by a routine.
+    routineId: r.routine_id ?? undefined,
     // Phase (migration 060): the closed phase this task was filed under — undefined = the current one.
     phaseNo: r.phase_no ?? undefined,
     // หัวหน้ารับทราบ (migration 063): wait / ok / no — undefined = this task needs no acknowledgement.
@@ -141,7 +144,7 @@ function toProjectTask(r: ProjectTaskRowDb) {
 // always resolves unambiguously regardless of how many rows (one or the whole table) it selects.
 // No task_comment_read row for this employee+task = they've never opened it, so every comment in it
 // still counts (the '1970-01-01' fallback is older than anything real).
-const SELECT_FIELDS = `id, project_id, title, description, status, priority, assignee_employee_ids, reviewer_employee_ids, creator_employee_id, start_date, due_date, due_time, progress, checklist, submission_note, submission_file_ids, review_note, blocked_reason, parent_task_id, is_important, review_stage, from_executive_id, visibility, relay_legs, relay_leg, accepted_at, phase_no, ack_status, ack_head_id, ack_reason, ack_at, exec_ok, exec_ok_reason, exec_ok_by, template_id,
+const SELECT_FIELDS = `id, project_id, title, description, status, priority, assignee_employee_ids, reviewer_employee_ids, creator_employee_id, start_date, due_date, due_time, progress, checklist, submission_note, submission_file_ids, review_note, blocked_reason, parent_task_id, is_important, review_stage, from_executive_id, visibility, relay_legs, relay_leg, accepted_at, phase_no, ack_status, ack_head_id, ack_reason, ack_at, exec_ok, exec_ok_reason, exec_ok_by, template_id, routine_id,
   (SELECT COUNT(*) FROM task_comment tc WHERE tc.task_id = project_task.id
      AND tc.created_at > COALESCE((SELECT tcr.last_read_at FROM task_comment_read tcr WHERE tcr.employee_id = ? AND tcr.task_id = project_task.id), '1970-01-01 00:00:00')
   ) AS unread_comment_count`;

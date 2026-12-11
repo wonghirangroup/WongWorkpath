@@ -144,6 +144,8 @@ export interface ProjectTaskItem {
   relayLeg?: number;
   // รับงานแล้ว (server migration 059): when the doer accepted a topic an executive handed them.
   acceptedAt?: string;
+  /** งานประจำ (075): the routine that made this task. */
+  routineId?: string;
   // หัวหน้ารับทราบ (server migration 063): wait / ok / no — undefined = no acknowledgement needed.
   ackStatus?: 'wait' | 'ok' | 'no';
   ackHeadId?: string;

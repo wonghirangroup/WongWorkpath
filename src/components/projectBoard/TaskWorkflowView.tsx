@@ -3,6 +3,8 @@ import { ReactNode, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Check, CheckCircle2, Download, ExternalLink, ListTree, Play, RotateCcw, Send, Undo2 } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
+import { useConfirm } from '../../context/ConfirmContext';
+import { stepConfirm, ConfirmedStep } from '../../lib/stepConfirm';
 import { Employee, LinkedDoc } from '../../types';
 import { ApiError, fetchTaskEvents, TaskEvent } from '../../lib/api';
 import { takeTaskEvents } from '../../lib/taskDetailCache';
@@ -16,6 +18,7 @@ import { submitBlockedByApproval } from '../../lib/projectApproval';
 import { BTN, BTN_PRI, TONE } from '../ui/wp';
 import { AckNote } from './TaskAck';
 import { daysUntil, isOverdue } from '../../lib/myWork';
+import { ImageThumbs, isImageDoc } from '../ui/ImageViewer';
 
 // The submission route inside the task popup (mockup 2569-11-30):
 //   body   = stepper + whatever the person looking has to fill in (ส่งงาน form / what was sent / why it came back)
@@ -64,10 +67,13 @@ function openDoc(doc: LinkedDoc) {
   }
 }
 
-function FileList({ docs }: { docs: LinkedDoc[] }) {
-  if (docs.length === 0) return null;
+function FileList({ docs: all }: { docs: LinkedDoc[] }) {
+  if (all.length === 0) return null;
+  const docs = all.filter((d) => !isImageDoc(d));
   return (
-    <div className="rounded-[10px] border border-line divide-y divide-line">
+    <>
+    <ImageThumbs docs={all} />
+    {docs.length > 0 && <div className="rounded-[10px] border border-line divide-y divide-line">
       {docs.map((doc) => {
         const { Icon, color } = getItemVisual(doc);
         return (
@@ -78,7 +84,8 @@ function FileList({ docs }: { docs: LinkedDoc[] }) {
           </button>
         );
       })}
-    </div>
+    </div>}
+    </>
   );
 }
 
@@ -141,6 +148,7 @@ interface TaskWorkflowViewProps {
 
 export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }: TaskWorkflowViewProps) {
   const { projectTasks, employees, documents, currentUser, handleAddDocument, handleTaskAction } = useAppData();
+  const confirm = useConfirm();
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -177,12 +185,17 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
   const toExec = task.isImportant && !isExecutive;
   const passLabel = toExec ? 'ตรวจผ่าน · ส่งต่อผู้บริหาร' : 'ตรวจผ่าน · งานเสร็จ';
   const act = (a: 'start' | 'withdraw' | 'pass' | 'approve' | 'send_back' | 'close_self', n?: string) => handleTaskAction(task.id, a, n ? { note: n } : {}).then(() => undefined);
-  const pass = () => run(() => act('pass'), toExec ? 'ตรวจผ่าน · ส่งต่อผู้บริหารแล้ว' : 'ตรวจผ่าน · งานเสร็จแล้ว');
+  // Every step asks once first (ผู้ใช้ 11 ธ.ค.: กดตรวจผ่านเผลอ ๆ ผ่านเลย) — see lib/stepConfirm.ts.
+  const asked = async (step: ConfirmedStep, fn: () => Promise<void>, notice: string) => {
+    if (busy || !(await confirm(stepConfirm(step, task.title)))) return;
+    await run(fn, notice);
+  };
+  const pass = () => asked(toExec ? 'pass_to_exec' : 'pass', () => act('pass'), toExec ? 'ตรวจผ่าน · ส่งต่อผู้บริหารแล้ว' : 'ตรวจผ่าน · งานเสร็จแล้ว');
   const sendBack = () => run(() => act('send_back', note.trim()), 'ส่งกลับให้แก้ไขแล้ว');
-  const approve = () => run(() => act('approve'), 'อนุมัติแล้ว · งานเสร็จ');
-  const start = () => run(() => act('start'), 'เริ่มทำแล้ว');
-  const closeSelf = () => run(() => act('close_self'), 'ปิดงานแล้ว');
-  const withdraw = () => { if (window.confirm('ดึงงานคืนไปแก้ไข? ผู้ตรวจจะได้รับแจ้ง แล้วส่งใหม่ได้')) run(() => act('withdraw'), 'ดึงงานคืนแล้ว · แก้แล้วส่งใหม่ได้'); };
+  const approve = () => asked('approve', () => act('approve'), 'อนุมัติแล้ว · งานเสร็จ');
+  const start = () => asked('start', () => act('start'), 'เริ่มทำแล้ว');
+  const closeSelf = () => asked('close_self', () => act('close_self'), 'ปิดงานแล้ว');
+  const withdraw = () => asked('withdraw', () => act('withdraw'), 'ดึงงานคืนแล้ว · แก้แล้วส่งใหม่ได้');
   const noReviewer = reviewers.length === 0;
   // A topic an executive handed down (not a subtask) — รับงาน / แตกงาน.
   const topicFromExec = Boolean(task.fromExecutiveId) && !task.parentTaskId;
@@ -295,7 +308,7 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
     } else if (task.status === 'todo' && !revising && topicFromExec && !task.acceptedAt) {
       // หัวข้อจากผู้บริหาร: the head first says they've got it — then does it or splits it.
       footLeft = 'หัวข้อจากผู้บริหาร · กดรับงานเพื่อแจ้งว่าได้รับแล้ว';
-      footBtns = <button type="button" className={BTN_PRI} disabled={busy} onClick={() => run(() => handleTaskAction(task.id, 'accept').then(() => undefined), 'รับงานแล้ว')}><Check size={15} /> รับงาน</button>;
+      footBtns = <button type="button" className={BTN_PRI} disabled={busy} onClick={() => asked('accept', () => handleTaskAction(task.id, 'accept').then(() => undefined), 'รับงานแล้ว')}><Check size={15} /> รับงาน</button>;
     } else if (task.status === 'todo' && !revising) {
       footBtns = <>
         {topicFromExec && onSplit && <button type="button" className={BTN} disabled={busy} onClick={onSplit}><ListTree size={15} /> แตกงาน</button>}

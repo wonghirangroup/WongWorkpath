@@ -73,6 +73,12 @@ function targetOf(method: string, path: string, body: any): Target | undefined {
       }
       return { area: 'org', table: 'org_division', id: div, by: 'name', nameCol: 'name', kind: method === 'POST' ? 'CREATE' : kind, label: method === 'POST' ? 'เพิ่มฝ่าย' : method === 'DELETE' ? 'ลบฝ่าย' : 'เปลี่ยนชื่อฝ่าย' };
     }
+    case 'routines': // งานประจำ (sql/075)
+      if (sub === 'active') return { area: 'task', table: 'routine', id, nameCol: 'title', label: body?.active === true ? 'ทำงานประจำต่อ' : 'หยุดงานประจำชั่วคราว', noDiff: true };
+      return sub ? undefined : { area: 'task', table: 'routine', id, nameCol: 'title', kind, label: kind === 'CREATE' ? 'ตั้งงานประจำ' : kind === 'DELETE' ? 'ลบงานประจำ' : 'แก้งานประจำ' };
+    case 'holidays': // วันหยุดบริษัท/ฝ่าย (sql/074)
+      if (id === 'bulk') return { area: 'org', label: 'นำเข้าวันหยุดจาก Excel', kind: 'CREATE', noDiff: true };
+      return sub ? undefined : { area: 'org', table: 'company_holiday', id, nameCol: 'name', kind, label: kind === 'CREATE' ? 'เพิ่มวันหยุด' : kind === 'DELETE' ? 'ลบวันหยุด' : 'แก้วันหยุด' };
     case 'review-templates':
       return sub ? undefined : { area: 'template', table: 'review_template', id, nameCol: 'name', kind };
     case 'project-custom-statuses':

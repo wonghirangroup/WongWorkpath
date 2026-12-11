@@ -1,11 +1,14 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
+import fs from 'fs';
 import {defineConfig, type Plugin} from 'vite';
 
 // One id per build: baked into the page (__APP_VERSION__) and written to /version.json, so an open page can tell
 // that a newer version was deployed and reload itself (components/layout/VersionWatcher.tsx, 2569-12-09).
 const BUILD_ID = Date.now().toString(36);
+// The release people see ("เวอร์ชัน 1.3.0") = package.json version — bump it + CHANGELOG.md + a git tag on each release.
+const RELEASE = (JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')) as { version: string }).version;
 const versionFile = (): Plugin => ({
   name: 'workpath-version-file',
   apply: 'build',
@@ -17,7 +20,7 @@ const versionFile = (): Plugin => ({
 export default defineConfig(() => {
   return {
     plugins: [react(), tailwindcss(), versionFile()],
-    define: { __APP_VERSION__: JSON.stringify(BUILD_ID) },
+    define: { __APP_VERSION__: JSON.stringify(BUILD_ID), __APP_RELEASE__: JSON.stringify(RELEASE) },
     build: {
       rollupOptions: {
         output: {

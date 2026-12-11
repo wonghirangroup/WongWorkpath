@@ -2,7 +2,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
+import { CalendarOff, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
+import { useHolidays, useHolidaysState } from '../lib/holidays';
+import HolidayPanel from './HolidayPanel';
 import { Meeting } from '../types';
 import { useAppData } from '../context/AppDataContext';
 import { isResponsibleForProject } from '../lib/ownership';
@@ -12,7 +14,7 @@ import { useEscapeToClose } from '../lib/useEscapeToClose';
 import ScheduleMeetingModal from './projectBoard/ScheduleMeetingModal';
 import CancelMeetingModal from './projectBoard/CancelMeetingModal';
 import MeetingDetailModal from './projectBoard/MeetingDetailModal';
-import { BTN_PRI, BTN_SM, CARD, CARD_H, CARD_SUB, CARD_TITLE, LINK } from './ui/wp';
+import { BTN, BTN_PRI, BTN_SM, CARD, CARD_H, CARD_SUB, CARD_TITLE, LINK } from './ui/wp';
 import EmployeeAvatar from './EmployeeAvatar';
 
 // ปฏิทินและตารางเวลา — exactly the mockup (2569-11-24): a month grid (meetings / task due dates /
@@ -56,6 +58,13 @@ export default function CalendarView() {
   // /calendar?meeting=<id> (from a LINE card / notification) → that day, with the meeting open.
   const [params, setParams] = useSearchParams();
   const meetingParam = params.get('meeting');
+  // /calendar?new=meeting-repeat (สร้างใหม่ → งานประจำ → ประชุมประจำ) → the meeting form, set to repeat.
+  const [startRepeating, setStartRepeating] = useState(false);
+  useEffect(() => {
+    if (params.get('new') !== 'meeting-repeat') return;
+    setStartRepeating(true); setScheduling(true);
+    setParams((p) => { p.delete('new'); return p; }, { replace: true });
+  }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const m = meetingParam ? meetings.find((x) => x.id === meetingParam) : undefined;
     if (!m) return;
@@ -63,6 +72,11 @@ export default function CalendarView() {
     setParams((p) => { p.delete('meeting'); return p; }, { replace: true });
   }, [meetingParam, meetings]); // eslint-disable-line react-hooks/exhaustive-deps
   const [allOpen, setAllOpen] = useState(false);
+  // วันหยุดบริษัท (sql/074): shown on the calendar only.
+  const { holidays } = useHolidays();
+  const { canEditCompany: canSetHolidays } = useHolidaysState();
+  const holidayOn = useMemo(() => new Map(holidays.map((h) => [h.date, h.name])), [holidays]);
+  const [holidayOpen, setHolidayOpen] = useState(false);
   useEscapeToClose(allOpen, () => setAllOpen(false));
 
   const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
@@ -149,7 +163,9 @@ export default function CalendarView() {
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end -mt-1">
+      <div className="flex justify-end gap-2 -mt-1">
+        {/* เฉพาะหัวหน้าฝ่าย/ผู้แทน + ผู้บริหาร · คนอื่นดูวันหยุดทั้งปีได้จากการ์ด "วันหยุดเดือนนี้" → ทั้งปี */}
+        {canSetHolidays && <button type="button" className={BTN} onClick={() => setHolidayOpen(true)}><CalendarOff size={15} /> สร้างวันหยุด</button>}
         <button type="button" className={BTN_PRI} onClick={() => setScheduling(true)}><Plus size={16} /> นัดประชุม</button>
       </div>
 
@@ -168,6 +184,7 @@ export default function CalendarView() {
               const its = itemsOn(iso);
               const out = iso.slice(0, 7) !== month;
               const isToday = iso === today, isSel = iso === selDay;
+              const hol = holidayOn.get(iso);
               return (
                 <motion.button
                   key={`${month}-${iso}`}
@@ -176,17 +193,19 @@ export default function CalendarView() {
                   transition={{ duration: 0.32, ease: [0.22, 0.61, 0.36, 1] }}
                   type="button"
                   onClick={() => setSelDay(iso)}
-                  aria-label={`${fullDate(iso)} ${its.length} รายการ`}
+                  aria-label={`${fullDate(iso)}${hol ? ` วันหยุด ${hol}` : ''} ${its.length} รายการ`}
                   aria-pressed={isSel}
                   className={`relative min-h-[52px] sm:min-h-[96px] p-1 sm:p-[7px] flex flex-col items-center sm:items-stretch gap-1 text-left min-w-0 rounded-xl border cursor-pointer transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-px hover:shadow-[0_8px_18px_-12px_rgba(11,27,54,.3)] ${out ? 'border-dashed border-line bg-transparent' : 'border-line bg-white hover:border-line-2'}`}
                 >
                   {isSel && <motion.span layoutId="cal-sel" className="absolute -inset-px rounded-xl border border-brand-ink bg-[#F3F7FF] shadow-[0_0_0_3px_rgba(0,65,184,.10)]" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
-                  <span className={`relative tabular-nums text-[12px] font-semibold w-6 h-6 grid place-items-center rounded-full ${isToday ? 'bg-brand-ink text-white' : out ? 'text-ink-3 opacity-55' : 'text-ink-2'}`}>{dateOf(iso).getDate()}</span>
-                  {its.slice(0, 2).map((e) => (
+                  {hol && !isSel && <span aria-hidden className={`absolute -inset-px rounded-xl border border-[#FBD5D5] bg-[#FEF5F5] ${out ? 'opacity-50' : ''}`} />}
+                  <span className={`relative tabular-nums text-[12px] font-semibold w-6 h-6 grid place-items-center rounded-full ${isToday ? 'bg-brand-ink text-white' : hol ? 'text-[#B42318]' : out ? 'text-ink-3 opacity-55' : 'text-ink-2'}`}>{dateOf(iso).getDate()}</span>
+                  {hol && <span className={`relative hidden sm:block text-[10.5px] leading-[1.5] font-medium px-2 rounded-full truncate bg-[#FEE4E2] text-[#B42318] ${out ? 'opacity-50' : ''}`}>{hol}</span>}
+                  {its.slice(0, hol ? 1 : 2).map((e) => (
                     <span key={e.key} className={`relative hidden sm:block text-[10.5px] leading-[1.5] font-medium px-2 rounded-full truncate ${out ? 'opacity-50' : ''}`} style={{ backgroundColor: KIND_STYLE[e.kind].bg, color: KIND_STYLE[e.kind].fg }}>{e.title}</span>
                   ))}
-                  {its.length > 2 && <span className="relative hidden sm:block text-[10.5px] text-ink-3 pl-1">+{its.length - 2} รายการ</span>}
-                  <span className="relative flex sm:hidden gap-[3px] justify-center">{its.slice(0, 3).map((e) => <i key={e.key} className="w-[5px] h-[5px] rounded-full" style={{ backgroundColor: e.color }} />)}</span>
+                  {its.length > (hol ? 1 : 2) && <span className="relative hidden sm:block text-[10.5px] text-ink-3 pl-1">+{its.length - (hol ? 1 : 2)} รายการ</span>}
+                  <span className="relative flex sm:hidden gap-[3px] justify-center">{hol && <i className="w-[5px] h-[5px] rounded-full bg-[#E5484D]" />}{its.slice(0, hol ? 2 : 3).map((e) => <i key={e.key} className="w-[5px] h-[5px] rounded-full" style={{ backgroundColor: e.color }} />)}</span>
                 </motion.button>
               );
             })}
@@ -198,7 +217,13 @@ export default function CalendarView() {
           <section className={CARD}>
             <div className={CARD_H}><div><h2 className={CARD_TITLE}>{fullDate(selDay)}</h2><p className={CARD_SUB}>{selDay === today ? 'วันนี้ · ' : ''}{sel.length} รายการ</p></div></div>
             <div className="px-[18px] pb-4 flex flex-col gap-2">
-              {sel.length === 0 ? <p className="py-5 text-center text-[13px] text-ink-3">ไม่มีรายการในวันนี้</p> : (
+              {holidayOn.get(selDay) && (
+                <div className="flex items-center gap-3 rounded-[14px] px-3 py-2.5 bg-[#FEF2F2]">
+                  <span className="w-10 h-10 shrink-0 rounded-full bg-white text-[#B42318] grid place-items-center"><CalendarOff size={18} /></span>
+                  <span className="min-w-0"><b className="block text-[13px] font-semibold text-[#B42318] truncate">{holidayOn.get(selDay)}</b><small className="block text-[11.5px] text-[#9E3A4B]">วันหยุด</small></span>
+                </div>
+              )}
+              {sel.length === 0 ? holidayOn.get(selDay) ? null : <p className="py-5 text-center text-[13px] text-ink-3">ไม่มีรายการในวันนี้</p> : (
                 <AnimatePresence initial={false} mode="popLayout">
                   {sel.map((e, i) => {
                     const who = e.who ? employees.find((x) => x.id === e.who) : undefined;
@@ -225,12 +250,33 @@ export default function CalendarView() {
           <section className={CARD}>
             <div className={CARD_H}><h2 className={CARD_TITLE}>ประเภทรายการ</h2><span className="text-[12px] text-ink-3">เดือนนี้</span></div>
             <div className="px-[18px] pb-4 flex flex-col gap-2.5">
+              <div className="flex items-center gap-2.5 text-[13px] text-ink-2">
+                <i className="w-[9px] h-[9px] rounded-full bg-[#E5484D]" />วันหยุด
+                <span className="ml-auto tabular-nums text-[12px] text-ink-3">{days.filter((d) => d.slice(0, 7) === month && holidayOn.has(d)).length}</span>
+              </div>
               {(['m', 't', 'r', 'p'] as const).map((k) => (
                 <div key={k} className="flex items-center gap-2.5 text-[13px] text-ink-2">
                   <i className="w-[9px] h-[9px] rounded-full" style={{ backgroundColor: KIND_STYLE[k].dot }} />{KIND_STYLE[k].label}
                   <span className="ml-auto tabular-nums text-[12px] text-ink-3">{monthItems.filter((e) => e.kind === k).length}</span>
                 </div>
               ))}
+            </div>
+          </section>
+
+          <section className={CARD}>
+            <div className={CARD_H}>
+              <h2 className={CARD_TITLE}>วันหยุดเดือนนี้</h2>
+              <button type="button" onClick={() => setHolidayOpen(true)} className={LINK}>ทั้งปี <ChevronRight size={15} /></button>
+            </div>
+            <div className="px-[18px] pb-3.5">
+              {holidays.filter((h) => h.date.startsWith(month)).length === 0
+                ? <p className="py-3 text-center text-[13px] text-ink-3">ไม่มีวันหยุดในเดือนนี้</p>
+                : holidays.filter((h) => h.date.startsWith(month)).map((h) => (
+                  <button key={h.id} type="button" onClick={() => setSelDay(h.date)} className="w-full flex items-center gap-3 py-2 border-t border-line first:border-t-0 text-left cursor-pointer group">
+                    <span className="w-9 shrink-0 rounded-[9px] bg-[#FEF2F2] text-center py-0.5"><b className="block text-[14px] font-semibold text-[#B42318] tabular-nums">{Number(h.date.slice(8))}</b></span>
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink group-hover:text-brand">{h.name}</span>
+                  </button>
+                ))}
             </div>
           </section>
 
@@ -273,7 +319,8 @@ export default function CalendarView() {
 
       <ScheduleMeetingModal
         isOpen={scheduling || Boolean(editingMeeting)}
-        onClose={() => { setScheduling(false); setEditingMeeting(null); }}
+        onClose={() => { setScheduling(false); setEditingMeeting(null); setStartRepeating(false); }}
+        startRepeating={startRepeating}
         projects={projects}
         employees={employees}
         currentUserId={me}
@@ -282,6 +329,8 @@ export default function CalendarView() {
         meetingToEdit={editingMeeting}
         onUpdateMeeting={handleUpdateMeeting}
       />
+      <HolidayPanel open={holidayOpen} onClose={() => setHolidayOpen(false)} startYear={Number(month.slice(0, 4))}
+        onShowInCalendar={(d) => { setMonth(d.slice(0, 7)); setSelDay(d); setHolidayOpen(false); }} />
       <CancelMeetingModal meeting={cancellingMeeting} onClose={() => setCancellingMeeting(null)} onConfirm={handleUpdateMeeting} />
       <MeetingDetailModal
         meeting={viewingMeeting}

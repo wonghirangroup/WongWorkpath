@@ -5,6 +5,8 @@ import { ProjectTaskItem } from './types';
 import { readFileAsDataUrl, MAX_FILE_BYTES, formatFileSize, getItemVisual, suggestLinkName } from '../../lib/docFiles';
 import { nowTimestamp } from '../../lib/datetime';
 import PeoplePicker from '../ui/PeoplePicker';
+import { useConfirm } from '../../context/ConfirmContext';
+import { stepConfirm, ConfirmedStep } from '../../lib/stepConfirm';
 
 export interface TaskSubmitFormProps {
   // The popup's bottom bar holds the "ส่งงาน" button (<button form={formId}>) — this form has no buttons.
@@ -31,6 +33,7 @@ export default function TaskSubmitForm({
   formId, task, employees, documents, projectDocFolderId, projectMemberIds, currentUserId, currentUserName,
   onAddDocument, onSubmit, onDone, onBusyChange,
 }: TaskSubmitFormProps) {
+  const confirm = useConfirm();
   const needsReviewer = (task.reviewerEmployeeIds ?? []).length === 0;
   const [reviewerIds, setReviewerIds] = useState<string[]>(task.reviewerEmployeeIds ?? []);
   const [reviewerMissing, setReviewerMissing] = useState(false);
@@ -76,6 +79,9 @@ export default function TaskSubmitForm({
     e.preventDefault();
     if (isSubmitting) return;
     if (reviewerIds.length === 0) { setReviewerMissing(true); return; }
+    const ask = stepConfirm('submit', task.title);
+    const items = pickedFiles.length + pickedLinks.length + keptIds.length;
+    if (!(await confirm({ ...ask, message: `${ask.message}${items ? ` พร้อมไฟล์/ลิงก์ ${items} รายการ` : ' (ไม่มีไฟล์แนบ)'}` }))) return;
     setFormError('');
     setIsSubmitting(true);
     try {

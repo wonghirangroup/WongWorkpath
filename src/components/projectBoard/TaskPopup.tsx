@@ -17,6 +17,7 @@ import { TASK_STATUS_COLOR, resolveTaskDisplayStatus } from './statusMeta';
 import TaskWorkflowView, { TaskHistory, useTaskFlow } from './TaskWorkflowView';
 import TaskComments from './TaskComments';
 import { DocRow } from './DocRow';
+import { ImageThumbs, isImageDoc } from '../ui/ImageViewer';
 import EmployeeAvatar from '../EmployeeAvatar';
 import Tooltip from '../Tooltip';
 import DeadlineReminderField, { useSavedReminder } from '../DeadlineReminderField';
@@ -31,6 +32,7 @@ import { CompanyTags } from '../ui/CompanyTags';
 import MoveTaskDialog from './MoveTaskDialog';
 import { useReviewTemplates } from '../../lib/reviewTemplates';
 import { preloadTaskDetail } from '../../lib/taskDetailCache';
+import { stepConfirm } from '../../lib/stepConfirm';
 
 // The one task popup (mockup 2569-11-30). Header: เลขงาน · โปรเจกต์ · small tags, the title, then the status
 // and who it waits for on one line; ✎ edit, ⋯ (everything else), ×. Body: left = route + what to fill in +
@@ -80,10 +82,12 @@ const iconBtn = 'w-9 h-9 rounded-[10px] flex items-center justify-center text-in
 // งานของฉัน's bottom bar: เสร็จแล้ว (close_self) ↔ ทำต่อ (reopen — the doer may, no reason needed when nobody reviews).
 function SelfWorkBar({ task, onNotice }: { task: ProjectTaskItem; onNotice: (msg: string) => void }) {
   const { handleTaskAction } = useAppData();
+  const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const done = task.status === 'done';
   const go = async () => {
+    if (!(await confirm(stepConfirm(done ? 'reopen_self' : 'close_self', task.title)))) return;
     setBusy(true); setError('');
     try {
       await handleTaskAction(task.id, done ? 'reopen' : 'close_self', done ? {} : undefined);
@@ -270,6 +274,7 @@ export default function TaskPopup() {
       })(); } }] : []),
     ];
     const flagToggle = async () => {
+      if (!(await confirm(stepConfirm(task.isImportant ? 'unflag' : 'flag', task.title)))) return;
       try {
         await handleTaskAction(task.id, task.isImportant ? 'unflag' : 'flag');
         setNotice(task.isImportant ? 'เอาออกจากงานสำคัญแล้ว' : 'ตั้งเป็นงานสำคัญแล้ว · ผู้บริหารตรวจหลังผู้ตรวจ');
@@ -302,6 +307,7 @@ export default function TaskPopup() {
               {project && <CompanyTags ids={project.companyIds} />}
               {parent && <><span aria-hidden>·</span><button type="button" onClick={() => openTaskPopup(parent.id)} className="hover:text-ink cursor-pointer truncate">งานหลัก: {parent.title}</button></>}
               {task.visibility === 'private' && <span className="ml-1 px-1.5 rounded-md bg-soft-2 text-ink-2 text-[11.5px] font-semibold">ส่วนตัว</span>}
+              {task.routineId && <span className="ml-1 px-1.5 rounded-md bg-brand-soft text-brand-ink text-[11.5px] font-semibold" title="สร้างจากงานประจำ">งานประจำ</span>}
               {templateName && <span className="ml-1 px-1.5 rounded-md bg-soft-2 text-ink-2 text-[11.5px] font-semibold" title="หมวดงาน">{templateName}</span>}
               {fromExec && <span className="ml-1 px-1.5 rounded-md bg-brand-soft text-brand-ink text-[11.5px] font-semibold">จากผู้บริหาร</span>}
               {isImportant(task) && <span className="px-1.5 rounded-md border border-[#F3C1C8] bg-[#FDF2F3] text-[#B42318] text-[11.5px] font-semibold">สำคัญ</span>}
@@ -478,7 +484,7 @@ export default function TaskPopup() {
                   <section className={box}>
                     <h4 className={h4}>รายละเอียด</h4>
                     {task.description ? <p className="text-[13.5px] text-ink whitespace-pre-line">{task.description}</p> : <p className="text-[13px] text-ink-3">ยังไม่มีรายละเอียด · กดดินสอเพื่อเขียน</p>}
-                    {files.length > 0 && <div className="mt-3 pt-3 border-t border-line space-y-1.5">{files.map((d) => <DocRow key={d.id} doc={d} />)}</div>}
+                    {files.length > 0 && <div className="mt-3 pt-3 border-t border-line space-y-1.5"><ImageThumbs docs={files} className="mb-2" />{files.filter((d) => !isImageDoc(d)).map((d) => <DocRow key={d.id} doc={d} />)}</div>}
                   </section>
                   {footerEl && createPortal(<SelfWorkBar task={task} onNotice={setNotice} />, footerEl)}
                 </>
@@ -535,7 +541,8 @@ export default function TaskPopup() {
               {files.length > 0 && !selfWork && (
                 <section className={box}>
                   <h4 className={h4}>ไฟล์แนบ</h4>
-                  <div className="space-y-1.5">{files.map((d) => <DocRow key={d.id} doc={d} />)}</div>
+                  <ImageThumbs docs={files} className="mb-2" />
+                  <div className="space-y-1.5">{files.filter((d) => !isImageDoc(d)).map((d) => <DocRow key={d.id} doc={d} />)}</div>
                 </section>
               )}
 

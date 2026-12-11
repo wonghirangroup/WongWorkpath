@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Download, Folder, Info, LayoutGrid, List, ListChecks, Lock, Plus, Search, X } from 'lucide-react';
+import { Download, Folder, Info, LayoutGrid, List, ListChecks, Lock, Plus, Repeat, Search, X } from 'lucide-react';
+import { RoutineList } from './Routines';
 import { BTN_PRI } from '../ui/wp';
 import { openStandaloneTask } from './StandaloneTaskHost';
 import { useLocation, useSearchParams } from 'react-router-dom';
@@ -44,6 +45,7 @@ const MY_TASKS = 'my_tasks';
 // งานส่วนตัว (mockup 2569-11-30): a tab, not a sidebar menu. Needs a backend for tasks outside a project
 // (docs/handoff/task-lifecycle-backend.md §4) — until then the tab says so.
 const PRIVATE_TASKS = 'private_tasks';
+const ROUTINES = 'routines'; // งานประจำ (ผู้ใช้ 11 ธ.ค. 2569)
 
 function matchesFilter(p: ProjectRow, filter: string): boolean {
   if (OVERVIEW_KEYS.has(filter)) return matchesOverview(p, filter as OverviewKey);
@@ -238,7 +240,8 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
     [projectTasks, currentUserId, search, projectById, scope]
   );
   const isMyTasks = filter === MY_TASKS;
-  const isPrivate = filter === PRIVATE_TASKS;
+  const isRoutines = filter === ROUTINES;
+  const isPrivate = filter === PRIVATE_TASKS || isRoutines; // both hide the project toolbar
   // งานส่วนตัว: the server only sends a private task to its creator and its doer.
   const privateTasks = useMemo(() => projectTasks.filter((t) => t.visibility === 'private')
     .sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || (a.dueDateISO ?? '9999').localeCompare(b.dueDateISO ?? '9999')), [projectTasks]);
@@ -377,8 +380,8 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
       {/* SYNCZAG mockup (2569-11-26): โครงการ | งานทั้งหมด on top; one card holds tabs, toolbar, list and pager. */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="inline-flex p-1 rounded-xl bg-soft-2 w-fit" role="tablist" aria-label="มุมมอง">
-          {([['all', 'โครงการ', Folder], [MY_TASKS, 'งานทั้งหมด', ListChecks], [PRIVATE_TASKS, 'งานส่วนตัว', Lock]] as const).map(([view, label, Icon]) => {
-            const on = view === MY_TASKS ? isMyTasks : view === PRIVATE_TASKS ? isPrivate : !isMyTasks && !isPrivate;
+          {([['all', 'โครงการ', Folder], [MY_TASKS, 'งานทั้งหมด', ListChecks], [PRIVATE_TASKS, 'งานส่วนตัว', Lock], [ROUTINES, 'งานประจำ', Repeat]] as const).map(([view, label, Icon]) => {
+            const on = view === MY_TASKS ? isMyTasks : view === PRIVATE_TASKS ? isPrivate && !isRoutines : view === ROUTINES ? isRoutines : !isMyTasks && !isPrivate;
             const tasksView = view === MY_TASKS;
             return (
               <button key={label} type="button" role="tab" aria-selected={on} onClick={() => changeFilter(view)}
@@ -414,7 +417,9 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
         </button>}
       </div>
 
-      {isPrivate ? (
+      {isRoutines ? (
+        <RoutineList />
+      ) : isPrivate ? (
         <section className="bg-white rounded-2xl border border-line shadow-card overflow-hidden">
           <div className="flex items-center justify-between gap-3 px-[18px] py-3.5 border-b border-line">
             <h2 className="inline-flex items-center gap-2 whitespace-nowrap text-[15px] font-bold text-ink"><Lock size={16} className="text-ink-3" /> งานส่วนตัว <span className="text-[12.5px] font-normal text-ink-3 tabular-nums">{privateTasks.length}</span></h2>

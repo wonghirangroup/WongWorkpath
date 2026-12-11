@@ -8,6 +8,26 @@ import { meetingDocIdsVisibleTo } from './meetings.ts';
 
 export const documentsRouter = Router();
 
+// Files on a งานเดี่ยว (no project — attached at creation or sent with a submission) open only for the people ON
+// that task: its creator, doers, reviewers and the executive who handed it down (a private task: creator + doers).
+// Not the whole company (ผู้ใช้ 11 ธ.ค. 2569: เรื่องความเป็นส่วนตัว). Read only — editing/deleting stays with the uploader.
+async function taskDocIdsVisibleTo(me: string): Promise<Set<string>> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT d.id, t.visibility, t.creator_employee_id, t.assignee_employee_ids, t.reviewer_employee_ids, t.from_executive_id
+       FROM document d JOIN project_task t ON t.id = d.task_id
+      WHERE d.project_id IS NULL AND d.scope <> 'ส่วนตัว'`
+  );
+  const ids = new Set<string>();
+  for (const r of rows) {
+    const doers: string[] = r.assignee_employee_ids ? JSON.parse(r.assignee_employee_ids) : [];
+    const reviewers: string[] = r.reviewer_employee_ids ? JSON.parse(r.reviewer_employee_ids) : [];
+    const onTask = r.creator_employee_id === me || doers.includes(me)
+      || (r.visibility !== 'private' && (reviewers.includes(me) || r.from_executive_id === me));
+    if (onTask) ids.add(r.id);
+  }
+  return ids;
+}
+
 export interface DocumentRowDb extends RowDataPacket {
   id: string;
   name: string;
@@ -63,7 +83,8 @@ documentsRouter.get('/', async (req, res) => {
     // บันทึกการประชุม (sql/061): files attached to the notes of a meeting you can see open for you too (read only —
     // editing/deleting still follows canSeeDocument below).
     const viaMeeting = await meetingDocIdsVisibleTo(req.actorId!);
-    res.json(rows.filter((r) => canSeeDocument(ctx, r) || viaMeeting.has(r.id)).map(toLinkedDoc));
+    const viaTask = await taskDocIdsVisibleTo(req.actorId!);
+    res.json(rows.filter((r) => canSeeDocument(ctx, r) || viaMeeting.has(r.id) || viaTask.has(r.id)).map(toLinkedDoc));
   } catch (err) {
     console.error('GET /api/documents failed:', err);
     res.status(500).json(SERVER_ERROR);

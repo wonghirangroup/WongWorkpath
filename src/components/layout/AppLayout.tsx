@@ -8,6 +8,7 @@ import NotificationToast from './NotificationToast';
 import AppErrorToast from './AppErrorToast';
 import TaskPopup from '../projectBoard/TaskPopup';
 import StandaloneTaskHost from '../projectBoard/StandaloneTaskHost';
+import { RoutineHost } from '../projectBoard/Routines';
 import Tooltip from '../Tooltip';
 import ErrorBoundary from '../ErrorBoundary';
 import { STATUS_LABEL, STATUS_PILL, STATUS_ICON } from '../projectBoard/statusMeta';
@@ -25,6 +26,7 @@ const PAGE_META: Record<string, { title: string; subtitle?: string }> = {
   reports: { title: 'ภาพรวม / รายงาน', subtitle: 'สรุปภาพรวมการดำเนินงานของทั้งองค์กร และรายงานสำคัญ' },
   approvals: { title: 'รออนุมัติ', subtitle: 'ทุกอย่างที่รอคุณตัดสินใจ รอนานสุดอยู่บนสุด' },
   assign: { title: 'มอบหมายงาน', subtitle: 'มอบงานให้คน ตามตำแหน่ง หรือให้ฝ่ายแล้วหัวหน้าฝ่ายกระจายต่อ' },
+  delegated: { title: 'งานมอบหมาย' },
   trash: { title: 'ถังขยะ' },
   companies: { title: 'บริษัท' },
   flows: { title: 'หมวดงาน', subtitle: 'บอกว่างานเกี่ยวกับเรื่องอะไร เลือกตอนเพิ่มงาน' },
@@ -287,6 +289,7 @@ export default function AppLayout() {
 
       <TaskPopup />
       <StandaloneTaskHost />
+      <RoutineHost />
       <NotificationToast />
       <AppErrorToast />
     </div>

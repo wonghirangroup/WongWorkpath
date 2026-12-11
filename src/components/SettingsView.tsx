@@ -463,6 +463,7 @@ export default function SettingsView({ currentUser, changeRequests, onUpdateEmpl
               </div>
             </div>
           ))}
+          <p className="text-center text-[12px] text-ink-3 tabular-nums">Wong Workpath เวอร์ชัน {__APP_RELEASE__}</p>
         </div>
       )}
       {/* Menu Zone — grouped under บัญชีของฉัน / การแจ้งเตือน (desktop). */}
@@ -505,6 +506,7 @@ export default function SettingsView({ currentUser, changeRequests, onUpdateEmpl
             </div>
           ))}
         </div>
+        <p className="hidden lg:block mt-3 pt-3 border-t border-[#EDEEEF] px-3 text-[12px] text-ink-3 tabular-nums">Wong Workpath เวอร์ชัน {__APP_RELEASE__}</p>
       </nav>
 
       {/* Work Space — the selected entry. All drafts live in this component's state, so switching

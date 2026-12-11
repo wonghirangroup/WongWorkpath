@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import {
   X, Users, Settings, Home, BarChart3, Plus, FolderKanban, CalendarDays, FileText, CheckCircle2, Send, ListOrdered, Trash2, Building2,
   ChevronsLeft, ChevronRight, LogOut, LayoutDashboard, Network, ScrollText, type LucideIcon,
+  UserCheck,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 // Loaded when first opened, not with every page (2569-12-03).
@@ -25,6 +26,7 @@ export const NAV_ITEMS: { id: string; label: string; icon: LucideIcon }[] = [
   { id: 'approvals', label: 'รออนุมัติ', icon: CheckCircle2 },
   { id: 'assign', label: 'มอบหมายงาน', icon: Send },
   { id: 'tasks', label: 'จัดการงานและโครงการ', icon: FolderKanban },
+  { id: 'delegated', label: 'งานมอบหมาย', icon: UserCheck },
   { id: 'reports', label: 'ภาพรวม / รายงาน', icon: BarChart3 },
   { id: 'calendar', label: 'ปฏิทินและตารางเวลา', icon: CalendarDays },
   { id: 'docs', label: 'เอกสาร Drive', icon: FileText },

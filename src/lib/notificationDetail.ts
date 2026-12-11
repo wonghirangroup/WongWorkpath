@@ -78,9 +78,11 @@ export function notificationTarget(d: NotifDetail, ctx: { projectTasks: ProjectT
     const m = ctx.meetings.find((x) => names.includes(x.title) && (!d.n.linkId || x.projectId === d.n.linkId));
     return m ? `/calendar?meeting=${encodeURIComponent(m.id)}` : ctx.meetings.length ? '/calendar' : null;
   }
-  // A task outside any project (งานเดี่ยว) has no project link — match its name, only when exactly one fits.
+  // A task outside any project (งานเดี่ยว) has no project link — match its name.
   const loose = d.project ? [] : ctx.projectTasks.filter((t) => names.includes(t.title));
-  const task = d.task ?? (loose.length === 1 ? loose[0] : undefined);
+  // Same name more than once (งานประจำ: one task per round) → the newest one (ids start with their creation time).
+  const newest = [...loose].sort((a, b) => b.id.localeCompare(a.id))[0];
+  const task = d.task ?? newest;
   if (task) return `/tasks?task=${encodeURIComponent(task.id)}`;
   // A project with no tasks yet (e.g. waiting for approval) still gets its button.
   return d.project ? '/tasks' : null;

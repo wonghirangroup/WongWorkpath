@@ -4,6 +4,7 @@ import { pool, withTransaction } from '../db.ts';
 import { nowBangkokDateTime } from '../lib/datetime.ts';
 import { newId } from '../lib/ids.ts';
 import { isOrgStructureEditorActor } from '../lib/ownership.ts';
+import { syncRoleFromHead } from '../lib/divisionHeads.ts';
 
 export const orgStructureRouter = Router();
 
@@ -88,8 +89,11 @@ orgStructureRouter.put('/divisions/:name/heads', async (req, res) => {
       const [[e]] = await pool.query<RowDataPacket[]>('SELECT id FROM employee WHERE id = ?', [id]);
       if (!e) return res.status(400).json({ message: 'ไม่พบพนักงานที่เลือก' });
     }
+    const [[before]] = await pool.query<RowDataPacket[]>('SELECT head_employee_id FROM org_division WHERE name = ?', [req.params.name]);
     const [r] = await pool.query<any>('UPDATE org_division SET head_employee_id = ?, deputy_employee_id = ?, updated_at = ? WHERE name = ?', [head, deputy, nowBangkokDateTime(), req.params.name]);
     if (!r.affectedRows) return res.status(404).json({ message: 'ไม่พบฝ่ายนี้' });
+    // ตำแหน่ง follows (server/lib/divisionHeads.ts)
+    await syncRoleFromHead(head, (before?.head_employee_id as string) ?? null);
     res.json(await loadOrgDivisions());
   } catch (err) {
     console.error('PUT /api/org-structure/divisions/:name/heads failed:', err);

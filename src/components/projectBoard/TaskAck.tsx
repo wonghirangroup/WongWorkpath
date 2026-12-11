@@ -5,6 +5,8 @@ import { isProjectDelegate } from '../../lib/ownership';
 import { useState } from 'react';
 import { Check, Clock, RotateCcw, X } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
+import { useConfirm } from '../../context/ConfirmContext';
+import { stepConfirm, ConfirmedStep } from '../../lib/stepConfirm';
 import { ApiError } from '../../lib/api';
 import { openTaskPopup } from '../../lib/taskPopup';
 import { displayName } from '../../lib/people';
@@ -27,10 +29,13 @@ function HeadAckChip({ task }: { task: ProjectTaskItem }) {
 
 function useAck() {
   const { currentUser, employees, handleTaskAction } = useAppData();
+  const confirm = useConfirm();
   const me = currentUser?.id ?? '';
   const nameOf = (id?: string) => { const e = employees.find((x) => x.id === id); return e ? displayName(e) : 'หัวหน้า'; };
   const isHeadOf = (t: ProjectTaskItem) => t.ackHeadId === me || currentUser?.accountType === 'executive';
-  return { me, nameOf, isHeadOf, handleTaskAction };
+  /** Asks "ยืนยัน?" first (lib/stepConfirm) — false = they cancelled. */
+  const ask = (step: ConfirmedStep, t: ProjectTaskItem) => confirm(stepConfirm(step, t.title));
+  return { me, nameOf, isHeadOf, handleTaskAction, ask };
 }
 
 const errText = (err: unknown) => (err instanceof ApiError ? err.message : 'บันทึกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
@@ -82,7 +87,7 @@ function RejectDialog({ task, onClose, onDone, action = 'ack_reject' }: { task: 
 
 /** The note at the top of the task popup: who it waits on, and the head's / creator's buttons. */
 function HeadAckNote({ task, onNotice }: { task: ProjectTaskItem; onNotice: (msg: string) => void }) {
-  const { me, nameOf, isHeadOf, handleTaskAction } = useAck();
+  const { me, nameOf, isHeadOf, handleTaskAction, ask } = useAck();
   const [rejecting, setRejecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -90,6 +95,7 @@ function HeadAckNote({ task, onNotice }: { task: ProjectTaskItem; onNotice: (msg
   const isHead = isHeadOf(task);
   const head = nameOf(task.ackHeadId);
   const run = async (action: 'ack' | 'ack_rerequest', msg: string) => {
+    if (!(await ask(action, task))) return;
     setBusy(true); setError('');
     try { await handleTaskAction(task.id, action); onNotice(msg); } catch (err) { setError(errText(err)); } finally { setBusy(false); }
   };
@@ -140,11 +146,12 @@ function HeadAckNote({ task, onNotice }: { task: ProjectTaskItem; onNotice: (msg
 /** หน้าของฉัน (หัวหน้า/ผู้แทน): new tasks waiting for me to acknowledge — nothing when there are none. */
 export function AckInbox() {
   const { projectTasks, projects } = useAppData();
-  const { me, nameOf, handleTaskAction } = useAck();
+  const { me, nameOf, handleTaskAction, ask } = useAck();
   const [busyId, setBusyId] = useState('');
   const list = projectTasks.filter((t) => t.ackStatus === 'wait' && t.ackHeadId === me);
   if (list.length === 0) return null;
   const ack = async (t: ProjectTaskItem) => {
+    if (!(await ask('ack', t))) return;
     setBusyId(t.id);
     try { await handleTaskAction(t.id, 'ack'); } catch { openTaskPopup(t.id); } finally { setBusyId(''); }
   };
@@ -193,7 +200,7 @@ function ExecChip({ task }: { task: ProjectTaskItem }) {
 }
 
 function ExecNote({ task, onNotice }: { task: ProjectTaskItem; onNotice: (msg: string) => void }) {
-  const { me, nameOf, handleTaskAction } = useAck();
+  const { me, nameOf, handleTaskAction, ask } = useAck();
   const canApprove = useExecApprover();
   const [rejecting, setRejecting] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -202,6 +209,7 @@ function ExecNote({ task, onNotice }: { task: ProjectTaskItem; onNotice: (msg: s
   const approver = canApprove(task);
   const mine = task.creatorEmployeeId === me || task.assigneeEmployeeIds.includes(me);
   const run = async (action: 'exec_ok' | 'exec_rerequest', msg: string) => {
+    if (!(await ask(action, task))) return;
     setBusy(true); setError('');
     try { await handleTaskAction(task.id, action); onNotice(msg); } catch (err) { setError(errText(err)); } finally { setBusy(false); }
   };
@@ -260,12 +268,13 @@ export function AckNote({ task, onNotice }: { task: ProjectTaskItem; onNotice: (
 /** หน้าแรก (ผู้บริหาร / ผู้แทนของโครงการ): new tasks waiting for approval before they start. */
 export function ExecApprovalInbox() {
   const { projectTasks, projects } = useAppData();
-  const { nameOf, handleTaskAction } = useAck();
+  const { nameOf, handleTaskAction, ask } = useAck();
   const canApprove = useExecApprover();
   const [busyId, setBusyId] = useState('');
   const list = projectTasks.filter((t) => t.execOk === 'wait' && canApprove(t));
   if (list.length === 0) return null;
   const ok = async (t: ProjectTaskItem) => {
+    if (!(await ask('exec_ok', t))) return;
     setBusyId(t.id);
     try { await handleTaskAction(t.id, 'exec_ok'); } catch { openTaskPopup(t.id); } finally { setBusyId(''); }
   };

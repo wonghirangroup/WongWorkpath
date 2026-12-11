@@ -6,6 +6,7 @@ import { nowBangkokDateTime, bangkokDateTimeFrom } from '../lib/datetime.ts';
 import { isNotificationCategory } from '../lib/notificationCategories.ts';
 import { forgetActor } from '../lib/auth.ts';
 import { EMPLOYEE_SELECT, toEmployeeDto, type EmployeeRow } from '../lib/employeeDto.ts';
+import { syncHeadFromRole } from '../lib/divisionHeads.ts';
 
 export const employeesRouter = Router();
 
@@ -317,6 +318,7 @@ employeesRouter.post('/', async (req, res) => {
       );
     });
 
+    await syncHeadFromRole(e.id).catch((err) => console.error('syncHeadFromRole failed:', err));
     res.status(201).json({
       id: e.id,
       name: e.name,
@@ -549,6 +551,7 @@ employeesRouter.put('/:id', async (req, res) => {
       }
     });
 
+    await syncHeadFromRole(req.params.id).catch((err) => console.error('syncHeadFromRole failed:', err));
     res.json({ id: req.params.id });
   } catch (err) {
     console.error('PUT /api/employees/:id failed:', err);

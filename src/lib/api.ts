@@ -1181,7 +1181,32 @@ export const createCompany = (c: { name: string; color?: string }) => apiCall<Co
 export const updateCompany = (id: string, c: { name: string; color?: string }) => apiCall<Company>('PUT', `/companies/${encodeURIComponent(id)}`, c, 'แก้บริษัทไม่สำเร็จ');
 export const deleteCompany = (id: string) => apiCall<unknown>('DELETE', `/companies/${encodeURIComponent(id)}`, undefined, 'ลบบริษัทไม่สำเร็จ');
 
+// ─── วันหยุดบริษัท (sql/074) ───
+/** divisionId null = วันหยุดกลางของบริษัท · else = วันหยุดเฉพาะฝ่ายนั้น (org_division.id). */
+export interface Holiday { id: string; date: string; name: string; divisionId: string | null }
+export interface HolidayState { holidays: Holiday[]; divisions: { id: string; name: string }[]; myDivisionId: string | null; canEditCompany: boolean; editableDivisionIds: string[] }
+export const fetchHolidays = () => apiCall<HolidayState>('GET', '/holidays', undefined, 'โหลดวันหยุดไม่สำเร็จ');
+export const importHolidays = (divisionId: string | null, items: { date: string; name: string }[]) =>
+  apiCall<{ added: number; skipped: number }>('POST', '/holidays/bulk', { divisionId, items }, 'นำเข้าวันหยุดไม่สำเร็จ');
+export const createHoliday = (h: { date: string; name: string; divisionId?: string | null }) => apiCall<Holiday>('POST', '/holidays', h, 'เพิ่มวันหยุดไม่สำเร็จ');
+export const updateHoliday = (id: string, h: { date: string; name: string }) => apiCall<Holiday>('PUT', `/holidays/${encodeURIComponent(id)}`, h, 'แก้วันหยุดไม่สำเร็จ');
+export const deleteHoliday = (id: string) => apiCall<unknown>('DELETE', `/holidays/${encodeURIComponent(id)}`, undefined, 'ลบวันหยุดไม่สำเร็จ');
+
 // ─── ตั้งค่าโครงการ (sql/067): executives only ───
 export interface ProjectSettingsPayload { taskApproval: boolean; approvalDelegateId?: string | null; delegatePerms?: import('./ownership').DelegatePerm[] }
 export const updateProjectSettings = (id: string, s: ProjectSettingsPayload) =>
   apiCall<ProjectRow>('PUT', `/projects/${encodeURIComponent(id)}/settings`, s, 'บันทึกตั้งค่าโครงการไม่สำเร็จ');
+
+// ─── งานประจำ (sql/075): repeating งานเดี่ยว — the server makes each round's task ───
+export interface Routine {
+  id: string; title: string; description: string; assigneeIds: string[]; reviewerIds: string[];
+  priority: number | null; templateId: string | null; visibility: 'public' | 'private';
+  rule: import('../data/routineRecurrence').RoutineRule; dueOffsetDays: number; dueTime: string | null;
+  startDate: string; endDate: string | null; lastRound: string | null; active: boolean; createdBy: string; createdAt: string;
+}
+export type RoutineInput = Omit<Routine, 'id' | 'lastRound' | 'active' | 'createdBy' | 'createdAt'>;
+export const fetchRoutines = () => apiCall<Routine[]>('GET', '/routines', undefined, 'โหลดงานประจำไม่สำเร็จ');
+export const createRoutine = (r: RoutineInput) => apiCall<Routine & { made: number }>('POST', '/routines', r, 'ตั้งงานประจำไม่สำเร็จ');
+export const updateRoutine = (id: string, r: RoutineInput) => apiCall<Routine & { made: number }>('PUT', `/routines/${encodeURIComponent(id)}`, r, 'แก้งานประจำไม่สำเร็จ');
+export const setRoutineActive = (id: string, active: boolean) => apiCall<Routine>('PATCH', `/routines/${encodeURIComponent(id)}/active`, { active }, 'บันทึกไม่สำเร็จ');
+export const deleteRoutine = (id: string) => apiCall<unknown>('DELETE', `/routines/${encodeURIComponent(id)}`, undefined, 'ลบงานประจำไม่สำเร็จ');

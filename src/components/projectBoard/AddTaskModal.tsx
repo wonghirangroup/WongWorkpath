@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { X, Folder, ListChecks, Users2, Paperclip, Link2, Trash2, Flag, ChevronRight, ChevronLeft, Tag } from 'lucide-react';
 import { Employee, LinkedDoc, Meeting } from '../../types';
+import ThaiTimePicker, { addMinutesToTime, minutesBetween } from '../ThaiTimePicker';
 import { RepeatPicker, ReminderPicker, OnceOrRepeat, RepeatState, NO_REPEAT, ruleOf } from './MeetingRepeat';
 import { occurrenceDates } from '../../data/meetingRecurrence';
 import { ProjectRow, ProjectTaskItem, ProjectTaskStatus } from './types';
@@ -248,8 +249,8 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
     setFolderName('');
     setFolderNameTouched(false);
     setMeetingDate('');
-    setMeetingStartTime('');
-    setMeetingEndTime('');
+    setMeetingStartTime('09:00');
+    setMeetingEndTime('10:00');
     setMeetingTaskId('');
     setAttendeeIds([]);
     setLocation('');
@@ -363,6 +364,12 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   const meetingRule = ruleOf(meetingRepeat, meetingDate);
   const meetingRepeating = meetingRepeat.freq !== 'none';
   const meetingRepeatValid = !meetingRepeating || (!!meetingRule && occurrenceDates(meetingDate, meetingRule).length > 0);
+  // Moving the start keeps the meeting the same length (1 hour when there is no valid end yet).
+  const changeMeetingStart = (t: string) => {
+    const length = meetingStartTime && meetingEndTime > meetingStartTime ? minutesBetween(meetingStartTime, meetingEndTime) : 60;
+    setMeetingStartTime(t);
+    if (t) setMeetingEndTime(addMinutesToTime(t, length));
+  };
   const setMeetingRepeating = (on: boolean) => {
     if (!on) { setMeetingRepeat(NO_REPEAT); return; }
     const d = meetingDate ? new Date(`${meetingDate}T00:00:00`) : null;
@@ -1014,12 +1021,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                         {isSameDayTask && (
                           <div className="sm:col-span-2">
                             <label className="block text-[#272220] font-bold text-[11px] mb-1">เวลาที่ต้องเสร็จ</label>
-                            <input
-                              type="time"
-                              value={dueTime}
-                              onChange={(e) => setDueTime(e.target.value)}
-                              className="w-full h-10.5 px-3 border border-[#E5E5E5] rounded-lg text-sm focus:outline-none focus:border-[#0066FF]"
-                            />
+                            <ThaiTimePicker value={dueTime} onChange={setDueTime} clearable placeholder="ไม่ระบุเวลา" ariaLabel="เวลาที่ต้องเสร็จ" />
                             <p className="mt-1 text-[11px] text-[#6F6F6F]">งานเริ่มและกำหนดส่งวันเดียวกัน — ใส่เวลาเพื่อตั้งเตือนล่วงหน้าเป็นชั่วโมง/นาทีได้</p>
                           </div>
                         )}
@@ -1062,7 +1064,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                             <RepeatPicker
                               value={meetingRepeat} onChange={setMeetingRepeat}
                               startISO={meetingDate} onStartChange={setMeetingDate}
-                              startTime={meetingStartTime} endTime={meetingEndTime} onStartTime={setMeetingStartTime} onEndTime={setMeetingEndTime}
+                              startTime={meetingStartTime} endTime={meetingEndTime} onStartTime={changeMeetingStart} onEndTime={setMeetingEndTime}
                               timeError={!meetingTimeOrderValid} minISO={effectiveProjectStartDate} maxISO={effectiveProjectEndDate}
                             />
                           </div>
@@ -1080,23 +1082,11 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                           </div>
                           <div>
                             <label className="block text-[#272220] font-bold text-[11px] mb-1">เวลาเริ่ม <span className="text-[#0066FF]">*</span></label>
-                            <input
-                              type="time"
-                              value={meetingStartTime}
-                              onChange={(e) => setMeetingStartTime(e.target.value)}
-                              className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg focus:outline-none focus:border-[#0066FF]"
-                            />
+                            <ThaiTimePicker value={meetingStartTime} onChange={changeMeetingStart} ariaLabel="เวลาเริ่ม" />
                           </div>
                           <div>
                             <label className="block text-[#272220] font-bold text-[11px] mb-1">เวลาสิ้นสุด</label>
-                            <input
-                              type="time"
-                              value={meetingEndTime}
-                              onChange={(e) => setMeetingEndTime(e.target.value)}
-                              className={`w-full p-2.5 text-sm border rounded-lg focus:outline-none focus:border-[#0066FF] ${
-                                meetingTimeOrderValid ? 'border-[#E5E5E5]' : 'border-red-400'
-                              }`}
-                            />
+                            <ThaiTimePicker value={meetingEndTime} onChange={setMeetingEndTime} hasError={!meetingTimeOrderValid} ariaLabel="เวลาสิ้นสุด" />
                           </div>
                         </div>
                         )}

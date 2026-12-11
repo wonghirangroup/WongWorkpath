@@ -3,6 +3,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { AppDataProvider, useAppData } from './context/AppDataContext';
 import { ConfirmProvider } from './context/ConfirmContext';
 import VersionWatcher from './components/layout/VersionWatcher';
+import { ImageViewerHost } from './components/ui/ImageViewer';
 import { canAccessNavItem } from './lib/permissions';
 import { Employee } from './types';
 import AppLayout from './components/layout/AppLayout';
@@ -35,6 +36,7 @@ const ApprovalsPage = lazy(() => import('./pages/ApprovalsPage'));
 const AssignPage = lazy(() => import('./pages/AssignPage'));
 const FlowsPage = lazy(() => import('./pages/FlowsPage'));
 const TrashPage = lazy(() => import('./pages/TrashPage'));
+const DelegatedPage = lazy(() => import('./pages/DelegatedPage'));
 const CompaniesPage = lazy(() => import('./pages/CompaniesPage'));
 
 function ProtectedLayoutRoute() {
@@ -79,6 +81,7 @@ function AppRoutes() {
         <Route path="/approvals" element={<NavGuardRoute navId="approvals"><ApprovalsPage /></NavGuardRoute>} />
         <Route path="/assign" element={<NavGuardRoute navId="assign"><AssignPage /></NavGuardRoute>} />
         <Route path="/flows" element={<NavGuardRoute navId="flows"><FlowsPage /></NavGuardRoute>} />
+        <Route path="/delegated" element={<NavGuardRoute navId="delegated"><DelegatedPage /></NavGuardRoute>} />
         <Route path="/trash" element={<NavGuardRoute navId="trash"><TrashPage /></NavGuardRoute>} />
         <Route path="/companies" element={<NavGuardRoute navId="companies"><CompaniesPage /></NavGuardRoute>} />
         <Route path="/vault" element={<Navigate to="/dashboard" replace />} />
@@ -106,6 +109,7 @@ export default function App() {
       <ConfirmProvider>
         <AppRoutes />
         <VersionWatcher />
+        <ImageViewerHost />
       </ConfirmProvider>
     </AppDataProvider>
   );

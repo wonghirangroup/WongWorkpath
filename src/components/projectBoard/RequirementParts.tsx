@@ -12,6 +12,7 @@ import { Employee } from '../../types';
 import { BTN, BTN_PRI } from '../ui/wp';
 import { ProjectRow } from './types';
 import { REQ_MAX_FILES, REQ_MAX_LINKS, REQ_TITLE_MAX, RequirementLink, richTextToPlain, sanitizeRichText } from '../../data/requirementContent';
+import { isImageDoc, openImageViewer } from '../ui/ImageViewer';
 
 // Requirement ของ Phase แบบ SUT e-Learning (ผู้ใช้ 2569-12-09): ปุ่ม "เพิ่ม requirement" → ฟอร์ม หัวข้อ +
 // รายละเอียด (แถบเครื่องมือ หัวข้อ/ตัวหนา/ตัวเอียง/ขีดเส้นใต้/รายการจุด/รายการเลข) + ลิงก์ + ไฟล์/รูป (เข้า Drive ของ
@@ -236,9 +237,11 @@ export function RequirementCard({ q, canDelete, onDelete }: { q: ProjectRequirem
         <ul className="mt-2.5 pl-[42px] max-sm:pl-0 flex flex-wrap gap-1.5">
           {files.map((f) => {
             const img = isImage(f.name, f.fileMimeType) && f.fileDataUrl;
+            const pics = files.filter(isImageDoc);
             return (
               <li key={f.id}>
                 <a href={f.fileDataUrl || f.url} download={f.fileDataUrl ? f.name : undefined} target="_blank" rel="noopener noreferrer"
+                  onClick={isImageDoc(f) ? (e) => { e.preventDefault(); openImageViewer(pics, pics.indexOf(f)); } : undefined}
                   className="inline-flex items-center gap-1.5 max-w-60 h-8 pl-1.5 pr-2.5 rounded-lg border border-line-2 bg-white text-[12.5px] text-ink hover:bg-soft">
                   {img ? <img src={f.fileDataUrl} alt="" className="w-6 h-6 rounded object-cover shrink-0" /> : <FileText size={14} className="text-ink-3 shrink-0 ml-1" />}
                   <span className="truncate">{f.name}</span>

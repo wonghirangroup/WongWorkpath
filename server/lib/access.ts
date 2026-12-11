@@ -48,6 +48,10 @@ export function canAddToProject(ctx: ActorContext, projectId: string | null | un
 // A doc scoped 'ส่วนตัว' belongs to whoever created it and nobody else — not even an executive. A
 // doc scoped 'โครงการ' belongs to that project's people (executives see every project).
 export function canSeeDocument(ctx: ActorContext, doc: { scope: string; creator_employee_id: string | null; project_id: string | null }): boolean {
+  // A project-scoped doc with no project (files on a งานเดี่ยว — JOB-n) used to be visible to nobody at all,
+  // uploader included. Its uploader now owns it like a personal file; documents GET adds everyone who can see
+  // the task itself (taskDocIdsVisibleTo).
+  if (doc.scope !== 'ส่วนตัว' && !doc.project_id) return doc.creator_employee_id === ctx.id;
   return doc.scope === 'ส่วนตัว' ? doc.creator_employee_id === ctx.id : Boolean(doc.project_id && ctx.isSuperadmin) || canSeeProject(ctx, doc.project_id);
 }
 

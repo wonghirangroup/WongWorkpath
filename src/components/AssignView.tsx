@@ -14,7 +14,8 @@ import { displayName } from '../lib/people';
 import { isApprovalGated } from '../lib/projectApproval';
 import PriorityPicker from './projectBoard/PriorityPicker';
 import EmployeeAvatar from './EmployeeAvatar';
-import { BTN, BTN_PRI, CARD, CARD_H, CARD_TITLE, PILL, TONE } from './ui/wp';
+import { BTN, BTN_PRI, CARD, CARD_H, CARD_TITLE, LINK, PILL, TONE } from './ui/wp';
+import { DelegatedTable, delegatedTasks } from './DelegatedView';
 import PeoplePicker, { LoadMeta } from './ui/PeoplePicker';
 import { divisionContacts } from '../lib/divisionHead';
 
@@ -152,17 +153,7 @@ export default function AssignView() {
   const avatar = (e: Employee, size: number) => (e.avatar ? <img src={e.avatar} alt="" className="rounded-full object-cover shrink-0" style={{ width: size, height: size }} /> : <EmployeeAvatar name={e.name} sizePx={size} />);
 
   // Table rows: work I assigned to someone else, still open first.
-  const assigned = projectTasks
-    .filter((t) => t.creatorEmployeeId === me && !t.assigneeEmployeeIds.includes(me))
-    .sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || (a.dueDateISO ?? '9999').localeCompare(b.dueDateISO ?? '9999'));
-  const holderOf = (t: (typeof assigned)[number]) => (t.status === 'review' ? (t.reviewerEmployeeIds ?? [])[0] : t.assigneeEmployeeIds[0]);
-  const statusOf = (t: (typeof assigned)[number]) => t.status === 'done' ? { l: 'เสร็จแล้ว', ...TONE.done } : t.status === 'review' ? { l: 'รอตรวจ', ...TONE.review } : t.reviewNote && t.status === 'in_progress' ? { l: 'ต้องแก้ไข', ...TONE.revise } : t.status === 'todo' ? { l: t.acceptedAt ? 'รับงานแล้ว' : 'ยังไม่เริ่ม', ...TONE.draft } : { l: 'กำลังทำ', ...TONE.work };
-  // ผู้บริหารเห็นหัวข้อเดียว + "งานย่อย x/y" (2569-11-25).
-  const subtaskCount = (id: string) => {
-    const subs = projectTasks.filter((s) => s.parentTaskId === id);
-    return subs.length ? ` · งานย่อย ${subs.filter((s) => s.status === 'done').length}/${subs.length}` : '';
-  };
-  const urgency = (p?: number | null) => (p == null ? '' : p <= 2 ? 'สูง' : p >= 4 ? 'ต่ำ' : 'กลาง');
+  const assigned = delegatedTasks(projectTasks, me);
   // โปรเจกต์ที่ฉันมอบหมาย: made by me, owned by someone else.
   const assignedProjects = projects
     .filter((p) => p.createdByEmployeeId === me && !p.ownerEmployeeIds.includes(me))
@@ -233,51 +224,8 @@ export default function AssignView() {
       )}
 
       <section className={`${CARD} overflow-hidden`}>
-        <div className={CARD_H}><h2 className={CARD_TITLE}>งานที่ฉันมอบหมาย</h2><span className="text-[12px] text-ink-3 tabular-nums">{assigned.length} งาน</span></div>
-        {assigned.length === 0 ? <p className="px-[18px] pb-5 text-sm text-ink-3">ยังไม่มีงานที่คุณมอบหมาย</p> : (
-          <>
-            <div className="hidden md:block border-t border-line">
-              <table className="w-full table-fixed text-left text-[13px]">
-                <colgroup><col style={{ width: '34%' }} /><col style={{ width: '20%' }} /><col style={{ width: '18%' }} /><col style={{ width: '14%' }} /><col style={{ width: '14%' }} /></colgroup>
-                <thead><tr className="text-[12.5px] font-semibold text-ink-3 bg-soft">
-                  <th className="px-[18px] py-2.5">งาน</th><th className="px-3 py-2.5">มอบให้</th><th className="px-3 py-2.5">อยู่ที่ใครตอนนี้</th><th className="px-3 py-2.5 text-center">สถานะ</th><th className="px-3 py-2.5 text-center">กำหนดส่ง</th>
-                </tr></thead>
-                <tbody>
-                  {assigned.slice(0, 20).map((t) => {
-                    const to = employees.find((e) => e.id === t.assigneeEmployeeIds[0]);
-                    const holder = employees.find((e) => e.id === holderOf(t));
-                    const st = statusOf(t);
-                    const proj = projects.find((p) => p.id === t.projectId)?.title ?? '';
-                    return (
-                      <tr key={t.id} onClick={() => openTaskPopup(t.id)} className="border-t border-line hover:bg-soft cursor-pointer">
-                        <td className="px-[18px] py-2.5"><b className="block font-semibold text-ink truncate">{t.title}</b><small className="block text-[12px] text-ink-3 truncate">{proj}{subtaskCount(t.id)}{urgency(t.priority) && ` · เร่งด่วน${urgency(t.priority)}`}</small></td>
-                        <td className="px-3 py-2.5"><span className="block text-ink truncate">{to ? displayName(to) : '—'}</span><small className="block text-[12px] text-ink-3 truncate">{to?.role ?? ''}</small></td>
-                        <td className="px-3 py-2.5">{holder ? <span className="flex items-center gap-2 min-w-0">{avatar(holder, 24)}<span className="truncate text-ink">{displayName(holder)}</span></span> : '—'}</td>
-                        <td className="px-3 py-2.5 text-center"><span className={PILL} style={{ backgroundColor: st.bg, color: st.fg }}><i className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: st.dot }} />{st.l}</span></td>
-                        <td className="px-3 py-2.5 text-center text-ink-3 whitespace-nowrap">{t.dueDate ?? '—'}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            {/* Phone: short rows — task, who has it now, status. */}
-            <ul className="md:hidden border-t border-line divide-y divide-line">
-              {assigned.slice(0, 20).map((t) => {
-                const holder = employees.find((e) => e.id === holderOf(t));
-                const st = statusOf(t);
-                return (
-                  <li key={t.id}>
-                    <button type="button" onClick={() => openTaskPopup(t.id)} className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-soft cursor-pointer">
-                      <span className="min-w-0 flex-1"><b className="block text-[13.5px] font-semibold text-ink truncate">{t.title}</b><small className="block text-[12px] text-ink-3 truncate">อยู่ที่{holder ? displayName(holder) : '—'} · {t.dueDate ?? 'ไม่มีกำหนดส่ง'}</small></span>
-                      <span className={PILL} style={{ backgroundColor: st.bg, color: st.fg }}>{st.l}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </>
-        )}
+        <div className={CARD_H}><h2 className={CARD_TITLE}>งานที่ฉันมอบหมาย <span className="ml-1 text-[12px] font-normal text-ink-3 tabular-nums">{assigned.length}</span></h2><button type="button" onClick={() => navigate('/delegated')} className={LINK}>ดูทั้งหมด <ChevronRight size={15} /></button></div>
+        {assigned.length === 0 ? <p className="px-[18px] pb-5 text-sm text-ink-3">ยังไม่มีงานที่คุณมอบหมาย</p> : <DelegatedTable tasks={assigned.slice(0, 20)} />}
       </section>
 
       {createPortal(

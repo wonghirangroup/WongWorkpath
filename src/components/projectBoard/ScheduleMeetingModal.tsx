@@ -11,6 +11,7 @@ import { occurrenceDates } from '../../data/meetingRecurrence';
 import { describeRecurrence } from '../../data/meetingRecurrence';
 import Dropdown from '../Dropdown';
 import ThaiDatePicker from '../ThaiDatePicker';
+import ThaiTimePicker, { addMinutesToTime, minutesBetween } from '../ThaiTimePicker';
 import { useEscapeToClose } from '../../lib/useEscapeToClose';
 import { useConfirm } from '../../context/ConfirmContext';
 
@@ -28,13 +29,15 @@ interface ScheduleMeetingModalProps {
   meetingToEdit?: Meeting | null;
   onUpdateMeeting?: (id: string, updates: MeetingUpdate, reasonForChange: string) => Promise<void>;
   orgSections: string[];
+  /** สร้างใหม่ → งานประจำ → ประชุมประจำ: a new meeting that starts as ประชุมประจำ. */
+  startRepeating?: boolean;
 }
 
 // A standalone meeting scheduler for the Calendar page, where there's no project already open to
 // borrow context from (unlike AddTaskModal's "การประชุม" tab, always launched from inside a
 // specific project). โครงการ here is a real optional picker instead of an implicit prop — picking
 // one still clamps the date to that project's own range, same rule AddTaskModal enforces.
-export default function ScheduleMeetingModal({ isOpen, onClose, projects, employees, currentUserId, onAddMeeting, meetingToEdit, onUpdateMeeting, orgSections }: ScheduleMeetingModalProps) {
+export default function ScheduleMeetingModal({ isOpen, onClose, projects, employees, currentUserId, onAddMeeting, meetingToEdit, onUpdateMeeting, orgSections, startRepeating }: ScheduleMeetingModalProps) {
   const isEditMode = Boolean(meetingToEdit);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -43,6 +46,12 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
   const [meetingDate, setMeetingDate] = useState('');
   const [meetingStartTime, setMeetingStartTime] = useState('');
   const [meetingEndTime, setMeetingEndTime] = useState('');
+  // Moving the start keeps the meeting the same length (1 hour when there is no valid end yet).
+  const changeMeetingStart = (t: string) => {
+    const length = meetingStartTime && meetingEndTime > meetingStartTime ? minutesBetween(meetingStartTime, meetingEndTime) : 60;
+    setMeetingStartTime(t);
+    if (t) setMeetingEndTime(addMinutesToTime(t, length));
+  };
   const [attendeeIds, setAttendeeIds] = useState<string[]>([]);
   const [location, setLocation] = useState('');
   const [locationLink, setLocationLink] = useState('');
@@ -76,7 +85,7 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
       setRepeat(repeatFromRule(meetingToEdit.recurrence, meetingToEdit.date));
       setReminders(meetingToEdit.reminders ?? []);
     } else {
-      setRepeat(NO_REPEAT);
+      setRepeat(startRepeating ? { freq: 'weekly', days: [], monthDay: 1, until: '' } : NO_REPEAT);
       setReminders([1440]);
       setIsPrivate(false);
       setTitle('');
@@ -84,8 +93,8 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
       setProjectId('');
       setDepartment('');
       setMeetingDate('');
-      setMeetingStartTime('');
-      setMeetingEndTime('');
+      setMeetingStartTime('09:00');
+      setMeetingEndTime('10:00');
       setAttendeeIds([]);
       setLocation('');
       setLocationLink('');
@@ -333,7 +342,7 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                     <RepeatPicker
                       value={repeat} onChange={setRepeat}
                       startISO={meetingDate} onStartChange={setMeetingDate}
-                      startTime={meetingStartTime} endTime={meetingEndTime} onStartTime={setMeetingStartTime} onEndTime={setMeetingEndTime}
+                      startTime={meetingStartTime} endTime={meetingEndTime} onStartTime={changeMeetingStart} onEndTime={setMeetingEndTime}
                       timeError={!meetingTimeOrderValid} minISO={projectStartDate} maxISO={projectEndDate}
                     />
                   ) : (
@@ -350,23 +359,11 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                     </div>
                     <div>
                       <label className="block text-[#6F6F6F] text-[11px] mb-1">เวลาเริ่ม</label>
-                      <input
-                        type="time"
-                        value={meetingStartTime}
-                        onChange={(e) => setMeetingStartTime(e.target.value)}
-                        className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg focus:outline-none focus:border-[#0066FF]"
-                      />
+                      <ThaiTimePicker value={meetingStartTime} onChange={changeMeetingStart} ariaLabel="เวลาเริ่ม" />
                     </div>
                     <div>
                       <label className="block text-[#6F6F6F] text-[11px] mb-1">เวลาสิ้นสุด</label>
-                      <input
-                        type="time"
-                        value={meetingEndTime}
-                        onChange={(e) => setMeetingEndTime(e.target.value)}
-                        className={`w-full p-2.5 text-sm border rounded-lg focus:outline-none focus:border-[#0066FF] ${
-                          meetingTimeOrderValid ? 'border-[#E5E5E5]' : 'border-red-400'
-                        }`}
-                      />
+                      <ThaiTimePicker value={meetingEndTime} onChange={setMeetingEndTime} hasError={!meetingTimeOrderValid} ariaLabel="เวลาสิ้นสุด" />
                     </div>
                   </div>
                   )}

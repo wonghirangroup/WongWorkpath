@@ -9,6 +9,9 @@ export function useOpenNotification() {
   const { handleMarkNotificationRead } = useAppData();
   return (n: Notification) => {
     if (!n.read) handleMarkNotificationRead(n.id);
-    navigate(`/notifications/${encodeURIComponent(n.id)}`, { state: { dir: 'forward' } });
+    // มือถือ = เข้างาน / นัด / โครงการเลย เหมือนการ์ด LINE (ผู้ใช้ 11 ธ.ค. 2569) · หาไม่เจอ = อยู่หน้ารายละเอียดเดิม
+    // จอคอม = หน้ารายละเอียดก่อนเหมือนเดิม
+    const direct = typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches;
+    navigate(`/notifications/${encodeURIComponent(n.id)}${direct ? '?go=1' : ''}`, { state: { dir: 'forward' } });
   };
 }

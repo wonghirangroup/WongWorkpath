@@ -534,9 +534,10 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contentSize]);
 
+  const MIN_SCALE = 0.15;
   const zoomAt = (cx: number, cy: number, factor: number) => {
     setView((v) => {
-      const newScale = Math.min(2.5, Math.max(0.3, v.scale * factor));
+      const newScale = Math.min(2.5, Math.max(MIN_SCALE, v.scale * factor));
       const ratio = newScale / v.scale;
       const next = clampView(cx - (cx - v.x) * ratio, cy - (cy - v.y) * ratio, newScale);
       return { scale: newScale, ...next };
@@ -552,7 +553,7 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
     const viewport = viewportRef.current?.getBoundingClientRect();
     if (!viewport || contentSize.width === 0 || contentSize.height === 0) return false;
     const PADDING = 48;
-    const scale = Math.min(1, Math.max(0.3, Math.min(
+    const scale = Math.min(1, Math.max(MIN_SCALE, Math.min(
       (viewport.width - PADDING * 2) / contentSize.width,
       (viewport.height - PADDING * 2) / contentSize.height
     )));
@@ -654,12 +655,80 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
     return () => node.removeEventListener('wheel', onWheelNative);
   }, []);
 
+  // Touch (mobile): one finger drags the chart, two fingers pinch-zoom around their midpoint.
+  // Native non-passive listeners so preventDefault stops the page itself from scrolling/zooming.
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const clampRef = useRef(clampView);
+  clampRef.current = clampView;
+  useEffect(() => {
+    const node = viewportRef.current;
+    if (!node) return;
+    type G = { kind: 'pan'; sx: number; sy: number; ox: number; oy: number }
+      | { kind: 'pinch'; dist: number; mx: number; my: number; view: { x: number; y: number; scale: number } };
+    let g: G | null = null;
+    const local = (t: Touch) => { const r = node.getBoundingClientRect(); return { x: t.clientX - r.left, y: t.clientY - r.top }; };
+    const begin = (e: TouchEvent) => {
+      const v = viewRef.current;
+      if (e.touches.length >= 2) {
+        const a = local(e.touches[0]), b = local(e.touches[1]);
+        g = { kind: 'pinch', dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, view: v };
+      } else if (e.touches.length === 1) {
+        g = { kind: 'pan', sx: e.touches[0].clientX, sy: e.touches[0].clientY, ox: v.x, oy: v.y };
+      } else g = null;
+    };
+    const onStart = (e: TouchEvent) => {
+      if ((e.target as HTMLElement).closest('button, input, a, [data-no-pan]')) return;
+      begin(e);
+      setIsAnimatingZoom(false);
+    };
+    const onMove = (e: TouchEvent) => {
+      if (!g) return;
+      e.preventDefault();
+      if (g.kind === 'pan' && e.touches.length === 1) {
+        const x = g.ox + (e.touches[0].clientX - g.sx), y = g.oy + (e.touches[0].clientY - g.sy);
+        setView((v) => ({ ...v, ...clampRef.current(x, y, v.scale) }));
+      } else if (g.kind === 'pinch' && e.touches.length >= 2) {
+        const a = local(e.touches[0]), b = local(e.touches[1]);
+        const dist = Math.hypot(a.x - b.x, a.y - b.y);
+        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        const v0 = g.view;
+        const scale = Math.min(2.5, Math.max(MIN_SCALE, v0.scale * (dist / g.dist)));
+        const ratio = scale / v0.scale;
+        // keep the point under the fingers under the fingers (and follow a two-finger drag)
+        const x = mx - (g.mx - v0.x) * ratio, y = my - (g.my - v0.y) * ratio;
+        setView({ scale, ...clampRef.current(x, y, scale) });
+      }
+    };
+    const onEnd = (e: TouchEvent) => { if (g) begin(e); };
+    node.addEventListener('touchstart', onStart, { passive: true });
+    node.addEventListener('touchmove', onMove, { passive: false });
+    node.addEventListener('touchend', onEnd);
+    node.addEventListener('touchcancel', onEnd);
+    return () => {
+      node.removeEventListener('touchstart', onStart);
+      node.removeEventListener('touchmove', onMove);
+      node.removeEventListener('touchend', onEnd);
+      node.removeEventListener('touchcancel', onEnd);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Buttons zoom with a short animation so it reads as zooming, not a jump.
+  const [isAnimatingZoom, setIsAnimatingZoom] = useState(false);
+  const zoomAnimTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const animateZoom = () => {
+    setIsAnimatingZoom(true);
+    clearTimeout(zoomAnimTimer.current);
+    zoomAnimTimer.current = setTimeout(() => setIsAnimatingZoom(false), 260);
+  };
   const handleZoomButton = (factor: number) => {
     const rect = viewportRef.current?.getBoundingClientRect();
+    animateZoom();
     zoomAt(rect ? rect.width / 2 : 0, rect ? rect.height / 2 : 0, factor);
   };
 
-  const resetView = () => { if (!fitToView()) setView({ x: 24, y: 24, scale: 1 }); };
+  const resetView = () => { animateZoom(); if (!fitToView()) setView({ x: 24, y: 24, scale: 1 }); };
 
   // A hardcoded canvas height left dead gray space below the card (too short) or spilled the
   // canvas past the sidebar's bottom edge (too tall) whenever the toolbar above it changed
@@ -700,7 +769,7 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
     >
       <div
         ref={viewportRef}
-        className={`relative overflow-hidden bg-[#FAFAFA] ${isFullscreen ? 'flex-1' : canvasHeight === undefined ? 'h-140' : ''} ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+        className={`relative overflow-hidden bg-[#FAFAFA] touch-none ${isFullscreen ? 'flex-1' : canvasHeight === undefined ? 'h-140' : ''} ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
         style={!isFullscreen && canvasHeight !== undefined ? { height: canvasHeight } : undefined}
         onMouseDown={(e) => {
           dragRef.current = { startX: e.clientX, startY: e.clientY, origX: view.x, origY: view.y };
@@ -709,7 +778,7 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
       >
         <div
           ref={contentRef}
-          className="absolute top-0 left-0 select-none"
+          className={`absolute top-0 left-0 select-none ${isAnimatingZoom ? 'transition-transform duration-[250ms] ease-out motion-reduce:transition-none' : ''}`}
           style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`, transformOrigin: '0 0' }}
         >
           <div className="flex flex-col items-center p-8">
@@ -840,10 +909,14 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
           <span className="w-px h-3.5 bg-slate-200" />
           กด <Maximize2 size={13} /> {isFullscreen ? 'อีกครั้งเพื่อออกจากเต็มจอ' : 'เพื่อดูเต็มจอ'}
         </div>
+        <div className="absolute top-3 left-3 md:hidden flex items-center gap-1.5 bg-white/95 border border-slate-200 rounded-lg px-2.5 py-1 text-[12px] text-[#515151] shadow-sm pointer-events-none">
+          <Hand size={13} /> ลากนิ้วเพื่อเลื่อน · ใช้สองนิ้วถ่างเพื่อขยาย
+        </div>
         <div className="absolute bottom-4 right-4 flex items-center gap-2" onMouseDown={(e) => e.stopPropagation()}>
+          <span className="h-10 min-w-[52px] px-2 rounded-xl bg-white border border-slate-200 shadow-sm flex items-center justify-center text-[12px] font-semibold text-[#515151] tabular-nums" aria-live="polite">{Math.round(view.scale * 100)}%</span>
           {([
-            ['ซูมเข้า', () => handleZoomButton(1.2), <ZoomIn size={17} key="i" />],
-            ['ซูมออก', () => handleZoomButton(1 / 1.2), <ZoomOut size={17} key="o" />],
+            ['ซูมเข้า', () => handleZoomButton(1.4), <ZoomIn size={17} key="i" />],
+            ['ซูมออก', () => handleZoomButton(1 / 1.4), <ZoomOut size={17} key="o" />],
             ['จัดให้พอดีกรอบ', resetView, <Scan size={16} key="f" />],
             [isFullscreen ? 'ออกจากเต็มจอ (Esc)' : 'ขยายเต็มจอ', () => setIsFullscreen((v) => !v), isFullscreen ? <Minimize2 size={16} key="m" /> : <Maximize2 size={16} key="m" />],
           ] as const).map(([label, onClick, icon]) => (

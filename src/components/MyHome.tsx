@@ -32,6 +32,7 @@ import { meetingProvider } from './projectBoard/ProjectMeetingsTab';
 import { AckInbox, ExecApprovalInbox } from './projectBoard/TaskAck';
 import { MoveRequestInbox } from './projectBoard/MoveRequestInbox';
 import { CompanyTags } from './ui/CompanyTags';
+import { DelegatedCard } from './DelegatedView';
 import { useOpenNotification } from '../lib/useOpenNotification';
 
 // "หน้าของฉัน" — the personal home page after login. It only SUMMARISES and NAVIGATES: every number
@@ -522,6 +523,7 @@ function EmployeeHome() {
 
         {/* Right column */}
         <aside className="min-w-0 flex flex-col gap-3.5">
+          <DelegatedCard />
           <WeekCard tasks={actions} meetings={myMeetings} onOpenTask={openTask} onOpenMeeting={setViewingMeeting} onOpenCalendar={() => navigate('/calendar')} />
           <section className={`${CARD} flex-1`}>
             <div className={CARD_H}>

@@ -533,14 +533,14 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     projectTasks
       .filter((t) => t.status !== 'done' && t.assigneeEmployeeIds.includes(me) && t.daysUntilDue !== undefined)
       .forEach((t) => {
-        const projectTitle = projects.find((p) => p.id === t.projectId)?.title ?? 'โครงการ';
+        const projectTitle = projects.find((p) => p.id === t.projectId)?.title ?? ''; // งานเดี่ยว: no project → no "ในโครงการ …"
         const daysLeft = t.daysUntilDue!;
         if (daysLeft < 0) {
           if (existingIds.includes(`notif_overdue_${t.id}`)) return; // announced before ids named the recipient
           attempt(overdueNotificationId(me, t.id), {
             title: 'งานเลยกำหนดส่งแล้ว',
             category: 'deadline',
-            message: `งาน "${t.title}" ในโครงการ ${projectTitle} เลยกำหนดส่งแล้ว`,
+            message: `งาน "${t.title}" ${projectTitle ? `ในโครงการ ${projectTitle} ` : ''}เลยกำหนดส่งแล้ว`,
             type: 'warning',
             linkType: 'project',
             linkId: t.projectId,
@@ -563,7 +563,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           attempt(dueSoonMinutesNotificationId(me, t.id, minuteLead, dueISO, t.dueTime), {
             title: 'งานใกล้ครบกำหนด',
             category: 'deadline',
-            message: `งาน "${t.title}" ในโครงการ ${projectTitle} ใกล้ครบกำหนดแล้ว (เหลือ${formatReminderLeadMinutes(minuteLead)})`,
+            message: `งาน "${t.title}" ${projectTitle ? `ในโครงการ ${projectTitle} ` : ''}ใกล้ครบกำหนดแล้ว (เหลือ${formatReminderLeadMinutes(minuteLead)})`,
             type: 'warning',
             linkType: 'project',
             linkId: t.projectId,
@@ -579,7 +579,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         attempt(dueSoonNotificationId('task', me, t.id, lead, dueISO), {
           title: 'งานใกล้ครบกำหนด',
           category: 'deadline',
-          message: `งาน "${t.title}" ในโครงการ ${projectTitle} ${daysLeft === 0 ? 'ครบกำหนดวันนี้' : `ครบกำหนดในอีก ${daysLeft} วัน`}`,
+          message: `งาน "${t.title}" ${projectTitle ? `ในโครงการ ${projectTitle} ` : ''}${daysLeft === 0 ? 'ครบกำหนดวันนี้' : `ครบกำหนดในอีก ${daysLeft} วัน`}`,
           type: 'warning',
           linkType: 'project',
           linkId: t.projectId,
@@ -616,9 +616,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     tomorrow.setDate(tomorrow.getDate() + 1);
     const tomorrowISO = isoOf(tomorrow);
     meetings
-      .filter((m) => m.status !== 'cancelled' && !m.reminders?.length && m.attendeeIds.includes(me) && (m.date === todayISO || m.date === tomorrowISO))
+      // The person who set up the meeting is reminded too, attendee or not. The id carries the
+      // recipient — one shared id per meeting meant only the first person to open the app got it
+      // (everyone after collided on the primary key). Skip anyone who already has the old shared id.
+      .filter((m) => m.status !== 'cancelled' && !m.reminders?.length && (m.attendeeIds.includes(me) || m.createdBy === me) && (m.date === todayISO || m.date === tomorrowISO))
+      .filter((m) => !existingIds.includes(`notif_meetingsoon_${m.id}`))
       .forEach((m) => {
-        attempt(`notif_meetingsoon_${m.id}`, {
+        attempt(`notif_meetingsoon_${m.id}_${me}`, {
           title: 'ใกล้ถึงเวลานัดประชุม',
           category: 'meeting',
           message: `"${m.title}" วันที่ ${formatThaiDateShort(m.date)} เวลา ${m.startTime}`,
@@ -1032,7 +1036,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     // Notify each assignee — except whoever created it, who doesn't need telling about their own
     // action. Random-suffixed (not deterministic) id: reassigning a task later should genuinely
     // produce a second notification, not silently collide with the first one.
-    const projectTitle = projects.find((p) => p.id === created.projectId)?.title ?? 'โครงการ';
+    const projectTitle = projects.find((p) => p.id === created.projectId)?.title ?? ''; // งานเดี่ยว: no project → no "ในโครงการ …"
     created.assigneeEmployeeIds
       .filter((assigneeId) => assigneeId !== currentUser?.id)
       .forEach((assigneeId) => {
@@ -1059,7 +1063,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       return updated.parentTaskId ? recomputeAncestorTaskStatuses(next, updated.parentTaskId) : next;
     });
 
-    const projectTitle = projects.find((p) => p.id === updated.projectId)?.title ?? 'โครงการ';
+    const projectTitle = projects.find((p) => p.id === updated.projectId)?.title ?? ''; // งานเดี่ยว: no project → no "ในโครงการ …"
     const notifyEach = (ids: string[] | undefined, payload: Omit<CreateNotificationPayload, 'targetEmployeeId'>) => {
       (ids ?? [])
         .filter((empId) => empId !== currentUser?.id)
@@ -1071,7 +1075,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       notifyEach(updated.reviewerEmployeeIds, {
         title: 'มีงานรอตรวจ',
         category: 'review',
-        message: `งาน "${updated.title}" ในโครงการ ${projectTitle} ถูกส่งมาให้ตรวจแล้ว`,
+        message: `งาน "${updated.title}" ${projectTitle ? `ในโครงการ ${projectTitle} ` : ''}ถูกส่งมาให้ตรวจแล้ว`,
         type: 'warning',
         linkType: 'project',
         linkId: updated.projectId,
@@ -1086,7 +1090,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         title: passed ? 'งานของคุณผ่านการตรวจแล้ว' : 'งานของคุณถูกตีกลับ',
         category: 'review',
         message: passed
-          ? `งาน "${updated.title}" ในโครงการ ${projectTitle} ผ่านการตรวจเรียบร้อย`
+          ? `งาน "${updated.title}" ${projectTitle ? `ในโครงการ ${projectTitle} ` : ''}ผ่านการตรวจเรียบร้อย`
           : `งาน "${updated.title}" ถูกตีกลับ: ${updates.reviewNote || 'ไม่ได้ระบุเหตุผล'}`,
         type: passed ? 'success' : 'warning',
         linkType: 'project',
@@ -1108,7 +1112,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       notifyEach(Array.from(involvedIds), {
         title: 'งานติดปัญหา',
         category: 'blocked',
-        message: `งาน "${updated.title}" ในโครงการ ${projectTitle} ถูกทำเครื่องหมายว่าติดปัญหา: ${updated.blockedReason || 'ไม่ได้ระบุเหตุผล'}`,
+        message: `งาน "${updated.title}" ${projectTitle ? `ในโครงการ ${projectTitle} ` : ''}ถูกทำเครื่องหมายว่าติดปัญหา: ${updated.blockedReason || 'ไม่ได้ระบุเหตุผล'}`,
         type: 'warning',
         linkType: 'project',
         linkId: updated.projectId,
@@ -1142,7 +1146,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     });
     // ส่งต่อแผนก: the next ฝ่าย's person may just have joined the project team on the server.
     if (updated.relayLeg !== undefined && (action === 'pass' || action === 'reassign')) fetchProjects().then(setProjects).catch(() => {});
-    const projectTitle = projects.find((p) => p.id === updated.projectId)?.title ?? 'โครงการ';
+    const projectTitle = projects.find((p) => p.id === updated.projectId)?.title ?? ''; // งานเดี่ยว: no project → no "ในโครงการ …"
     const notifyEach = (ids: string[] | undefined, payload: Omit<CreateNotificationPayload, 'targetEmployeeId'>) => {
       (ids ?? []).filter((id) => id !== currentUser?.id).forEach((id) => pushNotification({ ...payload, targetEmployeeId: id }));
     };
@@ -1151,9 +1155,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     const proj = projects.find((p) => p.id === updated.projectId);
     const delegateId = proj?.approvalDelegateId && (proj.delegatePerms ?? ['task_start', 'flag']).includes('flag') ? proj.approvalDelegateId : undefined;
     const approvers = updated.fromExecutiveId ? [updated.fromExecutiveId] : [...execs, ...(delegateId ? [delegateId] : [])];
-    if (action === 'submit') notifyEach(updated.reviewerEmployeeIds, { ...base, title: 'มีงานรอตรวจ', category: 'review', type: 'warning', message: `งาน "${updated.title}" ในโครงการ ${projectTitle} ถูกส่งมาให้ตรวจแล้ว` });
-    if ((action === 'pass' || action === 'flag') && updated.reviewStage === 2) notifyEach(approvers, { ...base, title: 'มีงานรออนุมัติ', category: 'review', type: 'warning', message: `งานสำคัญ "${updated.title}" ในโครงการ ${projectTitle} รอคุณอนุมัติ` });
-    if (updated.status === 'done' && (action === 'pass' || action === 'approve')) notifyEach(updated.assigneeEmployeeIds, { ...base, title: 'งานของคุณผ่านการตรวจแล้ว', category: 'review', type: 'success', message: `งาน "${updated.title}" ในโครงการ ${projectTitle} ผ่านการตรวจเรียบร้อย` });
+    if (action === 'submit') notifyEach(updated.reviewerEmployeeIds, { ...base, title: 'มีงานรอตรวจ', category: 'review', type: 'warning', message: `งาน "${updated.title}" ${projectTitle ? `ในโครงการ ${projectTitle} ` : ''}ถูกส่งมาให้ตรวจแล้ว` });
+    if ((action === 'pass' || action === 'flag') && updated.reviewStage === 2) notifyEach(approvers, { ...base, title: 'มีงานรออนุมัติ', category: 'review', type: 'warning', message: `งานสำคัญ "${updated.title}" ${projectTitle ? `ในโครงการ ${projectTitle} ` : ''}รอคุณอนุมัติ` });
+    if (updated.status === 'done' && (action === 'pass' || action === 'approve')) notifyEach(updated.assigneeEmployeeIds, { ...base, title: 'งานของคุณผ่านการตรวจแล้ว', category: 'review', type: 'success', message: `งาน "${updated.title}" ${projectTitle ? `ในโครงการ ${projectTitle} ` : ''}ผ่านการตรวจเรียบร้อย` });
     if (action === 'send_back' || action === 'reopen') notifyEach(updated.assigneeEmployeeIds, { ...base, title: 'งานของคุณถูกตีกลับ', category: 'review', type: 'warning', message: `งาน "${updated.title}" ถูกตีกลับ: ${body.note || 'ไม่ได้ระบุเหตุผล'}` });
     if (action === 'flag') notifyEach(updated.assigneeEmployeeIds, { ...base, title: 'งานของคุณเป็นงานสำคัญ', category: 'review', type: 'info', message: `งาน "${updated.title}" ถูกตั้งเป็นงานสำคัญ · ผู้บริหารจะตรวจหลังผู้ตรวจ` });
     return updated;
@@ -1596,7 +1600,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     }
 
     if (updates.status === 'cancelled') {
-      updated.attendeeIds
+      // Attendees plus whoever set the meeting up (when someone else — e.g. Super Admin — cancels it).
+      [...new Set([...updated.attendeeIds, ...(updated.createdBy ? [updated.createdBy] : [])])]
         .filter((attendeeId) => attendeeId !== currentUser?.id)
         .forEach((attendeeId) => {
           pushNotification({

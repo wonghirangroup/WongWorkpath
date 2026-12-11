@@ -14,6 +14,7 @@ import { ApiError } from '../../lib/api';
 import { describeRecurrence, reminderLabel } from '../../data/meetingRecurrence';
 import { readFileAsDataUrl, MAX_FILE_BYTES, formatFileSize } from '../../lib/docFiles';
 import { nowTimestamp, formatThaiDateTimeShort } from '../../lib/datetime';
+import { isImageDoc, openImageViewer } from '../ui/ImageViewer';
 
 // บันทึกการประชุม (server sql/061): summary + links + files (into Drive) — written by the creator or any attendee,
 // then "ส่งให้ผู้เข้าร่วม" notifies everyone else in the meeting. Others just read it.
@@ -94,8 +95,10 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
           ))}
           {files.map((f) => (
             <li key={f.id} className="flex items-center gap-2 text-[13px]">
-              <FileText size={14} className="text-ink-3 shrink-0" />
-              <a href={f.fileDataUrl || f.url} download={f.fileDataUrl ? f.name : undefined} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate text-brand-ink hover:underline">{f.name}</a>
+              {isImageDoc(f) ? <img src={f.fileDataUrl} alt="" className="w-7 h-7 rounded object-cover shrink-0" /> : <FileText size={14} className="text-ink-3 shrink-0" />}
+              <a href={f.fileDataUrl || f.url} download={f.fileDataUrl ? f.name : undefined} target="_blank" rel="noopener noreferrer"
+                onClick={isImageDoc(f) ? (e) => { e.preventDefault(); const pics = files.filter(isImageDoc); openImageViewer(pics, pics.indexOf(f)); } : undefined}
+                className="min-w-0 flex-1 truncate text-brand-ink hover:underline">{f.name}</a>
               {canWrite && <button type="button" aria-label={`เอาไฟล์ ${f.name} ออก`} onClick={() => setFileIds((x) => x.filter((id) => id !== f.id))} className="grid place-items-center w-6 h-6 rounded-md text-ink-3 hover:bg-soft cursor-pointer"><X size={13} /></button>}
             </li>
           ))}

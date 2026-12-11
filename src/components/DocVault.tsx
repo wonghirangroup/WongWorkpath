@@ -269,6 +269,16 @@ export default function DocVault({
   initialSelectedDocId
 }: DocVaultProps) {
   const { projects, projectTasks, setTaskSelectedProjectId, employees } = useAppData();
+  // Where a file belongs, for the "โครงการ" column: its project · the งานเดี่ยว it was attached/sent with (shared
+  // with the people on that task — not a personal file) · ส่วนตัว only when it really is personal.
+  const whereOf = (doc: LinkedDoc, projectTitle?: string) => {
+    if (projectTitle) return projectTitle;
+    if (doc.scope !== 'ส่วนตัว' && doc.taskId) {
+      const t = projectTasks.find((x) => x.id === doc.taskId);
+      return t ? `งานเดี่ยว: ${t.title}` : 'งานเดี่ยว';
+    }
+    return 'ส่วนตัว';
+  };
   const confirm = useConfirm();
   const navigate = useNavigate();
   const goToProject = (projectId: string) => {
@@ -1267,7 +1277,7 @@ export default function DocVault({
                             <button type="button" onClick={(e) => { e.stopPropagation(); openDoc(doc); }} className="font-semibold text-ink truncate text-left hover:underline underline-offset-2 cursor-pointer">{doc.name}</button>
                           </span>
                         </td>
-                        <td className="px-3 py-2.5 text-ink-3 truncate">{project?.title ?? 'ส่วนตัว'}</td>
+                        <td className="px-3 py-2.5 text-ink-3 truncate">{whereOf(doc, project?.title)}</td>
                         <td className="px-3 py-2.5">
                           <span className="flex items-center gap-1.5 min-w-0">
                             {editor?.avatar ? <img src={editor.avatar} alt="" className="w-6 h-6 rounded-full object-cover" /> : <EmployeeAvatar name={editor ? editor.name : doc.updatedBy || '?'} sizePx={24} />}
@@ -1303,7 +1313,7 @@ export default function DocVault({
                     <Icon size={22} className={`${color} shrink-0`} />
                     <button type="button" onClick={() => openDoc(doc)} className="min-w-0 flex-1 text-left cursor-pointer">
                       <b className="block text-[13.5px] font-semibold text-ink truncate">{doc.name}</b>
-                      <small className="block text-[12px] text-ink-3 truncate">{project?.title ?? 'ส่วนตัว'} · {doc.kind === 'file' && doc.fileSize ? formatFileSize(doc.fileSize) : doc.kind === 'link' ? 'ลิงก์' : '—'}</small>
+                      <small className="block text-[12px] text-ink-3 truncate">{whereOf(doc, project?.title)} · {doc.kind === 'file' && doc.fileSize ? formatFileSize(doc.fileSize) : doc.kind === 'link' ? 'ลิงก์' : '—'}</small>
                     </button>
                     <DocCardMenu
                       onEdit={() => openEdit(doc)}

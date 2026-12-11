@@ -1,6 +1,5 @@
 import type { RowDataPacket } from 'mysql2';
 import { pool, notifyAllowed } from '../db.ts';
-import { isApprovalGated } from './projectApproval.ts';
 import { cardFactsFor, type CardFacts } from './lineCard.ts';
 
 // แจ้งเตือนผ่าน LINE (3 ธ.ค. 2569) — the same notifications the site shows, pushed to the person's LINE when they
@@ -16,7 +15,7 @@ export const isLineTopic = (v: unknown): v is LineTopic => typeof v === 'string'
 // Which notification is which topic — by its title (all titles are written by this codebase), then by category.
 // Anything not listed stays web-only.
 const BY_TITLE: Record<string, LineTopic> = {
-  'ได้รับมอบหมายงานใหม่': 'new_task', 'คุณได้รับงาน': 'new_task', 'คุณได้รับงานย่อย': 'new_task', 'มีงานส่งต่อมาที่ฝ่ายของคุณ': 'new_task',
+  'ได้รับมอบหมายงานใหม่': 'new_task', 'งานประจำรอบใหม่': 'new_task', 'คุณได้รับงาน': 'new_task', 'คุณได้รับงานย่อย': 'new_task', 'มีงานส่งต่อมาที่ฝ่ายของคุณ': 'new_task',
   'งานของคุณถูกตีกลับ': 'sent_back', 'งานถูกส่งกลับจากฝ่ายถัดไป': 'sent_back',
   'มีงานรอตรวจ': 'to_review', 'มีงานรออนุมัติก่อนเริ่ม': 'to_review', 'งานได้รับอนุมัติให้เริ่มแล้ว': 'approved', 'ผู้บริหารไม่อนุมัติงาน': 'sent_back', 'ผู้ส่งดึงงานคืน': 'to_review', 'มีคำขอย้ายงานเข้าโครงการ': 'to_review', 'ย้ายงานเข้าโครงการแล้ว': 'approved', 'ไม่อนุมัติย้ายงานเข้าโครงการ': 'sent_back', 'มีงานรออนุมัติ': 'to_review', 'มีงานใหม่รอคุณรับทราบ': 'to_review', 'มีงานขอรับทราบอีกครั้ง': 'to_review',
   'หัวหน้าไม่อนุมัติงาน': 'sent_back', 'หัวหน้าเปลี่ยนเป็นอนุมัติแล้ว': 'approved',
@@ -158,42 +157,21 @@ function factsBody(f: CardFacts) {
 export interface CardButton { kind: 'act' | 'web' | 'link'; label: string; data?: string; uri?: string }
 
 const ACK_TITLES = ['มีงานใหม่รอคุณรับทราบ', 'มีงานขอรับทราบอีกครั้ง'];
-const NEW_TASK_TITLES = ['ได้รับมอบหมายงานใหม่', 'คุณได้รับงาน', 'คุณได้รับงานย่อย', 'มีงานส่งต่อมาที่ฝ่ายของคุณ', 'มีงานถูกโอนมาให้คุณ'];
+const NEW_TASK_TITLES = ['ได้รับมอบหมายงานใหม่', 'งานประจำรอบใหม่', 'คุณได้รับงาน', 'คุณได้รับงานย่อย', 'มีงานส่งต่อมาที่ฝ่ายของคุณ', 'มีงานถูกโอนมาให้คุณ'];
 const has = (col: string) => `JSON_CONTAINS(COALESCE(${col}, '[]'), JSON_QUOTE(?))`;
 
-async function findTask(name: string, where: string, args: unknown[]): Promise<RowDataPacket | undefined> {
-  const [[t]] = await pool.query<RowDataPacket[]>(
-    `SELECT t.id, t.status, t.from_executive_id, t.parent_task_id, t.accepted_at, t.ack_status, p.status AS project_status
-     FROM project_task t LEFT JOIN project p ON p.id = t.project_id
-     WHERE t.title = ? AND t.status <> 'cancelled' AND ${where} ORDER BY t.updated_at DESC LIMIT 1`, [name, ...args]);
-  return t;
-}
-
-export async function lineButtonsFor(title: string, message: string, targetId: string, url: string): Promise<CardButton[] | undefined> {
-  const name = /"([^"]{1,200})"/.exec(message)?.[1];
-  if (!name) return undefined;
-  const t = title.trim();
-  const open: CardButton = { kind: 'link', label: 'ดูรายละเอียด', uri: url };
-  const act = (label: string, action: string, id: string): CardButton => ({ kind: 'act', label, data: `a=${action}&t=${id}` });
-  if (ACK_TITLES.includes(t)) {
-    const k = await findTask(name, `t.ack_status = 'wait' AND t.ack_head_id = ?`, [targetId]);
-    return k ? [act('รับทราบ', 'ack', k.id), { kind: 'web', label: 'ไม่อนุมัติ (ใส่เหตุผล)', uri: url }, open] : undefined;
-  }
-  if (t === 'มีงานรอตรวจ') {
-    const k = await findTask(name, `t.status = 'review' AND t.review_stage <= 1 AND ${has('t.reviewer_employee_ids')}`, [targetId]);
-    return k && k.ack_status !== 'no' ? [act('ตรวจผ่าน', 'pass', k.id), { kind: 'web', label: 'ส่งกลับแก้ไข (ใส่เหตุผล)', uri: url }, open] : undefined;
-  }
-  if (t === 'มีงานรออนุมัติ') {
-    const k = await findTask(name, `t.status = 'review' AND t.review_stage = 2 AND (t.from_executive_id IS NULL OR t.from_executive_id = ?)`, [targetId]);
-    return k && k.ack_status !== 'no' ? [act('อนุมัติ', 'approve', k.id), { kind: 'web', label: 'ส่งกลับแก้ไข (ใส่เหตุผล)', uri: url }, open] : undefined;
-  }
-  if (NEW_TASK_TITLES.includes(t)) {
-    const k = await findTask(name, `t.status = 'todo' AND ${has('t.assignee_employee_ids')}`, [targetId]);
-    if (!k || k.ack_status === 'no' || isApprovalGated(k.project_status)) return undefined;
-    const topic = k.from_executive_id && !k.parent_task_id && !k.accepted_at;
-    return [...(topic ? [act('รับงาน', 'accept', k.id)] : []), act('เริ่มทำเลย', 'start', k.id), open];
-  }
-  return undefined;
+// ผู้ใช้ 11 ธ.ค. 2569: no more doing it inside LINE (ตรวจผ่าน in one tap was too easy to hit by mistake) — the card's
+// one button names what is waiting and opens that task on the site, where every step asks "ยืนยัน?" first.
+// (lineWebhook.ts still answers postbacks / เลิกทำ from cards sent before this change.)
+const OPEN_LABEL: [string[], string][] = [
+  [ACK_TITLES, 'เปิดงานเพื่อรับทราบ'],
+  [['มีงานรอตรวจ'], 'เปิดงานเพื่อตรวจ'],
+  [['มีงานรออนุมัติ'], 'เปิดงานเพื่ออนุมัติ'],
+  [NEW_TASK_TITLES, 'เปิดดูงาน'],
+];
+export async function lineButtonsFor(title: string, _message: string, _targetId: string, url: string): Promise<CardButton[] | undefined> {
+  const label = OPEN_LABEL.find(([titles]) => titles.includes(title.trim()))?.[1];
+  return label ? [{ kind: 'act', label, uri: url }] : undefined;
 }
 
 /** A meeting invite/reminder: join straight from LINE when the meeting has an online link. */
@@ -262,11 +240,12 @@ export async function pushLineText(lineUserId: string, text: string): Promise<bo
 }
 
 // The card's button: through the LIFF app (signs in automatically inside LINE — same app as the rich menu), then
-// /notifications/<id> — the reading page. The LIFF id isn't a secret — it's in every rich-menu link. LINE_LIFF_ID=off → plain web link.
+// /notifications/<id>?go=1 — marks it read and opens what it is about. The LIFF id isn't a secret — it's in every rich-menu link. LINE_LIFF_ID=off → plain web link.
 const LIFF_ID = process.env.LINE_LIFF_ID ?? '2012959175-JJGhiVzA';
 export function notificationLink(id: string): string {
-  // The notification's own reading page first, like an e-mail (ผู้ใช้ 2569-12-08) — its button then opens the task/meeting/project.
-  return webLink(`/notifications/${encodeURIComponent(id)}`);
+  // Straight to the task / meeting / project (ผู้ใช้ 11 ธ.ค. 2569 — was the reading page first since 8 ธ.ค.):
+  // ?go=1 marks it read and jumps (NotificationsInbox) · nothing to jump to = stays on the reading page.
+  return webLink(`/notifications/${encodeURIComponent(id)}?go=1`);
 }
 /** Any page of the site, opened through LIFF (signed in automatically inside LINE). */
 export function webLink(path: string): string {

@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { X, Bell } from 'lucide-react';
 import Dropdown from '../Dropdown';
 import ThaiDatePicker from '../ThaiDatePicker';
+import ThaiTimePicker from '../ThaiTimePicker';
 import { formatThaiDateShort } from '../../lib/datetime';
 import { MeetingRecurrence, occurrenceDates, describeRecurrence, reminderLabel, sanitizeRecurrence, MAX_REMINDERS, MAX_SPAN_DAYS } from '../../data/meetingRecurrence';
 
@@ -25,7 +26,6 @@ export function ruleOf(r: RepeatState, startISO: string): MeetingRecurrence | nu
 const DAYS: [number, string][] = [[1, 'จ.'], [2, 'อ.'], [3, 'พ.'], [4, 'พฤ.'], [5, 'ศ.'], [6, 'ส.'], [0, 'อา.']];
 const LABEL = 'block text-[#272220] font-bold text-[11px] mb-1';
 const SUB = 'block text-[#6F6F6F] text-[11px] mb-1';
-const INPUT = 'w-full p-2.5 text-sm border rounded-lg focus:outline-none focus:border-[#0066FF]';
 const chip = (on: boolean) => `h-9 min-w-10 px-2.5 rounded-lg text-[13px] font-semibold border transition-colors cursor-pointer ${on ? 'bg-brand-soft border-brand text-brand-ink' : 'bg-white border-line text-ink-2 hover:text-ink'}`;
 const seg = (on: boolean) => `h-8 rounded-lg text-[13px] font-semibold transition-colors ${on ? 'bg-white text-brand-ink shadow-[0_1px_3px_rgba(11,27,54,.12)]' : 'text-ink-2 hover:text-ink cursor-pointer'}`;
 const addDays = (iso: string, n: number) => { const d = new Date(`${iso}T00:00:00`); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -100,11 +100,11 @@ export function RepeatPicker({ value, onChange, startISO, onStartChange, startTi
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className={SUB}>เวลาเริ่ม</label>
-          <input type="time" value={startTime} onChange={(e) => onStartTime(e.target.value)} className={`${INPUT} border-[#E5E5E5]`} />
+          <ThaiTimePicker value={startTime} onChange={onStartTime} ariaLabel="เวลาเริ่ม" />
         </div>
         <div>
           <label className={SUB}>เวลาสิ้นสุด</label>
-          <input type="time" value={endTime} onChange={(e) => onEndTime(e.target.value)} className={`${INPUT} ${timeError ? 'border-red-400' : 'border-[#E5E5E5]'}`} />
+          <ThaiTimePicker value={endTime} onChange={onEndTime} hasError={timeError} ariaLabel="เวลาสิ้นสุด" />
         </div>
       </div>
 
