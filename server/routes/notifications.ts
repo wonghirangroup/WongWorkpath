@@ -98,6 +98,35 @@ notificationsRouter.post('/', async (req, res) => {
   }
 });
 
+// Is what this notification is about gone? (ผู้ใช้ 14 ธ.ค. 2569: กดเข้าแจ้งเตือนของโครงการที่ลบไปแล้ว ควรบอกว่าถูกลบ)
+// project = its project row no longer exists · task = the task named in "…" is only left as deleted (ถังขยะ)
+// · meeting = the meeting named in "…" is only left as cancelled. Renamed things simply aren't flagged.
+notificationsRouter.get('/:id/gone', async (req, res) => {
+  try {
+    const [[n]] = await pool.query<RowDataPacket[]>('SELECT title, message, link_type, link_id FROM notification WHERE id = ? AND target_employee_id = ?', [req.params.id, req.actorId]);
+    if (!n) return res.status(404).json({ message: 'ไม่พบการแจ้งเตือนนี้' });
+    const projectId = n.link_type === 'project' && n.link_id ? String(n.link_id) : null;
+    if (projectId) {
+      const [[p]] = await pool.query<RowDataPacket[]>('SELECT id FROM project WHERE id = ?', [projectId]);
+      if (!p) return res.json({ gone: 'project' });
+    }
+    const names = [...String(`${n.title} ${n.message}`).matchAll(/"([^"]{1,200})"/g)].map((m) => m[1]);
+    if (names.length) {
+      const [tasks] = await pool.query<RowDataPacket[]>(
+        `SELECT status FROM project_task WHERE title IN (?) AND ${projectId ? 'project_id = ?' : 'project_id IS NULL'}`, projectId ? [names, projectId] : [names]);
+      if (tasks.length && tasks.every((t) => t.status === 'cancelled')) return res.json({ gone: 'task' });
+      if (!tasks.length && /ประชุม/.test(`${n.title} ${n.message}`)) {
+        const [ms] = await pool.query<RowDataPacket[]>('SELECT status FROM meeting WHERE title IN (?)', [names]);
+        if (ms.length && ms.every((m) => m.status === 'cancelled')) return res.json({ gone: 'meeting' });
+      }
+    }
+    res.json({ gone: null });
+  } catch (err) {
+    console.error('GET /api/notifications/:id/gone failed:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
+  }
+});
+
 notificationsRouter.patch('/:id/read', async (req, res) => {
   try {
     await pool.query('UPDATE notification SET is_read = TRUE WHERE id = ? AND target_employee_id = ?', [req.params.id, req.actorId]);

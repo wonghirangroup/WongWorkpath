@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { ArrowRight, CheckCheck, ChevronLeft, ChevronRight, Download, FileText, Paperclip, Star } from 'lucide-react';
+import { ArrowRight, CheckCheck, ChevronLeft, ChevronRight, Download, FileText, Paperclip, Star, Trash2 } from 'lucide-react';
+import { fetchNotificationGone } from '../lib/api';
 import { useAppData } from '../context/AppDataContext';
 import { LinkedDoc } from '../types';
 import { formatThaiDateTimeShort } from '../lib/datetime';
@@ -176,8 +177,19 @@ export function NotificationReader() {
   // wait for it; if nothing turns up within a few seconds, just show this reading page.
   const [params] = useSearchParams();
   const [jumping, setJumping] = useState(params.get('go') === '1');
+  // Deleted since (ผู้ใช้ 14 ธ.ค. 2569): say so instead of offering a button that leads nowhere.
+  const [gone, setGone] = useState<{ id: string; what: 'project' | 'task' | 'meeting' | null } | null>(null);
+  const nid = d?.n.id;
   useEffect(() => {
-    if (!jumping || !d) return;
+    if (!nid) return;
+    let alive = true;
+    fetchNotificationGone(nid).then((what) => { if (alive) setGone({ id: nid, what }); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [nid]);
+  const goneWhat = gone && gone.id === nid ? gone.what : null;
+  useEffect(() => { if (goneWhat) setJumping(false); }, [goneWhat]);
+  useEffect(() => {
+    if (!jumping || !d || goneWhat) return;
     const to = notificationTarget(d, { projectTasks, meetings });
     if (to) {
       if (d.project && to.startsWith('/tasks')) setTaskSelectedProjectId(d.project.id);
@@ -188,7 +200,7 @@ export function NotificationReader() {
     }
     const t = setTimeout(() => setJumping(false), 4000);
     return () => clearTimeout(t);
-  }, [jumping, d, projectTasks, meetings]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [jumping, d, projectTasks, meetings, goneWhat]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!jumping) return; const t = setTimeout(() => setJumping(false), 8000); return () => clearTimeout(t); }, [jumping]);
   if (jumping) return <p className="py-16 text-center text-[13px] text-ink-3">กำลังเปิด…</p>;
   if (!d) {
@@ -205,7 +217,7 @@ export function NotificationReader() {
   // LINE opens this page first, like an e-mail, then this button takes you there).
   const target = notificationTarget(d, { projectTasks, meetings });
   const openProject = () => { if (!target) return; if (d.project && target.startsWith('/tasks')) setTaskSelectedProjectId(d.project.id); navigate(target); };
-  const primary = !target ? null
+  const primary = !target || goneWhat ? null
     : d.kind === 'meeting' ? 'ดูนัดประชุม'
     : d.kind === 'review' ? 'ไปตรวจงานนี้' : d.kind === 'revise' ? 'แก้ไขงาน' : d.task ? 'ไปที่งานนี้' : 'ไปที่โครงการ';
   const paragraphs = [d.n.message, d.quote && `เหตุผลจากผู้ตรวจ: ${d.quote}`, d.dueLabel].filter(Boolean) as string[];
@@ -243,6 +255,13 @@ export function NotificationReader() {
           </div>
           <span className="shrink-0 text-xs text-[#6F6F6F]">{formatThaiDateTimeShort(d.n.timestamp)}</span>
         </div>
+
+        {goneWhat && (
+          <div role="status" className="mt-4 flex items-center gap-2.5 rounded-[10px] bg-soft px-3.5 py-2.5 text-[13px] text-ink-2">
+            <Trash2 size={16} className="shrink-0 text-ink-3" />
+            <span>{goneWhat === 'project' ? 'โครงการนี้ถูกลบไปแล้ว' : goneWhat === 'task' ? 'งานนี้ถูกลบไปแล้ว' : 'การประชุมนี้ถูกยกเลิกไปแล้ว'} · เปิดดูไม่ได้แล้ว</span>
+          </div>
+        )}
 
         <div className="mt-5 space-y-3 text-[14.5px] leading-[1.8] text-[#272220]">
           {paragraphs.map((p, i) => <p key={i}>{p}</p>)}

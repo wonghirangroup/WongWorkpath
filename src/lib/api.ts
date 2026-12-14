@@ -666,6 +666,13 @@ export async function createNotification(payload: CreateNotificationPayload): Pr
   return res.status === 201 ? row : { ...row, existing: true };
 }
 
+/** What the notification points at was deleted (project / task) or cancelled (meeting) — null = still there or unknown. */
+export async function fetchNotificationGone(id: string): Promise<'project' | 'task' | 'meeting' | null> {
+  const res = await authFetch(`${API_BASE_URL}/api/notifications/${encodeURIComponent(id)}/gone`);
+  if (!res.ok) return null;
+  return ((await res.json()) as { gone: 'project' | 'task' | 'meeting' | null }).gone ?? null;
+}
+
 export async function markNotificationRead(id: string): Promise<void> {
   await authFetch(`${API_BASE_URL}/api/notifications/${encodeURIComponent(id)}/read`, { method: 'PATCH' });
 }
