@@ -2,13 +2,13 @@
 // A task an employee creates waits for their ฝ่าย head (or deputy) — work goes on meanwhile, with a badge.
 // ไม่อนุมัติ = reason + confirm, and the task can't start or be sent until the head changes it to อนุมัติ.
 import { isProjectDelegate } from '../../lib/ownership';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Clock, RotateCcw, X } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
 import { useConfirm } from '../../context/ConfirmContext';
 import { stepConfirm, ConfirmedStep } from '../../lib/stepConfirm';
 import { ApiError } from '../../lib/api';
-import { openTaskPopup } from '../../lib/taskPopup';
+import { openTaskPopup, takeTaskFocus } from '../../lib/taskPopup';
 import { displayName } from '../../lib/people';
 import type { ProjectTaskItem } from './types';
 import { BTN_SM, CARD, CARD_H, CARD_TITLE, TONE } from '../ui/wp';
@@ -89,25 +89,55 @@ function RejectDialog({ task, onClose, onDone, action = 'ack_reject' }: { task: 
   );
 }
 
+/** Whoever acknowledged it may take it back (กดพลาด) until the task is done — the same spot shows รับทราบ again. */
+const undoable = (t: ProjectTaskItem, me: string, isHead: boolean) =>
+  t.ackStatus === 'ok' && t.status !== 'done' && (t.ackBy ? t.ackBy === me : isHead);
+
 /** The note at the top of the task popup: who it waits on, and the head's / creator's buttons. */
 function HeadAckNote({ task, onNotice }: { task: ProjectTaskItem; onNotice: (msg: string) => void }) {
   const { me, nameOf, isHeadOf, handleTaskAction, ask } = useAck();
   const [rejecting, setRejecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  if (!live(task)) return null;
+  // Opened from the LINE card's รับทราบ button: scroll here and glow for a moment.
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [glow, setGlow] = useState(false);
   const isHead = isHeadOf(task);
+  const shown = live(task) || undoable(task, me, isHead);
+  useEffect(() => {
+    if (!shown || !takeTaskFocus(task.id, 'ack')) return;
+    const t1 = setTimeout(() => { boxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); setGlow(true); }, 250);
+    const t2 = setTimeout(() => setGlow(false), 2600);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
+  }, [shown, task.id]);
+  if (!shown) return null;
+  const glowCls = `transition-shadow duration-500 ${glow ? 'shadow-[0_0_0_3px_rgba(0,102,255,.35)]' : ''}`;
   const head = task.ackHeadId ? nameOf(task.ackHeadId) : 'ผู้บริหาร';
-  const run = async (action: 'ack' | 'ack_rerequest', msg: string) => {
+  const run = async (action: 'ack' | 'ack_rerequest' | 'ack_undo', msg: string) => {
     if (!(await ask(action, task))) return;
     setBusy(true); setError('');
     try { await handleTaskAction(task.id, action); onNotice(msg); } catch (err) { setError(errText(err)); } finally { setBusy(false); }
   };
   const mine = task.creatorEmployeeId === me || task.assigneeEmployeeIds.includes(me);
 
+  if (task.ackStatus === 'ok') {
+    return (
+      <div ref={boxRef} className={`flex items-start gap-2.5 rounded-[10px] px-3.5 py-3 ${glowCls}`} style={{ backgroundColor: TONE.done.bg }}>
+        <Check size={17} className="shrink-0 mt-0.5" style={{ color: TONE.done.fg }} />
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-semibold text-ink">คุณรับทราบงานนี้แล้ว</p>
+          <p className="text-[12.5px] text-ink-2">กดพลาด? ยกเลิกได้จนกว่างานจะเสร็จ</p>
+          <div className="flex flex-wrap gap-2 mt-2">
+            <button type="button" className={BTN_SM} disabled={busy} onClick={() => run('ack_undo', `ยกเลิกรับทราบ "${task.title}" แล้ว`)}><RotateCcw size={14} /> ยกเลิกรับทราบ</button>
+          </div>
+          {error && <p role="alert" className="mt-1.5 text-[12.5px] text-[#B42318]">{error}</p>}
+        </div>
+      </div>
+    );
+  }
   if (task.ackStatus === 'wait') {
     return (
-      <div className="flex items-start gap-2.5 rounded-[10px] px-3.5 py-3" style={{ backgroundColor: TONE.work.bg }}>
+      <div ref={boxRef} className={`flex items-start gap-2.5 rounded-[10px] px-3.5 py-3 ${glowCls}`} style={{ backgroundColor: TONE.work.bg }}>
         <Clock size={17} className="shrink-0 mt-0.5" style={{ color: TONE.work.fg }} />
         <div className="min-w-0 flex-1">
           <p className="text-[13px] font-semibold text-ink">{isHead ? `${nameOf(task.creatorEmployeeId)}สร้างงานนี้ · รอคุณรับทราบ` : `รอ${head}รับทราบ`}</p>
@@ -126,7 +156,7 @@ function HeadAckNote({ task, onNotice }: { task: ProjectTaskItem; onNotice: (msg
     );
   }
   return (
-    <div className="flex items-start gap-2.5 rounded-[10px] px-3.5 py-3" style={{ backgroundColor: TONE.late.bg }}>
+    <div ref={boxRef} className={`flex items-start gap-2.5 rounded-[10px] px-3.5 py-3 ${glowCls}`} style={{ backgroundColor: TONE.late.bg }}>
       <X size={17} className="shrink-0 mt-0.5" style={{ color: TONE.late.fg }} />
       <div className="min-w-0 flex-1">
         <p className="text-[13px] font-semibold" style={{ color: TONE.late.fg }}>{head}ไม่อนุมัติงานนี้</p>

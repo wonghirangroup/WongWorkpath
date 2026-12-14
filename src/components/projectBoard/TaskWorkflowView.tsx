@@ -101,7 +101,7 @@ const EVENT_LABEL: Record<string, string> = {
   made_public: 'เปลี่ยนเป็นสาธารณะ', moved_to_project: 'ย้ายเข้าโครงการ', move_requested: 'ขอย้ายเข้าโครงการ (ชื่อซ้ำ)', restored: 'กู้คืนงาน',
   relayed: 'ตรวจผ่าน · ส่งต่อแผนก', relayed_back: 'ส่งกลับแผนกก่อนหน้า', relay_added: 'เพิ่มแผนกถัดไป',
   accepted: 'รับงาน', split: 'แตกงาน',
-  ack_ok: 'รับทราบงาน', ack_rejected: 'ไม่อนุมัติงาน', ack_changed: 'เปลี่ยนเป็นอนุมัติ', ack_rerequested: 'แก้แล้วขอรับทราบใหม่',
+  ack_ok: 'รับทราบงาน', ack_rejected: 'ไม่อนุมัติงาน', ack_changed: 'เปลี่ยนเป็นอนุมัติ', ack_rerequested: 'แก้แล้วขอรับทราบใหม่', ack_undone: 'ยกเลิกรับทราบ',
   exec_ok: 'อนุมัติให้เริ่มงาน', exec_rejected: 'ไม่อนุมัติให้เริ่มงาน', exec_rerequested: 'แก้แล้วขออนุมัติใหม่',
 };
 // ส่งต่อแผนก events carry which ฝ่าย — shown after the label.

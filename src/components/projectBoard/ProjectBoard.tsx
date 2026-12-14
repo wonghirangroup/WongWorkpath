@@ -7,7 +7,7 @@ import { BTN_PRI } from '../ui/wp';
 import { openStandaloneTask } from './StandaloneTaskHost';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import type { MyWorkFilter } from '../../lib/myWork';
-import { openTaskPopup } from '../../lib/taskPopup';
+import { openTaskPopup, requestTaskFocus } from '../../lib/taskPopup';
 import { PageEnter } from '../Motion';
 import MyWorkPanel, { myAssignedTasks } from './MyWorkPanel';
 import { useAppData } from '../../context/AppDataContext';
@@ -123,11 +123,12 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
     if (!openTaskParam) return;
     const task = projectTasks.find((t) => t.id === openTaskParam);
     if (!task) return; // tasks still loading — try again when they arrive
+    if (searchParams.get('focus') === 'ack') requestTaskFocus(task.id, 'ack');
     // งานเดี่ยว has no project page — open its popup right here.
     if (!task.projectId) openTaskPopup(task.id);
     else { setInitialTaskId(task.id); setTaskSelectedProjectId(task.projectId); }
     const next = new URLSearchParams(searchParams);
-    next.delete('task');
+    next.delete('task'); next.delete('focus');
     setSearchParams(next, { replace: true, state: location.state });
   }, [openTaskParam, projectTasks]); // eslint-disable-line react-hooks/exhaustive-deps
   // Forget the opened task once its project is closed (not on first render, which would wipe it before use).

@@ -172,16 +172,17 @@ const OPEN_LABEL: [string[], string][] = [
   [['มีงานรออนุมัติ'], 'เปิดงานเพื่ออนุมัติ'],
   [NEW_TASK_TITLES, 'เปิดดูงาน'],
 ];
-// ผู้ใช้ 14 ธ.ค. 2569: รับทราบ is just "I've seen it" — tap it right in LINE (postback). ไม่อนุมัติ still needs the site.
+// ผู้ใช้ 14 ธ.ค. 2569 (รอบ 2): รับทราบ opens the task on the site (no more ✓/เลิกทำ messages piling up in LINE) —
+// `ackUrl` lands on the task's รับทราบ box, which asks ยืนยัน and can be undone in the same spot.
 // Only when this person really is the one asked: the head named on the task, or any executive when no head is (a head's own task).
-export async function lineButtonsFor(title: string, message: string, targetId: string, url: string): Promise<CardButton[] | undefined> {
+export async function lineButtonsFor(title: string, message: string, targetId: string, url: string, ackUrl?: string): Promise<CardButton[] | undefined> {
   if (ACK_TITLES.includes(title.trim())) {
     const name = /"([^"]{1,200})"/.exec(message)?.[1];
     const [[k]] = name ? await pool.query<RowDataPacket[]>(
       `SELECT t.id FROM project_task t WHERE t.title = ? AND t.ack_status = 'wait' AND t.status NOT IN ('done', 'cancelled')
          AND (t.ack_head_id = ? OR (t.ack_head_id IS NULL AND EXISTS (SELECT 1 FROM employee e WHERE e.id = ? AND e.account_type = 'executive')))
        ORDER BY t.updated_at DESC LIMIT 1`, [name, targetId, targetId]).catch(() => [[undefined]] as never) : [[undefined]];
-    if (k) return [{ kind: 'act', label: 'รับทราบ', data: `a=ack&t=${k.id}` }, { kind: 'link', label: 'ดูรายละเอียด', uri: url }];
+    if (k) return [{ kind: 'act', label: 'รับทราบ', uri: ackUrl ?? url }, { kind: 'link', label: 'ดูรายละเอียด', uri: url }];
   }
   const label = OPEN_LABEL.find(([titles]) => titles.includes(title.trim()))?.[1];
   return label ? [{ kind: 'act', label, uri: url }] : undefined;
@@ -294,7 +295,7 @@ export async function sendLineForNotification(n: { id: string; targetEmployeeId:
     const url = notificationLink(n.id);
     const buttons = topic === 'meeting'
       ? await meetingButtons(n.title, n.message, n.targetEmployeeId, url)
-      : await lineButtonsFor(n.title, n.message, n.targetEmployeeId, url).catch(() => undefined);
+      : await lineButtonsFor(n.title, n.message, n.targetEmployeeId, url, webLink(`/notifications/${encodeURIComponent(n.id)}?go=1&focus=ack`)).catch(() => undefined);
     const sender = await senderName(n.actorId, n.targetEmployeeId);
     const facts = await cardFactsFor(topic, n.title, n.message, n.targetEmployeeId, sender, n.actorId);
     await pushLineMessages(emp.line_user_id, [buildNotificationFlex(topic, n.title, n.message, url, sender, buttons, facts)]);

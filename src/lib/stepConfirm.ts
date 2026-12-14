@@ -5,7 +5,7 @@ import type { ConfirmOptions } from '../components/ConfirmDialog';
 // (ส่งกลับ / ไม่อนุมัติ already have their own reason box + "ยืนยัน…" button, so they aren't asked twice.)
 export type ConfirmedStep =
   | 'submit' | 'pass' | 'pass_to_exec' | 'approve' | 'start' | 'close_self' | 'reopen_self' | 'accept' | 'withdraw'
-  | 'ack' | 'ack_rerequest' | 'exec_ok' | 'exec_rerequest' | 'flag' | 'unflag';
+  | 'ack' | 'ack_undo' | 'ack_rerequest' | 'exec_ok' | 'exec_rerequest' | 'flag' | 'unflag';
 
 const TEXT: Record<ConfirmedStep, { title: string; label: string; message: (name: string) => string }> = {
   submit: { title: 'ส่งงานนี้?', label: 'ส่งงาน', message: (n) => `"${n}" จะถูกส่งให้ผู้ตรวจ` },
@@ -18,6 +18,7 @@ const TEXT: Record<ConfirmedStep, { title: string; label: string; message: (name
   accept: { title: 'รับงานนี้?', label: 'รับงาน', message: (n) => `ผู้บริหารจะได้รับแจ้งว่าคุณรับ "${n}" แล้ว` },
   withdraw: { title: 'ดึงงานคืนไปแก้ไข?', label: 'ดึงงานคืน', message: (n) => `"${n}" จะกลับเป็นกำลังทำ ผู้ตรวจจะได้รับแจ้ง แล้วส่งใหม่ได้` },
   ack: { title: 'รับทราบงานนี้?', label: 'รับทราบ', message: (n) => `"${n}" · คนสร้างงานจะได้รับแจ้ง` },
+  ack_undo: { title: 'ยกเลิกรับทราบ?', label: 'ยกเลิกรับทราบ', message: (n) => `"${n}" จะกลับไปรอคุณรับทราบ` },
   ack_rerequest: { title: 'ขอรับทราบอีกครั้ง?', label: 'ขออีกครั้ง', message: (n) => `"${n}" จะถูกส่งให้พิจารณาใหม่` },
   exec_ok: { title: 'อนุมัติให้เริ่มงานนี้?', label: 'อนุมัติ', message: (n) => `"${n}" · คนทำเริ่มงานได้ทันที` },
   exec_rerequest: { title: 'ขออนุมัติอีกครั้ง?', label: 'ขออีกครั้ง', message: (n) => `"${n}" จะถูกส่งให้ผู้บริหารพิจารณาใหม่` },

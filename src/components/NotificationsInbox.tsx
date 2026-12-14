@@ -181,7 +181,9 @@ export function NotificationReader() {
     const to = notificationTarget(d, { projectTasks, meetings });
     if (to) {
       if (d.project && to.startsWith('/tasks')) setTaskSelectedProjectId(d.project.id);
-      navigate(to, { replace: true });
+      // The LINE card's รับทราบ button: land on the task's รับทราบ box (TaskAck.tsx).
+      const focus = params.get('focus') === 'ack' && to.startsWith('/tasks?task=') ? '&focus=ack' : '';
+      navigate(to + focus, { replace: true });
       return;
     }
     const t = setTimeout(() => setJumping(false), 4000);

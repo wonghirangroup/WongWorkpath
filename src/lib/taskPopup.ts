@@ -27,3 +27,13 @@ export function setTaskPopupActions(next: TaskPopupActions | null) { actions = n
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 export function useTaskPopupId(): string | null { return useSyncExternalStore(subscribe, () => current); }
 export function useTaskPopupActions(): TaskPopupActions | null { return useSyncExternalStore(subscribe, () => actions); }
+
+// Open a task scrolled to one part of it — the LINE card's รับทราบ button lands on the รับทราบ box (TaskAck.tsx).
+// Consumed once by that part; forgotten after 20 s if the task never opens.
+let focus: { taskId: string; part: 'ack'; until: number } | null = null;
+export function requestTaskFocus(taskId: string, part: 'ack') { focus = { taskId, part, until: Date.now() + 20_000 }; }
+export function takeTaskFocus(taskId: string, part: 'ack'): boolean {
+  if (!focus || focus.taskId !== taskId || focus.part !== part || Date.now() > focus.until) return false;
+  focus = null;
+  return true;
+}

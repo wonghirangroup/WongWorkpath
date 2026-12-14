@@ -1042,7 +1042,7 @@ export function rejectProject(projectId: string, reason: string): Promise<Projec
 // ─── วงจรงาน: every step change goes through POST /api/project-tasks/:id/actions (server checks who may) ──
 export type TaskActionName = 'start' | 'submit' | 'withdraw' | 'pass' | 'approve' | 'send_back' | 'reopen' | 'flag' | 'unflag' | 'close_self'
   | 'cancel' | 'reassign' | 'request_extension' | 'decide_extension' | 'request_give_back' | 'decide_give_back' | 'make_public' | 'move_to_project'
-  | 'add_relay' | 'relay_back' | 'accept' | 'split' | 'ack' | 'ack_reject' | 'ack_rerequest' | 'exec_ok' | 'exec_reject' | 'exec_rerequest' | 'request_move' | 'restore';
+  | 'add_relay' | 'relay_back' | 'accept' | 'split' | 'ack' | 'ack_reject' | 'ack_rerequest' | 'ack_undo' | 'exec_ok' | 'exec_reject' | 'exec_rerequest' | 'request_move' | 'restore';
 export interface TaskActionBody { note?: string; fileIds?: string[]; keepFileIds?: string[]; reviewerIds?: string[]; to?: string; date?: string; approve?: boolean; projectId?: string; divisions?: string[]; onDuplicate?: 'replace' | 'copy';
   items?: { title: string; assigneeId: string; important?: boolean }[] }
 

@@ -151,6 +151,8 @@ export interface ProjectTaskItem {
   ackHeadId?: string;
   ackReason?: string;
   ackAt?: string;
+  /** Who answered (ack/ack_reject) — only they may undo a รับทราบ. */
+  ackBy?: string;
   // ตั้งค่าโครงการ → อนุมัติงานก่อนเริ่ม (server migration 067): wait / ok / no — undefined = not needed.
   execOk?: 'wait' | 'ok' | 'no';
   execOkReason?: string;
