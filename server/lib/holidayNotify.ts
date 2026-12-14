@@ -9,10 +9,13 @@ import { sendLineForNotification } from './line.ts';
 //      นำเข้าหลายวันพร้อมกัน = แจ้งเตือนเดียวสรุปจำนวน · เฉพาะวันที่ยังไม่ผ่าน
 //   2. เย็นวันทำงานก่อนวันหยุด (15:00–19:00) → "พรุ่งนี้หยุด …" ทีละคน ตามวันหยุดของบริษัท + ฝ่ายตัวเอง
 //      ถ้าติดเสาร์-อาทิตย์ = สรุปช่วงหยุดยาวและวันกลับมาทำงาน · ส่งจากเซิร์ฟเวอร์ (DEADLINE_SCHEDULER=on)
+//   3. หยุดยาว ≥4 วัน → เตือนก่อน 7 วันอีกครั้ง (ตรงเสาร์-อาทิตย์/วันหยุด = เลื่อนไปวันทำงานก่อนหน้า ไม่ส่งวันหยุด)
 // ทั้งสองแบบขึ้นกระดิ่ง + LINE (หัวข้อ "ประกาศ" ที่ปิดได้ในตั้งค่า).
 
 export const HOLIDAY_ADDED_TITLE = 'ประกาศวันหยุด';
 export const HOLIDAY_SOON_TITLE = 'ใกล้ถึงวันหยุด';
+const LONG_BREAK = 4; // days off in a row (weekend included) that count as หยุดยาว
+const WEEK_AHEAD = 7;
 
 const DAYS = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
 const MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
@@ -97,19 +100,37 @@ export async function runHolidayReminderScan(only?: string[], nowOverride?: stri
   let made = 0;
   for (const p of await activePeople()) {
     if (only && !only.includes(p.id)) continue;
-    if (isWeekend(today) || holidaysFor(p.divisionId, today).length) continue; // only on their working day
-    // The run of days off right after today.
-    const off: string[] = [];
-    let day = addDays(today, 1);
-    while ((isWeekend(day) || holidaysFor(p.divisionId, day).length) && off.length < 40) { off.push(day); day = addDays(day, 1); }
-    const named = off.filter((d) => holidaysFor(p.divisionId, d).length);
-    if (!named.length) continue; // just a normal weekend
-    const names = [...new Set(named.flatMap((d) => holidaysFor(p.divisionId, d)))].map((n) => `"${n}"`).join(' ');
-    const back = thaiDay(day);
-    const message = off.length === 1
-      ? `พรุ่งนี้ (${thaiDay(off[0])}) หยุด ${names} · กลับมาทำงาน ${back}`
-      : `หยุด ${off.length} วัน ${thaiDay(off[0])} – ${thaiDay(off[off.length - 1])} ${names} · กลับมาทำงาน ${back}`;
-    if (await insertAndSend(`hol_${today}_${p.id}`.slice(0, 64), p.id, HOLIDAY_SOON_TITLE, message, null, now)) made++;
+    const isOff = (iso: string) => isWeekend(iso) || holidaysFor(p.divisionId, iso).length > 0;
+    if (isOff(today)) continue; // only on their working day
+    // The run of days off that starts on `from` — and the working day they come back.
+    const runFrom = (from: string) => {
+      const off: string[] = []; let day = from;
+      while (isOff(day) && off.length < 40) { off.push(day); day = addDays(day, 1); }
+      const names = [...new Set(off.flatMap((d) => holidaysFor(p.divisionId, d)))];
+      return { off, back: day, names, label: names.map((n) => `"${n}"`).join(' ') };
+    };
+    // 1) The evening before.
+    const next = runFrom(addDays(today, 1));
+    if (next.names.length) {
+      const { off, back, label } = next;
+      const message = off.length === 1
+        ? `พรุ่งนี้ (${thaiDay(off[0])}) หยุด ${label} · กลับมาทำงาน ${thaiDay(back)}`
+        : `หยุด ${off.length} วัน ${thaiDay(off[0])} – ${thaiDay(off[off.length - 1])} ${label} · กลับมาทำงาน ${thaiDay(back)}`;
+      if (await insertAndSend(`hol_${today}_${p.id}`.slice(0, 64), p.id, HOLIDAY_SOON_TITLE, message, null, now)) made++;
+    }
+    // 2) A long break (≥ LONG_BREAK days off in a row with a holiday in it) also gets a week-ahead heads-up
+    //    (ผู้ใช้ 14 ธ.ค. 2569) — 7 days before it starts, moved back to the last working day if that lands on a day off.
+    for (let k = 2; k <= WEEK_AHEAD + 7; k++) {
+      const start = addDays(today, k);
+      if (!isOff(start) || isOff(addDays(start, -1))) continue; // not the first day of a run
+      const run = runFrom(start);
+      if (run.off.length < LONG_BREAK || !run.names.length) continue;
+      let notifyOn = addDays(start, -WEEK_AHEAD);
+      while (isOff(notifyOn)) notifyOn = addDays(notifyOn, -1);
+      if (notifyOn !== today) continue;
+      const message = `อีก ${k} วันหยุดยาว ${run.off.length} วัน ${thaiDay(run.off[0])} – ${thaiDay(run.off[run.off.length - 1])} ${run.label} · กลับมาทำงาน ${thaiDay(run.back)}`;
+      if (await insertAndSend(`holw_${start}_${p.id}`.slice(0, 64), p.id, HOLIDAY_SOON_TITLE, message, null, now)) made++;
+    }
   }
   return made;
 }
