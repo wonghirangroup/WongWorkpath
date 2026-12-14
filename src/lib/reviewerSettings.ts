@@ -32,12 +32,12 @@ export async function updateProjectReviewers(projectId: string, reviewerIds: str
 }
 
 /** Who a new task in this project goes to for review, first that applies: the project's ผู้ตรวจงาน
- *  (ตั้งค่าโครงการ) → its ผู้แทน → every active executive. */
-export function defaultReviewersFor(project: Pick<ProjectRow, 'id' | 'approvalDelegateId'> | undefined, settings: ReviewerSettings | null, employees: Employee[]): string[] {
+ *  (ตั้งค่าโครงการ) → its ผู้รับผิดชอบหลัก → nobody. Never the executives by default (ผู้ใช้ 14 ธ.ค. 2569):
+ *  they review tasks that are flagged 🚩. The form drops the doer, so an owner doing it alone closes it themselves. */
+export function defaultReviewersFor(project: Pick<ProjectRow, 'id' | 'ownerEmployeeIds'> | undefined, settings: ReviewerSettings | null, employees: Employee[]): string[] {
   if (!project) return [];
   const active = new Set(employees.filter((e) => e.isActive !== false).map((e) => e.id));
   const set = (settings?.projects?.[project.id] ?? []).filter((id) => active.has(id));
   if (set.length) return set;
-  if (project.approvalDelegateId && active.has(project.approvalDelegateId)) return [project.approvalDelegateId];
-  return employees.filter((e) => e.accountType === 'executive' && e.isActive !== false).map((e) => e.id);
+  return (project.ownerEmployeeIds ?? []).filter((id) => active.has(id));
 }

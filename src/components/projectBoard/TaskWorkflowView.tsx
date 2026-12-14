@@ -48,10 +48,13 @@ export function useTaskFlow(task: ProjectTaskItem | undefined) {
   const delegate = isProjectDelegate(project, me, 'flag') && !approver;
   const canAct = current ? (current.kind === 'exec' ? (isExecutive && (!approver || approver.id === me)) || delegate : current.people.includes(me)) : false;
   const actor = current ? (current.kind === 'exec' ? (approver ? displayName(approver) : 'ผู้บริหาร') : names(current.people) || (current.kind === 'review' ? 'ผู้ตรวจ' : 'ผู้รับผิดชอบ')) : '';
+  // Who can take the executive step: the assigning executive only — otherwise every executive + this project's ผู้แทน (with flag right).
+  const delegateId = project?.approvalDelegateId && isProjectDelegate(project, project.approvalDelegateId, 'flag') ? project.approvalDelegateId : undefined;
+  const execPeople = approver ? displayName(approver) : names([...employees.filter((e) => e.accountType === 'executive').map((e) => e.id), ...(delegateId ? [delegateId] : [])]);
   const noReviewer = (task.reviewerEmployeeIds ?? []).length === 0;
   const verb = current ? (current.kind === 'submit' ? (noReviewer ? 'ทำให้เสร็จ' : revising ? 'แก้ไขและส่งใหม่' : task.status === 'todo' ? 'เริ่มทำ' : 'ส่งงาน') : current.kind === 'review' ? 'ตรวจ' : 'อนุมัติ') : '';
   const waiting = finished ? 'งานเสร็จแล้ว' : canAct ? `รอคุณ${verb}` : `รอ${actor}${verb}`;
-  return { project, steps, pos, finished, current, revising, canAct, actor, waiting, names, byId, isExecutive, me };
+  return { project, steps, pos, finished, current, revising, canAct, actor, waiting, names, byId, isExecutive, me, execPeople };
 }
 
 // Stepper label once a step is behind the task ('solo' = the one step of a task with no reviewer).
@@ -99,6 +102,7 @@ const EVENT_LABEL: Record<string, string> = {
   relayed: 'ตรวจผ่าน · ส่งต่อแผนก', relayed_back: 'ส่งกลับแผนกก่อนหน้า', relay_added: 'เพิ่มแผนกถัดไป',
   accepted: 'รับงาน', split: 'แตกงาน',
   ack_ok: 'รับทราบงาน', ack_rejected: 'ไม่อนุมัติงาน', ack_changed: 'เปลี่ยนเป็นอนุมัติ', ack_rerequested: 'แก้แล้วขอรับทราบใหม่',
+  exec_ok: 'อนุมัติให้เริ่มงาน', exec_rejected: 'ไม่อนุมัติให้เริ่มงาน', exec_rerequested: 'แก้แล้วขออนุมัติใหม่',
 };
 // ส่งต่อแผนก events carry which ฝ่าย — shown after the label.
 const eventDetail = (ev: TaskEvent) =>
@@ -119,7 +123,7 @@ export function TaskHistory({ task }: { task: ProjectTaskItem }) {
       <ol className="space-y-2.5">
         {events.map((ev) => {
           const who = employees.find((e) => e.id === ev.actorId);
-          const bad = ev.kind === 'send_back' || ev.kind === 'reopen' || ev.kind === 'relayed_back' || ev.kind === 'cancelled' || ev.kind === 'ack_rejected';
+          const bad = ev.kind === 'send_back' || ev.kind === 'reopen' || ev.kind === 'relayed_back' || ev.kind === 'cancelled' || ev.kind === 'ack_rejected' || ev.kind === 'exec_rejected';
           const d = new Date(ev.at);
           return (
             <li key={ev.id} className="flex gap-2.5">
@@ -158,10 +162,9 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
   useEffect(() => { setRejecting(false); setNote(''); setError(''); }, [taskId, task?.status]);
   if (!task || !flow) return null;
 
-  const { project, steps, pos, finished, current, revising, canAct, actor, names, isExecutive, me } = flow;
+  const { project, steps, pos, finished, current, revising, canAct, actor, names, isExecutive, me, execPeople } = flow;
   const reviewers = task.reviewerEmployeeIds ?? [];
   const submissionDocs = (task.submissionFileIds ?? []).map((id) => documents.find((d) => d.id === id)).filter((d): d is LinkedDoc => !!d);
-  const executives = employees.filter((e) => e.accountType === 'executive');
   const formId = `submit-${task.id}`;
 
   const run = async (fn: () => Promise<void>, notice: string) => {
@@ -220,7 +223,7 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
         const working = active && (s.kind === 'submit' || s.kind === 'solo');
         const back = working && revising;
         const red = working && late;
-        const who = s.kind === 'end' ? '' : s.kind === 'exec' ? (names(executives.map((e) => e.id)) || 'ผู้บริหาร') : names(s.people) || 'ยังไม่ได้เลือก';
+        const who = s.kind === 'end' ? '' : s.kind === 'exec' ? (execPeople || 'ผู้บริหาร') : names(s.people) || 'ยังไม่ได้เลือก';
         const label = done ? PASSED[s.kind] : back ? 'ต้องแก้ไข' : NOW_LABEL[s.kind];
         const tone = red ? TONE.late : back ? TONE.revise : null;
         return (
@@ -273,7 +276,7 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
   // + ตั้งค่าโครงการ → อนุมัติงานก่อนเริ่ม: waiting for / refused by an executive blocks the same way.
   const execBlocked = task.execOk === 'wait' || task.execOk === 'no';
   const ackBlocked = task.ackStatus === 'no' || execBlocked;
-  const ACK_BLOCKED = task.execOk === 'wait' ? 'รอผู้บริหารอนุมัติก่อนเริ่มงาน' : task.execOk === 'no' ? 'ผู้บริหารไม่อนุมัติ · เริ่มหรือส่งงานนี้ไม่ได้' : 'หัวหน้าไม่อนุมัติ · เริ่มหรือส่งงานนี้ไม่ได้';
+  const ACK_BLOCKED = task.execOk === 'wait' ? 'รอผู้บริหารอนุมัติก่อนเริ่มงาน' : task.execOk === 'no' ? 'ผู้บริหารไม่อนุมัติ · เริ่มหรือส่งงานนี้ไม่ได้' : `${task.ackHeadId ? 'หัวหน้า' : 'ผู้บริหาร'}ไม่อนุมัติ · เริ่มหรือส่งงานนี้ไม่ได้`;
   let body: ReactNode = null;
   let footLeft: ReactNode = null;
   let footBtns: ReactNode = null;
@@ -346,7 +349,7 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
     else if (task.assigneeEmployeeIds.includes(me)) {
       // ดึงงานคืน: the doer takes it back (wrong file etc.) while the reviewer hasn't checked it yet.
       footLeft = <>รอ <b className="font-semibold text-ink">{actor}</b> ตรวจ · ส่งผิด? ดึงคืนไปแก้ได้</>;
-      footBtns = <button type="button" className={BTN} disabled={busy} onClick={withdraw}><Undo2 size={15} /> {busy ? 'กำลังดึงคืน…' : 'ดึงงานคืน'}</button>;
+      footBtns = <button type="button" className={BTN} disabled={busy} onClick={withdraw}><Undo2 size={15} /> ดึงงานคืน</button>;
     }
     else footLeft = <>ตอนนี้อยู่ที่ <b className="font-semibold text-ink">{actor}</b> · ขั้นนี้คุณไม่ต้องทำอะไร</>;
   } else {

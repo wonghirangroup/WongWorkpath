@@ -2,7 +2,7 @@
 // Rules agreed with the user:
 // - Every step is split out: รอเริ่ม (มอบ → เริ่ม = "ดองงาน") · ทำงาน (เริ่ม/ถูกส่งกลับ → ส่ง) · รอตรวจ (ส่ง → ผล)
 //   · แก้กี่รอบ · รวม (มอบ → เสร็จ).
-// - Office hours only, Mon–Fri 09:00–18:00 (company holidays are not taken out yet — to add later).
+// - Office hours only, Mon–Fri 09:00–18:00, minus days off (วันหยุด, sql/074): the company's + the doer's ฝ่าย (14 ธ.ค.).
 // - A new doer (เปลี่ยนคนทำ / ส่งต่อแผนก / ส่งกลับแผนกก่อนหน้า / แก้คนทำในฟอร์ม) starts a clock of their own — they never
 //   carry the days the person before them left it sitting.
 // Times from the API are Bangkok wall-clock strings ("YYYY-MM-DD HH:MM:SS"), so everything here works on that
@@ -49,13 +49,19 @@ export const WORK_START_HOUR = 9;
 export const WORK_END_HOUR = 18;
 export const WORK_DAY_MS = (WORK_END_HOUR - WORK_START_HOUR) * HOUR;
 
-/** Time between two clock instants, counting office hours (Mon–Fri 09:00–18:00) only. */
-export function workingMs(from: number, to: number): number {
+/** Days off as 'YYYY-MM-DD' (Bangkok) — company holidays + the doer's ฝ่าย. */
+export type OffDays = ReadonlySet<string>;
+/** Who holds a stint → their days off. Several doers in different ฝ่าย: only days all of them are off. */
+export type OffDaysFor = (doers: string[]) => OffDays | undefined;
+
+/** Time between two clock instants, counting office hours (Mon–Fri 09:00–18:00) only, skipping `off` days. */
+export function workingMs(from: number, to: number, off?: OffDays): number {
   if (!(to > from)) return 0;
   let total = 0;
   for (let day = Math.floor(from / DAY) * DAY; day < to; day += DAY) {
     const wd = new Date(day).getUTCDay();
     if (wd === 0 || wd === 6) continue;
+    if (off && off.size && off.has(new Date(day).toISOString().slice(0, 10))) continue;
     const open = Math.max(from, day + WORK_START_HOUR * HOUR);
     const close = Math.min(to, day + WORK_END_HOUR * HOUR);
     if (close > open) total += close - open;
@@ -85,12 +91,12 @@ const FINISH = new Set(['passed', 'approve', 'closed_self']);
  * (fills in the last stint when old events didn't record people) · `taskDone` = the task is done now ·
  * `notBefore` = the waiting (ดอง) clock can't run before this — see `clockStart`.
  */
-export function buildStints(events: ClockEvent[], currentDoers: string[], taskDone = false, now = nowClock(), notBefore = -Infinity): Stint[] {
+export function buildStints(events: ClockEvent[], currentDoers: string[], taskDone = false, now = nowClock(), notBefore = -Infinity, offFor?: OffDaysFor): Stint[] {
   type Draft = Stint & { known: boolean; mark: number; phaseStart: number };
   const out: Draft[] = [];
   let cur: Draft | null = null;
   const advance = (s: Draft, at: number) => {
-    const d = workingMs(s.phase === 'wait' ? Math.max(s.mark, notBefore) : s.mark, at);
+    const d = workingMs(s.phase === 'wait' ? Math.max(s.mark, notBefore) : s.mark, at, offFor?.(s.doers));
     if (s.phase === 'wait') s.waitMs += d;
     else if (s.phase === 'work') s.workMs += d;
     else if (s.phase === 'review') s.reviewMs += d;
@@ -162,9 +168,9 @@ export function buildStints(events: ClockEvent[], currentDoers: string[], taskDo
   for (const s of out) {
     if (!s.done && !s.handedOver) {
       advance(s, Math.max(now, s.mark));
-      s.phaseMs = workingMs(s.phase === 'wait' ? Math.max(s.phaseStart, notBefore) : s.phaseStart, Math.max(now, s.phaseStart));
+      s.phaseMs = workingMs(s.phase === 'wait' ? Math.max(s.phaseStart, notBefore) : s.phaseStart, Math.max(now, s.phaseStart), offFor?.(s.doers));
     }
-    s.totalMs = workingMs(Math.max(s.assignedAt, notBefore), s.endedAt ?? Math.max(now, s.assignedAt));
+    s.totalMs = workingMs(Math.max(s.assignedAt, notBefore), s.endedAt ?? Math.max(now, s.assignedAt), offFor?.(s.doers));
   }
   return out.map(({ known: _k, mark: _m, phaseStart: _p, ...s }) => s);
 }

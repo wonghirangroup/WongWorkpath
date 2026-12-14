@@ -508,8 +508,7 @@ function EmployeeHome() {
                     <button key={p.id} type="button" onClick={() => openProject(p.id)} className="text-left rounded-xl border border-line px-3.5 py-3 hover:border-line-2 hover:-translate-y-0.5 transition cursor-pointer min-w-0 grid grid-cols-[auto_minmax(0,1fr)] gap-3 items-center">
                       <Ring pct={p.progress ?? 0} />
                       <span className="min-w-0">
-                        <b className="block text-[13.5px] text-ink truncate">{p.title}</b>
-                        <CompanyTags ids={p.companyIds} className="my-0.5" />
+                        <span className="flex items-center gap-1.5 min-w-0 text-[13.5px] leading-5"><b className="text-ink truncate">{p.title}</b><CompanyTags ids={p.companyIds} dot className="shrink-0 max-w-[50%] gap-1.5" /></span>
                         {p.endDateISO && <small className="block text-[12px] text-ink-3">สิ้นสุด {shortDate(p.endDateISO)}</small>}
                         <small className={`block text-[12px] ${late ? 'text-[#B42318] font-semibold' : 'text-ink-3'}`}>งานคงเหลือ {remainingOf(p)} งาน</small>
                       </span>

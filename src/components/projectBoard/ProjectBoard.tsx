@@ -379,16 +379,16 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
     <div className="space-y-4">
       {/* SYNCZAG mockup (2569-11-26): โครงการ | งานทั้งหมด on top; one card holds tabs, toolbar, list and pager. */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-        <div className="inline-flex p-1 rounded-xl bg-soft-2 w-fit" role="tablist" aria-label="มุมมอง">
+        <div className="inline-flex p-1 rounded-xl bg-soft-2 w-fit max-sm:grid max-sm:grid-cols-4 max-sm:w-full max-sm:gap-0.5" role="tablist" aria-label="มุมมอง">
           {([['all', 'โครงการ', Folder], [MY_TASKS, 'งานทั้งหมด', ListChecks], [PRIVATE_TASKS, 'งานส่วนตัว', Lock], [ROUTINES, 'งานประจำ', Repeat]] as const).map(([view, label, Icon]) => {
             const on = view === MY_TASKS ? isMyTasks : view === PRIVATE_TASKS ? isPrivate && !isRoutines : view === ROUTINES ? isRoutines : !isMyTasks && !isPrivate;
             const tasksView = view === MY_TASKS;
             return (
               <button key={label} type="button" role="tab" aria-selected={on} onClick={() => changeFilter(view)}
-                className={`relative inline-flex items-center gap-1.5 h-8 px-3.5 max-sm:px-2.5 max-sm:gap-1 whitespace-nowrap rounded-lg text-[13px] max-sm:text-[12.5px] font-semibold cursor-pointer transition-colors ${on ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
+                className={`relative inline-flex items-center gap-1.5 h-8 px-3.5 max-sm:flex-col max-sm:justify-center max-sm:h-auto max-sm:py-1.5 max-sm:px-1 max-sm:gap-0.5 whitespace-nowrap rounded-lg text-[13px] max-sm:text-[11.5px] font-semibold cursor-pointer transition-colors ${on ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
                 {on && <motion.span layoutId="board-view" className="absolute inset-0 rounded-lg bg-white shadow-[0_1px_2px_rgba(16,24,40,.12)]" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
                 <Icon size={15} className="relative" /><span className="relative">{label}</span>
-                {tasksView && <span className="relative ml-0.5 rounded-full bg-soft px-1.5 text-[11px] tabular-nums">{myTaskCount}</span>}
+                {tasksView && <span className="relative ml-0.5 rounded-full bg-soft px-1.5 text-[11px] tabular-nums max-sm:absolute max-sm:top-1 max-sm:right-1.5 max-sm:ml-0 max-sm:px-1 max-sm:text-[10px] max-sm:leading-4">{myTaskCount}</span>}
               </button>
             );
           })}

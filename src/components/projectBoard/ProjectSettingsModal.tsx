@@ -28,14 +28,19 @@ export default function ProjectSettingsModal({ project, onClose, onNotice }: { p
   const isExec = currentUser?.accountType === 'executive';
   const me = currentUser?.id ?? '';
   const isDelegate = isProjectDelegate(project, me);
-  const canSwitch = isExec || isProjectDelegate(project, me, 'edit');
+  // ผู้ใช้ 14 ธ.ค. 2569: ผู้รับผิดชอบหลัก can turn อนุมัติงานก่อนเริ่ม on/off too.
+  const canSwitch = isExec || isProjectDelegate(project, me, 'edit') || (!!me && project.ownerEmployeeIds.includes(me));
   const canReviewers = isExec || isDelegate || (!!me && project.ownerEmployeeIds.includes(me));
   const canSave = canSwitch || canReviewers;
   const rvSettings = useReviewerSettings();
   const savedReviewers = rvSettings?.projects?.[project.id] ?? [];
   const [reviewers, setReviewers] = useState<string[] | null>(null);
   const reviewerIds = reviewers ?? savedReviewers;
-  const fallback = defaultReviewersFor({ id: '', approvalDelegateId: project.approvalDelegateId }, null, employees);
+  const fallback = defaultReviewersFor({ id: '', ownerEmployeeIds: project.ownerEmployeeIds }, null, employees);
+  // ผู้ใช้ 14 ธ.ค. 2569: the ผู้รับผิดชอบหลัก picks the ผู้แทน too, but may only grant อนุมัติงานก่อนเริ่ม.
+  const isOwnerHere = !isExec && !!me && project.ownerEmployeeIds.includes(me);
+  const canDelegate = isExec || isOwnerHere;
+  const permEditable = (id: DelegatePerm) => isExec || (isOwnerHere && id === 'task_start');
   const [perms, setPerms] = useState<DelegatePerm[]>(project.delegatePerms ?? ['task_start', 'flag']);
   const togglePerm = (id: DelegatePerm) => setPerms((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const [on, setOn] = useState(Boolean(project.taskApproval));
@@ -50,7 +55,7 @@ export default function ProjectSettingsModal({ project, onClose, onNotice }: { p
     setBusy(true); setError('');
     try {
       if (canReviewers && reviewers && reviewers.join(',') !== savedReviewers.join(',')) await updateProjectReviewers(project.id, reviewers);
-      if (canSwitch) await handleProjectSettings(project.id, isExec ? { taskApproval: on, approvalDelegateId: delegate[0] ?? null, delegatePerms: perms } : { taskApproval: on });
+      if (canSwitch) await handleProjectSettings(project.id, canDelegate ? { taskApproval: on, approvalDelegateId: delegate[0] ?? null, delegatePerms: perms } : { taskApproval: on });
       onNotice?.('บันทึกตั้งค่าโครงการแล้ว');
       onClose();
     } catch (err) {
@@ -82,7 +87,7 @@ export default function ProjectSettingsModal({ project, onClose, onNotice }: { p
               </div>
             </div>
             <PeoplePicker id="ps-reviewers" label="ผู้ตรวจงาน" people={anyone} value={reviewerIds} multiple
-              onChange={setReviewers} placeholder={`ไม่ได้ตั้ง · ใช้ ${fallback.map(nameOf).filter(Boolean).join(', ') || 'ผู้บริหาร'}`} />
+              onChange={setReviewers} placeholder={`ไม่ได้ตั้ง · ใช้ ${fallback.map(nameOf).filter(Boolean).join(', ') || 'ไม่มีผู้ตรวจ'}`} />
             <p className="mt-1 text-[12px] text-ink-3">ใส่ให้ตอนเพิ่มงาน เปลี่ยนได้ทุกงาน</p>
           </section>
 
@@ -94,22 +99,22 @@ export default function ProjectSettingsModal({ project, onClose, onNotice }: { p
                 <p className="text-[12.5px] text-[#6F6F6F]">ขั้นที่ปกติผู้บริหารเป็นคนกด เช่น งานสำคัญ (ติดธง)</p>
               </div>
             </div>
-            {isExec ? (
-              <PeoplePicker id="ps-delegate" label="ผู้แทน (1 คน)" people={people} value={delegate} onChange={(ids) => setDelegate(ids.slice(-1))} placeholder="ไม่มี · ผู้บริหารอนุมัติเอง" />
+            {canDelegate ? (
+              <PeoplePicker id="ps-delegate" label="ผู้แทน (1 คน)" people={people} value={delegate} onChange={(ids) => { const next = ids.slice(-1); setDelegate(next); if (isOwnerHere && next[0] !== project.approvalDelegateId) setPerms((p) => p.filter((x) => x === 'task_start')); }} placeholder="ไม่มี · ผู้บริหารอนุมัติเอง" />
             ) : isDelegate ? (
               <p className="text-[13px] text-ink"><span className="font-semibold">คุณเป็นผู้แทน</span> ของโครงการนี้</p>
             ) : (
               <p className="text-[13px] text-ink-2">ผู้แทน: <span className="text-ink">{project.approvalDelegateId ? nameOf(project.approvalDelegateId) || '—' : 'ไม่มี · ผู้บริหารอนุมัติเอง'}</span></p>
             )}
-            {delegate.length > 0 && (isExec || isDelegate) && (
+            {delegate.length > 0 && (canDelegate || isDelegate) && (
               <fieldset>
-                <legend className="text-[12.5px] font-semibold text-ink mb-1.5">{isExec ? 'ผู้แทนทำแทนได้' : 'สิทธิ์ของคุณ'}</legend>
+                <legend className="text-[12.5px] font-semibold text-ink mb-1.5">{canDelegate ? 'ผู้แทนทำแทนได้' : 'สิทธิ์ของคุณ'}</legend>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   {PERMS.map((p) => {
                     const checked = perms.includes(p.id);
                     return (
-                      <label key={p.id} className={`flex items-center gap-2 h-9 px-3 rounded-[10px] border text-[13px] ${checked ? 'border-brand bg-brand-soft text-brand-ink' : 'border-line text-ink-2'} ${isExec ? 'cursor-pointer' : ''}`}>
-                        <input type="checkbox" className="sr-only" checked={checked} disabled={!isExec} onChange={() => togglePerm(p.id)} />
+                      <label key={p.id} className={`flex items-center gap-2 h-9 px-3 rounded-[10px] border text-[13px] ${checked ? 'border-brand bg-brand-soft text-brand-ink' : 'border-line text-ink-2'} ${permEditable(p.id) ? 'cursor-pointer' : canDelegate ? 'opacity-60' : ''}`}>
+                        <input type="checkbox" className="sr-only" checked={checked} disabled={!permEditable(p.id)} onChange={() => togglePerm(p.id)} />
                         <span className={`w-4 h-4 rounded flex items-center justify-center shrink-0 ${checked ? 'bg-brand text-white' : 'border border-line-2 bg-white'}`}>{checked && <Check size={12} strokeWidth={3} />}</span>
                         {p.label}
                       </label>

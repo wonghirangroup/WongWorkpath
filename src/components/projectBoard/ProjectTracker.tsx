@@ -7,6 +7,7 @@ import { daysUntil, isOverdue, needsRevision } from '../../lib/myWork';
 import { useTaskKeys } from '../../lib/useTaskKeys';
 import { useAppData } from '../../context/AppDataContext';
 import { fetchTimingEvents, TimingEvent } from '../../lib/api';
+import { useOffDaysFor } from '../../lib/holidays';
 import { buildStints, clockStart, formatSpan, nowClock, Stint, WORK_DAY_MS } from '../../lib/workDuration';
 import { isApprovalGated } from '../../lib/projectApproval';
 import { displayName } from '../../lib/people';
@@ -97,7 +98,8 @@ interface Props {
 export default function ProjectTracker({ tasks, employees, onOpen }: Props) {
   const [by, setBy] = useState<'task' | 'person'>('task');
   const keys = useTaskKeys();
-  const { projects } = useAppData();
+  const { projects, employees: allEmployees } = useAppData();
+  const offFor = useOffDaysFor(allEmployees);
   const byId = useMemo(() => new Map(employees.map((e) => [e.id, e])), [employees]);
   // ระยะเวลาการทำงาน: the clock-moving steps of every task, reloaded whenever a task here changes step.
   const [timing, setTiming] = useState<TimingEvent[] | null>(null);
@@ -116,12 +118,12 @@ export default function ProjectTracker({ tasks, employees, onOpen }: Props) {
     for (const t of tasks) {
       const evs = grouped.get(t.id); if (!evs) continue;
       const p = projects.find((x) => x.id === t.projectId);
-      const stints = buildStints(evs, t.assigneeEmployeeIds, t.status === 'done', nowClock(), clockStart(t, p, isApprovalGated(p?.status)));
+      const stints = buildStints(evs, t.assigneeEmployeeIds, t.status === 'done', nowClock(), clockStart(t, p, isApprovalGated(p?.status)), offFor);
       const last = stints[stints.length - 1];
       if (last && last.doers.length) m.set(t.id, last);
     }
     return m;
-  }, [timing, tasks, projects]);
+  }, [timing, tasks, projects, offFor]);
   const top = tasks.filter((t) => !t.parentTaskId);
   // Open work first (needs fixing → overdue → nearest due), finished last.
   const rows = [...top].sort((a, b) =>

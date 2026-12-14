@@ -150,7 +150,7 @@ function DocCardMenu({ onOpenFolder, onEdit, onOpenFile, onOpenLink, onCopyLink,
   onOpenFile?: () => void;
   onOpenLink?: () => void;
   onCopyLink?: () => void;
-  onDelete: () => void;
+  onDelete?: () => void;
   copied?: boolean;
 }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -240,13 +240,17 @@ function DocCardMenu({ onOpenFolder, onEdit, onOpenFile, onOpenLink, onCopyLink,
                   {copied ? <Check size={15} className="text-emerald-600" /> : <Copy size={15} />} คัดลอกลิงก์
                 </button>
               )}
-              <div className="my-1 border-t border-slate-100" />
-              <button
-                onClick={() => { setIsOpen(false); onDelete(); }}
-                className="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-600 hover:bg-red-50 cursor-pointer"
-              >
-                <img src={deleteIcon} alt="" className="w-4 h-4" /> ลบ
-              </button>
+              {onDelete && (
+                <>
+                  <div className="my-1 border-t border-slate-100" />
+                  <button
+                    onClick={() => { setIsOpen(false); onDelete(); }}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-600 hover:bg-red-50 cursor-pointer"
+                  >
+                    <img src={deleteIcon} alt="" className="w-4 h-4" /> ลบ
+                  </button>
+                </>
+              )}
             </motion.div>
           )}
         </AnimatePresence>,
@@ -268,7 +272,9 @@ export default function DocVault({
   setCurrentFolderId,
   initialSelectedDocId
 }: DocVaultProps) {
-  const { projects, projectTasks, setTaskSelectedProjectId, employees } = useAppData();
+  const { projects, projectTasks, setTaskSelectedProjectId, employees, currentUser } = useAppData();
+  // Only the uploader edits/moves/deletes an item (ผู้ใช้ 14 ธ.ค. 2569) · Super Admin too for project files.
+  const canWrite = (doc: LinkedDoc) => doc.creatorEmployeeId === currentUserId || Boolean(doc.projectId && currentUser?.accountType === 'superadmin');
   // Where a file belongs, for the "โครงการ" column: its project · the งานเดี่ยว it was attached/sent with (shared
   // with the people on that task — not a personal file) · ส่วนตัว only when it really is personal.
   const whereOf = (doc: LinkedDoc, projectTitle?: string) => {
@@ -328,7 +334,7 @@ export default function DocVault({
   const [selectionModeOn, setSelectionModeOn] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const toggleSelected = (id: string) =>
-    setSelectedIds((prev) => {
+    canWrite(documents.find((d) => d.id === id) ?? ({} as LinkedDoc)) && setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -346,6 +352,7 @@ export default function DocVault({
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
 
   const handleDragStart = (e: React.DragEvent, doc: LinkedDoc) => {
+    if (!canWrite(doc)) { e.preventDefault(); return; }
     setDraggedDocId(doc.id);
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', doc.id);
@@ -1174,7 +1181,7 @@ export default function DocVault({
                     picked ? 'border-brand bg-brand-soft shadow-[inset_0_0_0_1px_var(--color-brand)]' : 'border-line bg-white hover:bg-soft'
                   } ${draggedDocId === folder.id ? 'opacity-40' : ''} ${dragOverFolderId === folder.id ? 'outline outline-2 outline-ink -outline-offset-2' : ''}`}
                 >
-                  {selectionModeOn && (
+                  {selectionModeOn && canWrite(folder) && (
                     <input type="checkbox" checked={selectedIds.has(folder.id)} onChange={() => toggleSelected(folder.id)} onClick={(e) => e.stopPropagation()} aria-label={`เลือก ${folder.name}`} className="w-4 h-4 accent-[#1B2230] cursor-pointer shrink-0" />
                   )}
                   <span className="w-8 h-8 rounded-lg bg-soft-2 text-ink-2 flex items-center justify-center shrink-0"><Folder size={17} /></span>
@@ -1183,7 +1190,7 @@ export default function DocVault({
                     <small className={`block text-[11.5px] ${count ? 'text-ink-3' : 'text-ink-3/70'}`}>{count ? `${count} รายการ` : 'ว่าง'}</small>
                   </span>
                   <span className="self-start -mr-1 -mt-1" onClick={(e) => e.stopPropagation()}>
-                    <DocCardMenu onOpenFolder={() => goToFolder(folder.id)} onEdit={() => openEdit(folder)} onDelete={() => askDelete(folder)} />
+                    <DocCardMenu onOpenFolder={() => goToFolder(folder.id)} onEdit={canWrite(folder) ? () => openEdit(folder) : undefined} onDelete={canWrite(folder) ? () => askDelete(folder) : undefined} />
                   </span>
                 </div>
 
@@ -1243,10 +1250,10 @@ export default function DocVault({
                   <tr className="text-[12.5px] font-semibold text-ink-3 bg-soft">
                     {selectionModeOn && <th className="px-3 py-2.5"><span className="sr-only">เลือก</span></th>}
                     <th className="px-4 py-2.5">ชื่อไฟล์</th>
-                    <th className="px-3 py-2.5">โครงการ</th>
-                    <th className="px-3 py-2.5">เจ้าของ</th>
-                    <th className="px-3 py-2.5">แก้ไขล่าสุด</th>
-                    <th className="px-3 py-2.5">ขนาด</th>
+                    <th className="px-3 py-2.5 text-center">โครงการ</th>
+                    <th className="px-3 py-2.5 text-center">เจ้าของ</th>
+                    <th className="px-3 py-2.5 text-center">แก้ไขล่าสุด</th>
+                    <th className="px-3 py-2.5 text-center">ขนาด</th>
                     <th className="px-2 py-2.5"><span className="sr-only">การกระทำ</span></th>
                   </tr>
                 </thead>
@@ -1268,7 +1275,7 @@ export default function DocVault({
                       >
                         {selectionModeOn && (
                           <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
-                            <input type="checkbox" checked={selectedIds.has(doc.id)} onChange={() => toggleSelected(doc.id)} aria-label={`เลือก ${doc.name}`} className="w-4 h-4 accent-[#1B2230] cursor-pointer" />
+                            {canWrite(doc) && <input type="checkbox" checked={selectedIds.has(doc.id)} onChange={() => toggleSelected(doc.id)} aria-label={`เลือก ${doc.name}`} className="w-4 h-4 accent-[#1B2230] cursor-pointer" />}
                           </td>
                         )}
                         <td className="px-4 py-2.5">
@@ -1277,22 +1284,22 @@ export default function DocVault({
                             <button type="button" onClick={(e) => { e.stopPropagation(); openDoc(doc); }} className="font-semibold text-ink truncate text-left hover:underline underline-offset-2 cursor-pointer">{doc.name}</button>
                           </span>
                         </td>
-                        <td className="px-3 py-2.5 text-ink-3 truncate">{whereOf(doc, project?.title)}</td>
+                        <td className="px-3 py-2.5 text-ink-3 truncate text-center">{whereOf(doc, project?.title)}</td>
                         <td className="px-3 py-2.5">
-                          <span className="flex items-center gap-1.5 min-w-0">
+                          <span className="flex items-center justify-center gap-1.5 min-w-0">
                             {editor?.avatar ? <img src={editor.avatar} alt="" className="w-6 h-6 rounded-full object-cover" /> : <EmployeeAvatar name={editor ? editor.name : doc.updatedBy || '?'} sizePx={24} />}
                             <span className="text-ink truncate">{editor ? (editor.id === currentUserId ? 'คุณ' : editor.nickname || editor.name) : doc.updatedBy}</span>
                           </span>
                         </td>
-                        <td className="px-3 py-2.5 text-ink-3 whitespace-nowrap">{formatThaiDateTimeShort(doc.lastUpdated)}</td>
-                        <td className="px-3 py-2.5 text-ink-3 tabular-nums whitespace-nowrap">{doc.kind === 'file' && doc.fileSize ? formatFileSize(doc.fileSize) : doc.kind === 'link' ? 'ลิงก์' : '—'}</td>
+                        <td className="px-3 py-2.5 text-ink-3 whitespace-nowrap text-center">{formatThaiDateTimeShort(doc.lastUpdated)}</td>
+                        <td className="px-3 py-2.5 text-ink-3 tabular-nums whitespace-nowrap text-center">{doc.kind === 'file' && doc.fileSize ? formatFileSize(doc.fileSize) : doc.kind === 'link' ? 'ลิงก์' : '—'}</td>
                         <td className="px-2 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
                           <DocCardMenu
-                            onEdit={() => openEdit(doc)}
+                            onEdit={canWrite(doc) ? () => openEdit(doc) : undefined}
                             onOpenFile={doc.kind === 'file' ? () => openFile(doc) : undefined}
                             onOpenLink={doc.kind === 'link' && doc.url ? () => openDoc(doc) : undefined}
                             onCopyLink={doc.kind === 'link' && doc.url ? () => copyToClipboard(doc.url!, doc.id) : undefined}
-                            onDelete={() => askDelete(doc)}
+                            onDelete={canWrite(doc) ? () => askDelete(doc) : undefined}
                             copied={copiedId === doc.id}
                           />
                         </td>
@@ -1309,18 +1316,18 @@ export default function DocVault({
                 const project = doc.projectId ? projectById.get(doc.projectId) : undefined;
                 return (
                   <li key={doc.id} className="flex items-center gap-3 px-4 py-3">
-                    {selectionModeOn && <input type="checkbox" checked={selectedIds.has(doc.id)} onChange={() => toggleSelected(doc.id)} aria-label={`เลือก ${doc.name}`} className="w-4 h-4 accent-[#1B2230]" />}
+                    {selectionModeOn && canWrite(doc) && <input type="checkbox" checked={selectedIds.has(doc.id)} onChange={() => toggleSelected(doc.id)} aria-label={`เลือก ${doc.name}`} className="w-4 h-4 accent-[#1B2230]" />}
                     <Icon size={22} className={`${color} shrink-0`} />
                     <button type="button" onClick={() => openDoc(doc)} className="min-w-0 flex-1 text-left cursor-pointer">
                       <b className="block text-[13.5px] font-semibold text-ink truncate">{doc.name}</b>
                       <small className="block text-[12px] text-ink-3 truncate">{whereOf(doc, project?.title)} · {doc.kind === 'file' && doc.fileSize ? formatFileSize(doc.fileSize) : doc.kind === 'link' ? 'ลิงก์' : '—'}</small>
                     </button>
                     <DocCardMenu
-                      onEdit={() => openEdit(doc)}
+                      onEdit={canWrite(doc) ? () => openEdit(doc) : undefined}
                       onOpenFile={doc.kind === 'file' ? () => openFile(doc) : undefined}
                       onOpenLink={doc.kind === 'link' && doc.url ? () => openDoc(doc) : undefined}
                       onCopyLink={doc.kind === 'link' && doc.url ? () => copyToClipboard(doc.url!, doc.id) : undefined}
-                      onDelete={() => askDelete(doc)}
+                      onDelete={canWrite(doc) ? () => askDelete(doc) : undefined}
                       copied={copiedId === doc.id}
                     />
                   </li>

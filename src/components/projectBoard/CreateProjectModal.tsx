@@ -614,7 +614,7 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
             <WizardHeader
               step={step === 'form' ? 3 : 4}
               title={step === 'form' ? 'เริ่มต้นใช้งาน Template' : 'ตรวจสอบข้อมูล'}
-              subtitle={step === 'form' ? 'เลือกแผนก และ Template ที่ต้องการใช้งาน พร้อมกรอกข้อมูลโครงการ' : 'ตรวจสอบรายละเอียดก่อนเริ่มโครงการ'}
+              subtitle={step === 'form' ? 'กรอกข้อมูลโครงการ' : 'ตรวจสอบรายละเอียดก่อนสร้างโครงการ'}
               onClose={resetAndClose}
             />
 
@@ -921,7 +921,7 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
 
                 {step === 'review' && (() => {
                   const checks = [
-                    { label: 'เลือกแผนกและ Template แล้ว', ok: true },
+                    { label: 'เลือกแผนกแล้ว', ok: true },
                     { label: 'กรอกข้อมูลโครงการแล้ว', ok: step1Valid },
                     { label: 'ระบุผู้รับผิดชอบและทีมแล้ว', ok: ownerIds.length > 0 },
                     { label: 'กำหนดช่วงเวลาเรียบร้อย', ok: Boolean(startDate && endDate) },
@@ -968,7 +968,7 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
                         <aside className={`rounded-2xl border px-5 py-5 lg:sticky lg:top-0 ${allOk ? 'border-[#BBF7D0] bg-[#F3FCF6]' : 'border-[#FDE68A] bg-[#FFFBEB]'}`}>
                           <div className="text-center">
                             {allOk ? <CheckCircle2 size={48} className="mx-auto text-[#16A34A]" /> : <Info size={48} className="mx-auto text-[#D97706]" />}
-                            <p className="mt-2 text-xl font-bold text-[#272220]">{allOk ? 'พร้อมเริ่มโครงการ' : 'เกือบพร้อมแล้ว'}</p>
+                            <p className="mt-2 text-xl font-bold text-[#272220]">{allOk ? 'พร้อมสร้างโครงการ' : 'เกือบพร้อมแล้ว'}</p>
                             <p className="mt-1 text-sm text-[#515151]">ข้อมูลครบถ้วน <b className={allOk ? 'text-[#15803D]' : 'text-[#B45309]'}>{okCount}/{checks.length}</b></p>
                             <div className="mt-2 h-2 rounded-full bg-white overflow-hidden" role="progressbar" aria-valuenow={okCount} aria-valuemin={0} aria-valuemax={checks.length}>
                               <div className={`h-full rounded-full ${allOk ? 'bg-[#22C55E]' : 'bg-[#F59E0B]'}`} style={{ width: `${(okCount / checks.length) * 100}%` }} />
@@ -982,7 +982,7 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
                               </li>
                             ))}
                           </ul>
-                          {!allOk && <p className="mt-3 text-xs text-[#515151]">ข้อที่ยังไม่ครบไม่บังคับ เริ่มโครงการได้เลย แล้วค่อยเติมทีหลังในหน้าโครงการ</p>}
+                          {!allOk && <p className="mt-3 text-xs text-[#515151]">ข้อที่ยังไม่ครบไม่บังคับ สร้างโครงการได้เลย แล้วค่อยเติมทีหลังในหน้าโครงการ</p>}
                           <button type="button" onClick={() => setStep('form')} className="mt-4 w-full h-10 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-[#515151] hover:text-[#272220] hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 cursor-pointer">
                             <Pencil size={15} /> แก้ไขข้อมูล
                           </button>
@@ -1024,7 +1024,7 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
                     className="h-11 px-8 rounded-xl bg-[#0066FF] hover:bg-[#0052d6] text-white text-base font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                   >
                     {!isSubmitting && <Rocket size={18} />}
-                    {isSubmitting ? 'กำลังสร้าง...' : 'เริ่มโครงการ'}
+                    {isSubmitting ? 'กำลังสร้าง...' : startsNow ? 'เริ่มโครงการ' : 'สร้างโครงการ (ร่าง)'}
                   </button>
                 )}
               </div>

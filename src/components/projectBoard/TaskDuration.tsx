@@ -3,6 +3,7 @@ import { RotateCcw, Timer } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
 import type { TaskEvent } from '../../lib/api';
 import type { ProjectTaskItem } from './types';
+import { useOffDaysFor } from '../../lib/holidays';
 import { buildStints, clockStart, formatSpan, nowClock, Stint } from '../../lib/workDuration';
 import { isApprovalGated } from '../../lib/projectApproval';
 import { displayName } from '../../lib/people';
@@ -19,6 +20,7 @@ const STEPS = [
 
 export default function TaskDuration({ task, events }: { task: ProjectTaskItem; events: TaskEvent[] }) {
   const { employees, projects } = useAppData();
+  const offFor = useOffDaysFor(employees);
   const project = projects.find((p) => p.id === task.projectId);
   // Re-read the clock every minute while the popup is open, so a running step keeps counting.
   const [tick, setTick] = useState(0);
@@ -28,9 +30,9 @@ export default function TaskDuration({ task, events }: { task: ProjectTaskItem; 
     return () => window.clearInterval(id);
   }, [task.status]);
   const stints = useMemo(
-    () => buildStints([...events].reverse(), task.assigneeEmployeeIds, task.status === 'done', nowClock(), clockStart(task, project, isApprovalGated(project?.status))).filter((s) => s.doers.length > 0),
+    () => buildStints([...events].reverse(), task.assigneeEmployeeIds, task.status === 'done', nowClock(), clockStart(task, project, isApprovalGated(project?.status)), offFor).filter((s) => s.doers.length > 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [events, task, project, tick],
+    [events, task, project, tick, offFor],
   );
   if (stints.length === 0) return null;
   const nameOf = (ids: string[]) => ids.map((id) => { const e = employees.find((x) => x.id === id); return e ? displayName(e) : 'ไม่ทราบ'; }).join(', ');

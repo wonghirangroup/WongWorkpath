@@ -23,10 +23,11 @@ interface ProjectTableProps {
   onDelete: (row: ProjectRow) => void;
 }
 
-export function StatusPill({ status, late }: { status: string; late?: boolean }) {
+/** plain = no pill background, just the dot + coloured word (the desktop projects table, ผู้ใช้ 14 ธ.ค. 2569). */
+export function StatusPill({ status, late, plain = false }: { status: string; late?: boolean; plain?: boolean }) {
   const pill = late ? { bg: '#FBEFF1', text: '#9E3A4B' } : STATUS_PILL[status];
   return (
-    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[12px] font-medium whitespace-nowrap" style={{ backgroundColor: pill.bg, color: pill.text }}>
+    <span className={`inline-flex items-center gap-1.5 ${plain ? '' : 'px-2.5 py-0.5 '}rounded-full text-[12px] font-medium whitespace-nowrap`} style={{ backgroundColor: plain ? undefined : pill.bg, color: pill.text }}>
       <i className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: late ? '#E0566F' : STATUS_DOT[status] }} />
       {late ? 'เลยกำหนด' : STATUS_LABEL[status]}
     </span>
@@ -63,21 +64,23 @@ export default function ProjectTable({ rows, employees, onViewDetail, canDelete,
         ))}
       </ul>
       <div className="hidden md:block overflow-x-auto">
-        <table className="w-full table-fixed text-sm border-collapse min-w-[880px]">
+        <table className="w-full table-fixed text-sm border-collapse min-w-[980px]">
           <colgroup>
-            <col className="w-[12%]" />
-            <col className="w-[22%]" />
             <col className="w-[10%]" />
-            <col className="w-[15%]" />
-            <col className="w-[14%]" />
+            <col className="w-[17%]" />
+            <col className="w-[16%]" />
+            <col className="w-[10%]" />
             <col className="w-[13%]" />
-            <col className="w-[10%]" />
+            <col className="w-[11%]" />
+            <col className="w-[11%]" />
+            <col className="w-[9%]" />
             {actionCol && <col className={isExec || !canDelete ? "w-[84px]" : "w-[4%]"} />}
           </colgroup>
           <thead>
             <tr className="text-left text-[12px] font-medium text-ink-3 bg-soft border-y border-line whitespace-nowrap">
               <th className="pl-5 pr-3 py-2.5 font-medium">รหัส</th>
-              <th className="px-3 py-2.5 font-medium">ชื่อโครงการ</th>
+              <th className="px-3 py-2.5 font-medium text-center">ชื่อโครงการ</th>
+              <th className="px-3 py-2.5 font-medium text-center">บริษัท</th>
               <th className="px-3 py-2.5 font-medium text-center">รูปแบบงาน</th>
               <th className="px-3 py-2.5 font-medium">ผู้รับผิดชอบ</th>
               <th className="px-3 py-2.5 font-medium text-center">สถานะ</th>
@@ -99,16 +102,19 @@ export default function ProjectTable({ rows, employees, onViewDetail, canDelete,
                   className="group border-b border-line last:border-b-0 hover:bg-soft cursor-pointer transition-colors focus-visible:outline-none focus-visible:bg-soft"
                 >
                   <td className="pl-5 pr-3 py-3.5 text-[12px] text-ink-3 whitespace-nowrap tabular-nums">{row.code}</td>
-                  <td className="px-3 py-3.5">
+                  <td className="px-3 py-3.5 text-center">
                     <Tooltip content={row.description || undefined}>
-                      <span className="block max-w-full truncate font-semibold text-ink group-hover:text-brand-ink">{row.title}</span>
+                      <span className="block max-w-full truncate text-[13px] font-semibold text-ink group-hover:text-brand-ink">{row.title}</span>
                     </Tooltip>
                     {row.department && <span className="block text-[12px] text-ink-3 truncate">{row.department}</span>}
-                    <CompanyTags ids={row.companyIds} className="mt-1" />
+                  </td>
+                  {/* บริษัท: own column, label centred (ผู้ใช้ 14 ธ.ค. 2569) */}
+                  <td className="px-3 py-3.5 text-center">
+                    {row.companyIds?.length ? <CompanyTags ids={row.companyIds} plain className="justify-center max-w-full" /> : <span className="text-ink-3">—</span>}
                   </td>
                   <td className="px-3 py-3.5 text-center"><TemplateBadge projectId={row.id} /></td>
                   <td className="px-3 py-3.5 whitespace-nowrap"><PeopleCell people={owners} size={28} /></td>
-                  <td className="px-3 py-3.5 text-center"><StatusPill status={row.status} late={overdue} /></td>
+                  <td className="px-3 py-3.5 text-center"><StatusPill status={row.status} late={overdue} plain /></td>
                   <td className="px-3 py-3.5">
                     {row.progress === null ? <span className="text-xs text-ink-3">ยังไม่มี</span> : <ProgressBar progress={row.progress} color={overdue ? '#E0566F' : '#0041B8'} />}
                   </td>

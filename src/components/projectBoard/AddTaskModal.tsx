@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, FormEvent } from 'react';
+import { useState, useEffect, useMemo, useRef, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { X, Folder, ListChecks, Users2, Paperclip, Link2, Trash2, Flag, ChevronRight, ChevronLeft, Tag } from 'lucide-react';
@@ -9,7 +9,7 @@ import { occurrenceDates } from '../../data/meetingRecurrence';
 import { ProjectRow, ProjectTaskItem, ProjectTaskStatus } from './types';
 import { displayName } from '../../lib/people';
 import { EmployeeMultiSelect, Priority, formatThaiDateShort } from './CreateProjectModal';
-import { TASK_STATUS_LABEL, TASK_STATUS_COLOR, resolveTaskDisplayStatus } from './statusMeta';
+import { TASK_STATUS_LABEL, TASK_STATUS_COLOR } from './statusMeta';
 import PriorityPicker from './PriorityPicker';
 import { ApiError, ChangeRequest } from '../../lib/api';
 import { isOwner, resolveValidIds } from '../../lib/ownership';
@@ -42,11 +42,14 @@ type ModalMode = 'task' | 'meeting';
 // through the real "ส่งงาน"/"ตรวจงาน" flows (SubmitTaskModal/ReviewTaskModal) — editing here never
 // regresses either of those back to todo/in_progress. ติดปัญหา is the one manual override left,
 // via the checkbox below, and wins over everything else while it's checked.
-function computeTaskStatus(currentStatus: ProjectTaskStatus | undefined, assigneeIds: string[], blocked: boolean, startDate: string): ProjectTaskStatus {
+// วงจรงาน (14 ธ.ค. 2569 — found while testing as a real user): a new task is always ยังไม่เริ่ม until its doer presses
+// "เริ่มทำงาน" (the start action logs when work began — ระยะเวลาการทำงาน counts from it). Editing never moves the
+// status along either: only ติดปัญหา on/off changes it here.
+function computeTaskStatus(currentStatus: ProjectTaskStatus | undefined, _assigneeIds: string[], blocked: boolean, _startDate: string): ProjectTaskStatus {
   if (blocked) return 'blocked';
-  if (currentStatus === 'review' || currentStatus === 'done') return currentStatus;
-  if (assigneeIds.length === 0) return 'todo';
-  return resolveTaskDisplayStatus('in_progress', startDate);
+  if (!currentStatus) return 'todo';
+  if (currentStatus === 'blocked') return 'in_progress';
+  return currentStatus;
 }
 
 interface AddTaskModalProps {
@@ -245,7 +248,8 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
       setDueTime('');
     }
     setPendingReminder(null);
-    setCreateFolder(true);
+    // ผู้ใช้ 14 ธ.ค. 2569: start unticked — a folder for every task cluttered Drive. Tick to make one.
+    setCreateFolder(false);
     setFolderName('');
     setFolderNameTouched(false);
     setMeetingDate('');
@@ -321,7 +325,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   // ผู้ใช้ 2569-12-09: pick the หมวด first, then the form (← ย้อน returns here, keeping what was typed).
   const onCatStep = showCategories && catStep;
   const pickCategory = (id: string) => { applyTemplate(id); setCatStep(false); };
-  // ผู้ตรวจตั้งต้น: the project's ผู้ตรวจงาน (ตั้งค่าโครงการ) → its ผู้แทน → the executives.
+  // ผู้ตรวจตั้งต้น: the project's ผู้ตรวจงาน (ตั้งค่าโครงการ) → its ผู้รับผิดชอบหลัก → nobody.
   const defaultReviewers = !isEditing && !standalone && !parentTask && mode === 'task'
     ? defaultReviewersFor(allProjects.find((p) => p.id === effectiveProjectId), reviewerSettings, employees) : [];
   useEffect(() => {
@@ -330,6 +334,19 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   }, [isOpen, reviewerTouched, effectiveProjectId, defaultReviewers.join(','), doerIds.join(',')]);
   // Nobody reviews their own work: whoever does the task is dimmed in the ผู้ตรวจ list.
   const doerTags = Object.fromEntries(doerIds.map((id) => [id, 'คนทำ']));
+  // ผู้ใช้ 14 ธ.ค. 2569: the doer's หัวหน้าฝ่าย / ผู้แทน can review even when they aren't on the project team.
+  const headTags: Record<string, string> = {};
+  for (const did of doerIds) {
+    const div = employees.find((e) => e.id === did)?.division;
+    const d = div ? orgDivisions.find((x) => x.name === div) : undefined;
+    if (d?.deputyEmployeeId && !headTags[d.deputyEmployeeId]) headTags[d.deputyEmployeeId] = 'ผู้แทนหัวหน้าฝ่าย';
+    if (d?.headEmployeeId) headTags[d.headEmployeeId] = 'หัวหน้าฝ่าย';
+  }
+  const reviewerPeople = (() => {
+    const base = selectableEmployees(reviewerIds);
+    const extra = employees.filter((e) => headTags[e.id] && e.isActive !== false && !base.some((b) => b.id === e.id));
+    return [...base, ...extra];
+  })();
   // 🚩 ผู้บริหารตรวจด้วย: executives and the project's owners, never on their own task (backend: §6).
   const projectOwnerIds = allProjects.find((p) => p.id === effectiveProjectId)?.ownerEmployeeIds ?? [];
   const canFlag = !isEditing && !(standalone && isPrivate) && (Boolean(isExecutive) || (!standalone && projectOwnerIds.includes(currentUserId))) && !doerIds.includes(currentUserId);
@@ -395,8 +412,22 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
     onClose();
   };
 
-  useEscapeToClose(isOpen, resetAndClose);
   const confirm = useConfirm();
+  // ผู้ใช้ 14 ธ.ค. 2569: Esc / × / ยกเลิก / clicking outside used to throw away what was typed — ask first when there is any.
+  const dirty = editingTask
+    ? title.trim() !== (editingTask.title ?? '').trim() || description.trim() !== (editingTask.description ?? '').trim()
+    : title.trim() !== '' || description.trim() !== '';
+  const asking = useRef(false);
+  const askClose = async () => {
+    if (isSubmitting || asking.current) return;
+    if (!dirty) { resetAndClose(); return; }
+    asking.current = true;
+    try {
+      const ok = await confirm({ title: 'ปิดโดยไม่บันทึก?', message: 'ข้อมูลที่กรอกไว้จะหายไป', confirmLabel: 'ปิดเลย', tone: 'danger' });
+      if (ok) resetAndClose();
+    } finally { asking.current = false; }
+  };
+  useEscapeToClose(isOpen, askClose);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -617,7 +648,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
         <motion.div key="add-task-modal" className="fixed inset-0 z-50 flex items-center justify-center">
           <motion.div
             className="absolute inset-0 bg-black/15 backdrop-blur-sm"
-            onClick={resetAndClose}
+            onClick={askClose}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -655,7 +686,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                 )}
                 </div>
               </div>
-              <button onClick={resetAndClose} aria-label="ปิด" className="text-slate-500 hover:text-slate-800 cursor-pointer" type="button">
+              <button onClick={askClose} aria-label="ปิด" className="text-slate-500 hover:text-slate-800 cursor-pointer" type="button">
                 <X size={18} />
               </button>
             </div>
@@ -704,7 +735,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                   </div>
                 </div>
                 <div className="flex justify-end gap-2 px-6 py-3.5 border-t border-line shrink-0">
-                  <button type="button" onClick={resetAndClose} className="h-10 px-5 rounded-xl border border-line-2 text-[13.5px] font-semibold text-ink hover:bg-soft cursor-pointer">ยกเลิก</button>
+                  <button type="button" onClick={askClose} className="h-10 px-5 rounded-xl border border-line-2 text-[13.5px] font-semibold text-ink hover:bg-soft cursor-pointer">ยกเลิก</button>
                 </div>
               </div>
             ) : (
@@ -924,7 +955,8 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                         <PeoplePicker
                           id="at-reviewer"
                           label={<>ผู้ตรวจ<span className="font-normal text-ink-3"> · ไม่บังคับ</span></>}
-                          people={[...selectableEmployees(reviewerIds)].sort((a, b) => Number(b.id === currentUserId) - Number(a.id === currentUserId))}
+                          people={[...reviewerPeople].sort((a, b) => Number(b.id === currentUserId) - Number(a.id === currentUserId) || Number(!!headTags[b.id]) - Number(!!headTags[a.id]))}
+                          tags={headTags}
                           value={reviewerIds}
                           onChange={(ids) => { setReviewerIds(ids); setReviewerTouched(true); if (ids.length) setReviewerMissing(false); }}
                           multiple={reviewerIds.length > 1}
@@ -942,7 +974,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                           ) : undefined}
                         />
                         {reviewerMissing && <p role="alert" className="sm:col-start-2 -mt-1.5 text-[12px] font-medium text-[#B42318]">กรุณาเลือกผู้ตรวจ</p>}
-                        {defaultReviewers.length > 0 && !reviewerTouched && reviewerIds.length > 0 && <p className="sm:col-start-2 -mt-1.5 text-[12px] text-ink-3">ตามที่ตั้งไว้ในตั้งค่าโครงการ · เปลี่ยนได้</p>}
+                        {defaultReviewers.length > 0 && !reviewerTouched && reviewerIds.length > 0 && <p className="sm:col-start-2 -mt-1.5 text-[12px] text-ink-3">{(reviewerSettings?.projects?.[effectiveProjectId ?? ''] ?? []).length ? 'ตามที่ตั้งไว้ในตั้งค่าโครงการ' : 'เจ้าของโครงการ'} · เปลี่ยนได้</p>}
                         {!standalone && !isEditing && reviewerIds.length === 0 && <p className="sm:col-start-2 -mt-1.5 text-[12px] text-ink-3">ไม่มีผู้ตรวจ = คนทำปิดงานเองได้</p>}
 
                         {/* ส่งต่อแผนก (server migration 058): the doer's ฝ่าย first, then the next ones. Once a ฝ่าย's reviewer
@@ -1280,7 +1312,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
               <div className="shrink-0 px-6 py-3 border-t border-line flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={resetAndClose}
+                  onClick={askClose}
                   className="px-4 h-10 text-[13.5px] font-semibold text-ink bg-white hover:bg-soft rounded-[10px] border border-line-2 cursor-pointer"
                 >
                   ยกเลิก

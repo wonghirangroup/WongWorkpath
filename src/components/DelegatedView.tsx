@@ -169,7 +169,8 @@ export default function DelegatedView() {
   return (
     <PageEnter className="space-y-3.5">
       {/* Summary — display only (CLAUDE.md §9.2); filtering is the tabs below. */}
-      <section className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+      {/* มือถือ: ซ่อนการ์ดตัวเลข — ตัวเลขอยู่ในช่องเลือกสถานะแล้ว (ผู้ใช้ 14 ธ.ค. 2569: ดูเยอะ) */}
+      <section className="grid grid-cols-2 xl:grid-cols-4 gap-3 max-sm:hidden">
         {stats.map(([label, n, tone]) => (
           <div key={label} className={`${CARD} px-4 py-3.5 flex items-center gap-3`}>
             <i className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: TONE[tone].dot }} />
@@ -180,18 +181,18 @@ export default function DelegatedView() {
       </section>
 
       <section className={`${CARD} overflow-hidden`}>
-        <div className={`${CARD_H} max-sm:flex-col max-sm:items-stretch`}>
+        <div className={`${CARD_H} max-sm:gap-2`}>
           {/* ฉันมอบหมาย | มอบหมายให้ฉัน (ผู้ใช้ 11 ธ.ค. 2569) */}
-          <div role="tablist" aria-label="ทิศทาง" className="grid grid-cols-2 gap-1 p-1 rounded-[11px] bg-soft border border-line sm:w-80">
+          <div role="tablist" aria-label="ทิศทาง" className="grid grid-cols-2 gap-1 p-1 rounded-[11px] bg-soft border border-line sm:w-80 max-sm:flex-1 max-sm:min-w-0">
             {([[false, 'ฉันมอบหมาย'], [true, 'มอบหมายให้ฉัน']] as const).map(([v, l]) => (
               <button key={l} type="button" role="tab" aria-selected={received === v} onClick={() => { setReceived(v); setTab('open'); setWho('all'); }}
                 className={`h-8 rounded-lg text-[13px] font-semibold transition-colors ${received === v ? 'bg-white text-brand-ink shadow-[0_1px_3px_rgba(11,27,54,.12)]' : 'text-ink-2 hover:text-ink cursor-pointer'}`}>{l}</button>
             ))}
           </div>
-          {!received && <button type="button" className={BTN_PRI} onClick={() => openStandaloneTask()}><Send size={15} /> มอบหมายงานใหม่</button>}
+          {!received && <button type="button" aria-label="มอบหมายงานใหม่" className={`${BTN_PRI} max-sm:w-10 max-sm:px-0 max-sm:justify-center shrink-0`} onClick={() => openStandaloneTask()}><Send size={15} /> <span className="max-sm:hidden">มอบหมายงานใหม่</span></button>}
         </div>
 
-        <div className="flex gap-1 px-3.5 border-b border-line overflow-x-auto" role="tablist">
+        <div className="flex gap-1 px-3.5 border-b border-line max-sm:hidden" role="tablist">
           {TABS.map(([k, l]) => (
             <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
               className={`relative px-3 py-2.5 text-[13px] font-medium whitespace-nowrap cursor-pointer ${tab === k ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
@@ -202,15 +203,19 @@ export default function DelegatedView() {
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-[minmax(0,1fr)_180px_200px] gap-2 px-3.5 py-3">
-          <label className="relative max-md:col-span-2">
+          {/* มือถือ: สถานะเป็น dropdown แทนแท็บที่ต้องเลื่อนข้าง (ผู้ใช้ 14 ธ.ค. 2569) */}
+          <div className="sm:hidden">
+            <Dropdown<Tab> value={tab} onChange={setTab} options={TABS.map(([k, l]) => ({ value: k, label: `${l} (${count[k]})` }))} />
+          </div>
+          <label className="relative max-md:col-span-2 max-sm:col-span-1 max-sm:order-3">
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหาชื่องาน"
               className="w-full h-10 pl-9 pr-3 rounded-lg border border-line-2 bg-white text-[13px] placeholder:text-[#767676] focus:outline-none focus:border-brand" />
           </label>
           <Dropdown<'all' | 'standalone' | 'project'> size="compact" value={where} onChange={setWhere}
-            options={[{ value: 'all', label: 'งานเดี่ยว + โครงการ' }, { value: 'standalone', label: 'งานเดี่ยว' }, { value: 'project', label: 'งานในโครงการ' }]} />
-          <Dropdown<string> size="compact" value={who} onChange={setWho}
-            options={[{ value: 'all', label: received ? 'มอบโดยทุกคน' : 'มอบให้ทุกคน' }, ...people.map((e) => ({ value: e.id, label: displayName(e) }))]} />
+            options={[{ value: 'all', label: 'ทุกประเภท' }, { value: 'standalone', label: 'งานเดี่ยว' }, { value: 'project', label: 'งานในโครงการ' }]} />
+          <div className="max-sm:order-4"><Dropdown<string> size="compact" value={who} onChange={setWho}
+            options={[{ value: 'all', label: received ? 'มอบโดยทุกคน' : 'มอบให้ทุกคน' }, ...people.map((e) => ({ value: e.id, label: displayName(e) }))]} /></div>
         </div>
 
         {shown.length === 0 ? (

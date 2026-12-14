@@ -18,7 +18,7 @@ const BY_TITLE: Record<string, LineTopic> = {
   'ได้รับมอบหมายงานใหม่': 'new_task', 'งานประจำรอบใหม่': 'new_task', 'คุณได้รับงาน': 'new_task', 'คุณได้รับงานย่อย': 'new_task', 'มีงานส่งต่อมาที่ฝ่ายของคุณ': 'new_task',
   'งานของคุณถูกตีกลับ': 'sent_back', 'งานถูกส่งกลับจากฝ่ายถัดไป': 'sent_back',
   'มีงานรอตรวจ': 'to_review', 'มีงานรออนุมัติก่อนเริ่ม': 'to_review', 'งานได้รับอนุมัติให้เริ่มแล้ว': 'approved', 'ผู้บริหารไม่อนุมัติงาน': 'sent_back', 'ผู้ส่งดึงงานคืน': 'to_review', 'มีคำขอย้ายงานเข้าโครงการ': 'to_review', 'ย้ายงานเข้าโครงการแล้ว': 'approved', 'ไม่อนุมัติย้ายงานเข้าโครงการ': 'sent_back', 'มีงานรออนุมัติ': 'to_review', 'มีงานใหม่รอคุณรับทราบ': 'to_review', 'มีงานขอรับทราบอีกครั้ง': 'to_review',
-  'หัวหน้าไม่อนุมัติงาน': 'sent_back', 'หัวหน้าเปลี่ยนเป็นอนุมัติแล้ว': 'approved',
+  'หัวหน้าไม่อนุมัติงาน': 'sent_back', 'หัวหน้าเปลี่ยนเป็นอนุมัติแล้ว': 'approved', 'ผู้บริหารเปลี่ยนเป็นอนุมัติแล้ว': 'approved',
   'งานของคุณผ่านการตรวจแล้ว': 'approved', 'งานของคุณผ่านแล้ว': 'approved', 'โครงการได้รับอนุมัติแล้ว': 'approved',
   'อนุมัติเลื่อนกำหนดส่งแล้ว': 'approved', 'คำขอของคุณได้รับการอนุมัติแล้ว': 'approved',
   'มีความคิดเห็นใหม่': 'comment',
@@ -169,7 +169,17 @@ const OPEN_LABEL: [string[], string][] = [
   [['มีงานรออนุมัติ'], 'เปิดงานเพื่ออนุมัติ'],
   [NEW_TASK_TITLES, 'เปิดดูงาน'],
 ];
-export async function lineButtonsFor(title: string, _message: string, _targetId: string, url: string): Promise<CardButton[] | undefined> {
+// ผู้ใช้ 14 ธ.ค. 2569: รับทราบ is just "I've seen it" — tap it right in LINE (postback). ไม่อนุมัติ still needs the site.
+// Only when this person really is the one asked: the head named on the task, or any executive when no head is (a head's own task).
+export async function lineButtonsFor(title: string, message: string, targetId: string, url: string): Promise<CardButton[] | undefined> {
+  if (ACK_TITLES.includes(title.trim())) {
+    const name = /"([^"]{1,200})"/.exec(message)?.[1];
+    const [[k]] = name ? await pool.query<RowDataPacket[]>(
+      `SELECT t.id FROM project_task t WHERE t.title = ? AND t.ack_status = 'wait' AND t.status NOT IN ('done', 'cancelled')
+         AND (t.ack_head_id = ? OR (t.ack_head_id IS NULL AND EXISTS (SELECT 1 FROM employee e WHERE e.id = ? AND e.account_type = 'executive')))
+       ORDER BY t.updated_at DESC LIMIT 1`, [name, targetId, targetId]).catch(() => [[undefined]] as never) : [[undefined]];
+    if (k) return [{ kind: 'act', label: 'รับทราบ', data: `a=ack&t=${k.id}` }, { kind: 'link', label: 'ดูรายละเอียด', uri: url }];
+  }
   const label = OPEN_LABEL.find(([titles]) => titles.includes(title.trim()))?.[1];
   return label ? [{ kind: 'act', label, uri: url }] : undefined;
 }

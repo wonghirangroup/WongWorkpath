@@ -139,14 +139,17 @@ documentsRouter.post('/', async (req, res) => {
   }
 });
 
-// Whoever can see a doc can edit or delete it (the Drive UI offers both on everything it lists), so
-// "can see" is the write gate — a doc you can't see reports 404 instead of confirming it exists.
+// Only the uploader edits or deletes a doc (ผู้ใช้ 14 ธ.ค. 2569) — Super Admin too for project files.
+// A doc you can't see reports 404 instead of confirming it exists · one you see but don't own = 403.
 async function loadWritableDoc(actorId: string, docId: string) {
   const ctx = await loadActorContext(actorId);
   const [[existing]] = await pool.query<DocumentRowDb[]>(`SELECT ${SELECT_FIELDS} FROM document WHERE id = ?`, [docId]);
-  if (!existing || !canSeeDocument(ctx, existing)) return { ctx, existing: undefined };
-  return { ctx, existing };
+  if (!existing || !canSeeDocument(ctx, existing)) return { ctx, existing: undefined, forbidden: false };
+  const mine = existing.creator_employee_id === actorId || Boolean(existing.project_id && ctx.isSuperadmin);
+  return { ctx, existing, forbidden: !mine };
 }
+
+const NOT_OWNER = { message: 'แก้/ลบได้เฉพาะไฟล์ที่คุณอัปโหลดเอง' };
 
 documentsRouter.put('/:id', async (req, res) => {
   const d = req.body ?? {};
@@ -174,8 +177,9 @@ documentsRouter.put('/:id', async (req, res) => {
   if (fields.length === 0) return res.status(400).json({ message: 'ไม่มีข้อมูลที่จะอัปเดต' });
 
   try {
-    const { ctx, existing } = await loadWritableDoc(req.actorId!, req.params.id);
+    const { ctx, existing, forbidden } = await loadWritableDoc(req.actorId!, req.params.id);
     if (!existing) return res.status(404).json({ message: 'ไม่พบเอกสารนี้' });
+    if (forbidden) return res.status(403).json(NOT_OWNER);
     // Moving a doc into a project means adding to it — same rule as creating one there.
     if (nextScope === 'โครงการ' && nextProjectId !== existing.project_id && !canAddToProject(ctx, nextProjectId)) {
       return res.status(403).json({ message: 'ย้ายเอกสารไปได้เฉพาะโครงการที่คุณรับผิดชอบ' });
@@ -203,8 +207,19 @@ documentsRouter.delete('/:id', async (req, res) => {
     // delete) — the end state the caller wants, so not an error.
     if (!stillThere) return res.status(204).end();
 
-    const { existing } = await loadWritableDoc(req.actorId!, req.params.id);
+    const { ctx, existing, forbidden } = await loadWritableDoc(req.actorId!, req.params.id);
     if (!existing) return res.status(404).json({ message: 'ไม่พบเอกสารนี้' });
+    if (forbidden) return res.status(403).json(NOT_OWNER);
+    // A folder cascade-deletes everything inside — not allowed while it holds someone else's files.
+    if (existing.kind === 'folder' && !ctx.isSuperadmin) {
+      const [[other]] = await pool.query<RowDataPacket[]>(
+        `WITH RECURSIVE sub AS (SELECT id, creator_employee_id FROM document WHERE parent_id = ?
+           UNION ALL SELECT d.id, d.creator_employee_id FROM document d JOIN sub ON d.parent_id = sub.id)
+         SELECT id FROM sub WHERE creator_employee_id IS NULL OR creator_employee_id <> ? LIMIT 1`,
+        [req.params.id, req.actorId]
+      );
+      if (other) return res.status(403).json({ message: 'ลบโฟลเดอร์นี้ไม่ได้ เพราะมีไฟล์ของคนอื่นอยู่ข้างใน' });
+    }
 
     await pool.query('DELETE FROM document WHERE id = ?', [req.params.id]);
     res.status(204).end();

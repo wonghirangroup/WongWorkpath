@@ -134,7 +134,7 @@ export default function ProjectTeamTab({ row, owners, members, tasks, onAssign, 
           {action}
         </div>
         {everyone.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-sm text-[#6F6F6F]">ยังไม่มีสมาชิกในโครงการนี้ — กด "เพิ่มสมาชิก" ด้านบน</p>
+          <p className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-sm text-[#6F6F6F]">ยังไม่มีสมาชิกในโครงการนี้ — กด "จัดการสมาชิก" ด้านบน</p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3">
             {everyone.map(({ e, isOwner }) => personCard(e, isOwner))}

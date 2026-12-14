@@ -7,6 +7,7 @@ import { nowTimestamp } from '../../lib/datetime';
 import PeoplePicker from '../ui/PeoplePicker';
 import { useConfirm } from '../../context/ConfirmContext';
 import { stepConfirm, ConfirmedStep } from '../../lib/stepConfirm';
+import { ApiError } from '../../lib/api';
 
 export interface TaskSubmitFormProps {
   // The popup's bottom bar holds the "ส่งงาน" button (<button form={formId}>) — this form has no buttons.
@@ -117,8 +118,9 @@ export default function TaskSubmitForm({
         reviewNote: '',
       });
       onDone();
-    } catch {
-      setFormError('ส่งงานไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
+    } catch (err) {
+      // Say why (e.g. งานย่อยยังไม่เสร็จ) — a bare "try again" just makes people press it again.
+      setFormError(err instanceof ApiError && err.message ? err.message : 'ส่งงานไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
     } finally {
       setIsSubmitting(false);
     }

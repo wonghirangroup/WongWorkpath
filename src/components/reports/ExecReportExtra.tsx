@@ -41,7 +41,25 @@ export default function ExecReportExtra() {
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-3.5 items-stretch">
         <section className={`${CARD} overflow-hidden`}>
           <div className={CARD_H}><div><h2 className={CARD_TITLE}>ผลงานรายฝ่าย</h2><p className={CARD_SUB}>เทียบทุกฝ่ายจากงานของคนในฝ่าย</p></div></div>
-          <div className="overflow-x-auto border-t border-line">
+          {/* มือถือ: การ์ดรายฝ่ายแทนตารางที่ต้องเลื่อนข้าง (ผู้ใช้ 14 ธ.ค. 2569) */}
+          <ul className="sm:hidden border-t border-line">
+            {divisions.map((r) => (
+              <li key={r.d} className="px-[18px] py-3 border-t border-line first:border-t-0">
+                <div className="flex items-baseline justify-between gap-2">
+                  <b className="min-w-0 truncate text-[13.5px] font-semibold text-ink">{r.d}</b>
+                  <small className="shrink-0 text-[12px] text-ink-3">{r.people} คน</small>
+                </div>
+                <p className="mt-0.5 text-[12.5px] text-ink-2 tabular-nums">
+                  โครงการ {r.projects} · งาน {r.tasks} · <span style={{ color: r.late ? TONE.late.fg : undefined }}>ล่าช้า {r.late}</span>
+                </p>
+                <span className="mt-1.5 flex items-center gap-2">
+                  <span className="flex-1 h-2 rounded-full bg-soft-2 overflow-hidden"><i className="sz-grow block h-full rounded-full" style={{ width: `${r.rate}%`, backgroundColor: TONE.done.fg }} /></span>
+                  <span className="tabular-nums text-[12px] text-ink-2 w-9 text-right">{r.rate}%</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="overflow-x-auto border-t border-line max-sm:hidden">
             <table className="w-full table-fixed text-[13px] min-w-[560px]">
               <colgroup><col style={{ width: '34%' }} /><col style={{ width: '14%' }} /><col style={{ width: '14%' }} /><col style={{ width: '14%' }} /><col style={{ width: '24%' }} /></colgroup>
               <thead><tr className="text-[12.5px] font-semibold text-ink-3 bg-soft">

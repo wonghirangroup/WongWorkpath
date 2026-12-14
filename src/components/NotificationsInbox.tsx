@@ -7,6 +7,7 @@ import { LinkedDoc } from '../types';
 import { formatThaiDateTimeShort } from '../lib/datetime';
 import { KIND_VISUAL, NotifDetail, buildDetail, fileSize, fileTag, notificationTarget, toggleStar, useStars } from '../lib/notificationDetail';
 import EmployeeAvatar from './EmployeeAvatar';
+import Dropdown from './Dropdown';
 import { useOpenNotification } from '../lib/useOpenNotification';
 
 // การแจ้งเตือน — a mail-style inbox (/notifications) and a reading page (/notifications/:id).
@@ -89,7 +90,11 @@ export function NotificationsList() {
           </button>
           <span className="text-xs text-[#6F6F6F] tabular-nums">{shown.length ? `1–${shown.length} จาก ${shown.length}` : '0 รายการ'}</span>
         </div>
-        <div role="tablist" className="flex gap-1 px-2 mt-2 border-b border-slate-100 overflow-x-auto scrollbar-none">
+        {/* มือถือ: dropdown แทนแท็บที่ต้องเลื่อนข้าง (ผู้ใช้ 14 ธ.ค. 2569) */}
+        <div className="sm:hidden px-4 mt-2.5 pb-3 border-b border-slate-100">
+          <Dropdown<typeof tab> value={tab} onChange={setTab} options={([['all', 'ทั้งหมด'], ['unread', 'ยังไม่อ่าน'], ['files', 'มีไฟล์แนบ'], ['starred', 'ติดดาว']] as const).map(([v, l]) => ({ value: v, label: `${l} (${counts[v]})` }))} />
+        </div>
+        <div role="tablist" className="flex gap-1 px-2 mt-2 border-b border-slate-100 overflow-x-auto scrollbar-none max-sm:hidden">
           {([['all', 'ทั้งหมด'], ['unread', 'ยังไม่อ่าน'], ['files', 'มีไฟล์แนบ'], ['starred', 'ติดดาว']] as const).map(([v, label]) => {
             const active = tab === v;
             return (

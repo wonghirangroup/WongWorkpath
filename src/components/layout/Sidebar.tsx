@@ -24,7 +24,7 @@ export const NAV_ITEMS: { id: string; label: string; icon: LucideIcon }[] = [
   { id: 'dashboard', label: 'หน้าของฉัน', icon: Home },
   { id: 'admin', label: 'ภาพรวมระบบ', icon: LayoutDashboard },
   { id: 'approvals', label: 'รออนุมัติ', icon: CheckCircle2 },
-  { id: 'assign', label: 'มอบหมายงาน', icon: Send },
+  { id: 'assign', label: 'มอบงานใหม่', icon: Send },
   { id: 'tasks', label: 'จัดการงานและโครงการ', icon: FolderKanban },
   { id: 'delegated', label: 'งานมอบหมาย', icon: UserCheck },
   { id: 'reports', label: 'ภาพรวม / รายงาน', icon: BarChart3 },

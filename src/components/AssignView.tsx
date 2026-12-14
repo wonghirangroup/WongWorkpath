@@ -18,6 +18,7 @@ import { BTN, BTN_PRI, CARD, CARD_H, CARD_TITLE, LINK, PILL, TONE } from './ui/w
 import { DelegatedTable, delegatedTasks } from './DelegatedView';
 import PeoplePicker, { LoadMeta } from './ui/PeoplePicker';
 import { divisionContacts } from '../lib/divisionHead';
+import ThaiDatePicker from './ThaiDatePicker';
 
 // Small segmented switch (same look as "ใครเห็นงานนี้" in the mockup).
 const SEG = 'grid grid-flow-col auto-cols-fr gap-1 p-1 rounded-[11px] bg-soft border border-line';
@@ -343,8 +344,8 @@ export default function AssignView() {
                       </select>
                     </div>}
                     <div>
-                      <label htmlFor="as-due" className={label}>{isProject ? 'กำหนดเสร็จ' : 'กำหนดส่ง'}{isProject && <span className="font-normal text-ink-3"> · ไม่บังคับ</span>}</label>
-                      <input id="as-due" type="date" className={field} value={due} onChange={(e) => setDue(e.target.value)} />
+                      <label className={label}>{isProject ? 'กำหนดเสร็จ' : 'กำหนดส่ง'}{isProject && <span className="font-normal text-ink-3"> · ไม่บังคับ</span>}</label>
+                      <ThaiDatePicker value={due} onChange={setDue} />
                     </div>
                     {mode === 'division' && !isProject && (
                     <div className="sm:col-span-2">

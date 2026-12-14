@@ -13,7 +13,11 @@ import { displayName } from '../../lib/people';
 import type { ProjectTaskItem } from './types';
 import { BTN_SM, CARD, CARD_H, CARD_TITLE, TONE } from '../ui/wp';
 
-const live = (t: ProjectTaskItem) => t.ackStatus === 'wait' || t.ackStatus === 'no';
+// A finished / deleted task no longer waits for the head (ack_reject is refused once done) — hide it everywhere.
+const waiting = (t: ProjectTaskItem) => t.ackStatus === 'wait' && t.status !== 'done';
+const live = (t: ProjectTaskItem) => waiting(t) || t.ackStatus === 'no';
+/** No head on the task = a head's / deputy's own task, acknowledged by the executives (ผู้ใช้ 14 ธ.ค. 2569). */
+const ackWho = (t: ProjectTaskItem) => (t.ackHeadId ? 'หัวหน้า' : 'ผู้บริหาร');
 
 /** Small badge after a task's title — nothing once the head has acknowledged it. */
 function HeadAckChip({ task }: { task: ProjectTaskItem }) {
@@ -22,7 +26,7 @@ function HeadAckChip({ task }: { task: ProjectTaskItem }) {
   return (
     <span className="inline-flex items-center px-1.5 rounded-md text-[11.5px] font-semibold whitespace-nowrap shrink-0"
       style={no ? { backgroundColor: TONE.late.bg, color: TONE.late.fg } : { backgroundColor: TONE.draft.bg, color: TONE.draft.fg }}>
-      {no ? 'หัวหน้าไม่อนุมัติ' : 'รอหัวหน้ารับทราบ'}
+      {no ? `${ackWho(task)}ไม่อนุมัติ` : `รอ${ackWho(task)}รับทราบ`}
     </span>
   );
 }
@@ -93,7 +97,7 @@ function HeadAckNote({ task, onNotice }: { task: ProjectTaskItem; onNotice: (msg
   const [error, setError] = useState('');
   if (!live(task)) return null;
   const isHead = isHeadOf(task);
-  const head = nameOf(task.ackHeadId);
+  const head = task.ackHeadId ? nameOf(task.ackHeadId) : 'ผู้บริหาร';
   const run = async (action: 'ack' | 'ack_rerequest', msg: string) => {
     if (!(await ask(action, task))) return;
     setBusy(true); setError('');
@@ -133,7 +137,7 @@ function HeadAckNote({ task, onNotice }: { task: ProjectTaskItem; onNotice: (msg
               <button type="button" disabled={busy} onClick={() => run('ack', `อนุมัติ "${task.title}" แล้ว · ทำงานต่อได้`)}
                 className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-[9px] bg-brand hover:bg-brand-hover text-white text-[12.5px] font-semibold cursor-pointer disabled:opacity-50"><Check size={14} /> เปลี่ยนเป็นอนุมัติ</button>
             ) : (
-              <button type="button" className={BTN_SM} disabled={busy} onClick={() => run('ack_rerequest', 'ส่งให้หัวหน้ารับทราบอีกครั้งแล้ว')}><RotateCcw size={14} /> แก้แล้วขอใหม่</button>
+              <button type="button" className={BTN_SM} disabled={busy} onClick={() => run('ack_rerequest', `ส่งให้${ackWho(task)}รับทราบอีกครั้งแล้ว`)}><RotateCcw size={14} /> แก้แล้วขอใหม่</button>
             )}
           </div>
         )}
@@ -145,10 +149,12 @@ function HeadAckNote({ task, onNotice }: { task: ProjectTaskItem; onNotice: (msg
 
 /** หน้าของฉัน (หัวหน้า/ผู้แทน): new tasks waiting for me to acknowledge — nothing when there are none. */
 export function AckInbox() {
-  const { projectTasks, projects } = useAppData();
+  const { projectTasks, projects, currentUser } = useAppData();
   const { me, nameOf, handleTaskAction, ask } = useAck();
   const [busyId, setBusyId] = useState('');
-  const list = projectTasks.filter((t) => t.ackStatus === 'wait' && t.ackHeadId === me);
+  const isExec = currentUser?.accountType === 'executive';
+  // ผู้บริหาร: tasks a head / deputy made (no head on the row) — any executive may acknowledge.
+  const list = projectTasks.filter((t) => waiting(t) && (t.ackHeadId === me || (isExec && !t.ackHeadId)));
   if (list.length === 0) return null;
   const ack = async (t: ProjectTaskItem) => {
     if (!(await ask('ack', t))) return;

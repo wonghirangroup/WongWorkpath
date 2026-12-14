@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, X } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
 import { fetchTimingEvents, TimingEvent } from '../../lib/api';
+import { useOffDaysFor } from '../../lib/holidays';
 import { buildStints, clockStart, formatSpan, nowClock, Stint, WORK_DAY_MS } from '../../lib/workDuration';
 import { isApprovalGated } from '../../lib/projectApproval';
 import { daysUntil, isOverdue, needsRevision } from '../../lib/myWork';
@@ -49,6 +50,7 @@ function average(list: Done[]): Avg | null {
 
 export default function WorkTimingView() {
   const { currentUser, projectTasks, projects, employees, orgDivisions } = useAppData();
+  const offFor = useOffDaysFor(employees);
   const me = currentUser?.id ?? '';
   const role = currentUser?.accountType === 'executive' ? 'exec' : orgDivisions.some((d) => d.headEmployeeId === me || d.deputyEmployeeId === me) ? 'lead' : 'emp';
   const myDivisions = orgDivisions.filter((d) => d.headEmployeeId === me || d.deputyEmployeeId === me);
@@ -78,7 +80,7 @@ export default function WorkTimingView() {
     for (const t of projectTasks) {
       const evs = grouped.get(t.id); if (!evs) continue; // deleted tasks never reach projectTasks
       const p = projects.find((x) => x.id === t.projectId);
-      const stints = buildStints(evs, t.assigneeEmployeeIds, t.status === 'done', now, clockStart(t, p, isApprovalGated(p?.status)));
+      const stints = buildStints(evs, t.assigneeEmployeeIds, t.status === 'done', now, clockStart(t, p, isApprovalGated(p?.status)), offFor);
       for (const s of stints) if (s.done && s.doers.length && s.endedAt !== undefined && now - s.endedAt <= RECENT) finished.push({ t, s });
       const s = stints[stints.length - 1];
       if (!s || !s.doers.length || s.done || s.handedOver || t.status === 'done') continue;
@@ -90,7 +92,7 @@ export default function WorkTimingView() {
       }
     }
     return { items, finished };
-  }, [timing, projectTasks, projects]);
+  }, [timing, projectTasks, projects, offFor]);
 
   // Who this view is about.
   const active = (e: Employee) => e.isActive !== false && e.accountType !== 'executive';

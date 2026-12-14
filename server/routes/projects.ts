@@ -438,16 +438,27 @@ export async function fetchProjectRow(id: string) {
 // Turning it off lets every task still waiting go ahead (ones already ไม่อนุมัติ stay so).
 projectsRouter.put('/:id/settings', async (req, res) => {
   const exec = await isExecutiveActor(req.actorId);
-  if (!exec && !(await isProjectDelegate(req.params.id, req.actorId, 'edit'))) return res.status(403).json({ message: 'เฉพาะผู้บริหารหรือผู้แทนที่ได้รับสิทธิ์' });
+  // ผู้ใช้ 14 ธ.ค. 2569: the project's ผู้รับผิดชอบหลัก may flip อนุมัติงานก่อนเริ่ม too (like a delegate with edit) — not the delegate or its rights.
+  const [[own]] = await pool.query<RowDataPacket[]>(`SELECT id FROM project WHERE id = ? AND JSON_CONTAINS(COALESCE(owner_employee_ids, '[]'), JSON_QUOTE(?))`, [req.params.id, req.actorId]);
+  if (!exec && !own && !(await isProjectDelegate(req.params.id, req.actorId, 'edit'))) return res.status(403).json({ message: 'เฉพาะผู้บริหาร ผู้รับผิดชอบหลัก หรือผู้แทนที่ได้รับสิทธิ์' });
   const b = req.body ?? {};
   try {
     const [[cur]] = await pool.query<RowDataPacket[]>('SELECT id, approval_delegate_id, delegate_perms FROM project WHERE id = ?', [req.params.id]);
     if (!cur) return res.status(404).json({ message: 'ไม่พบโครงการนี้' });
     const on = b.taskApproval === true;
-    let delegate: string | null = !exec ? cur.approval_delegate_id ?? null : typeof b.approvalDelegateId === 'string' && b.approvalDelegateId ? b.approvalDelegateId : null;
-    const perms = !exec ? parseDelegatePerms(cur.delegate_perms)
+    // ผู้ใช้ 14 ธ.ค. 2569: the owner may pick the ผู้แทน too, but only hand out อนุมัติงานก่อนเริ่ม (task_start) —
+    // the steps that stand in for an executive (🚩, closing the project, settings) stay the executives' call.
+    const ownerSets = !exec && !!own && 'approvalDelegateId' in b;
+    const asked = typeof b.approvalDelegateId === 'string' && b.approvalDelegateId ? b.approvalDelegateId as string : null;
+    let delegate: string | null = exec || ownerSets ? asked : cur.approval_delegate_id ?? null;
+    let perms = !exec ? parseDelegatePerms(cur.delegate_perms)
       : Array.isArray(b.delegatePerms) ? DELEGATE_PERMS.filter((x) => b.delegatePerms.includes(x)) : parseDelegatePerms(cur.delegate_perms);
-    if (exec && delegate) {
+    if (ownerSets) {
+      const wantStart = Array.isArray(b.delegatePerms) && b.delegatePerms.includes('task_start');
+      const kept = delegate && delegate === cur.approval_delegate_id ? perms.filter((x) => x !== 'task_start') : [];
+      perms = wantStart ? ['task_start', ...kept] : kept;
+    }
+    if ((exec || ownerSets) && delegate) {
       const [[e]] = await pool.query<RowDataPacket[]>('SELECT e.id FROM employee e LEFT JOIN login l ON l.employee_id = e.id WHERE e.id = ? AND COALESCE(l.is_active, 1) = 1', [delegate]);
       if (!e) delegate = null;
     }

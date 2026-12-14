@@ -498,7 +498,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
                   {[
                     // ผู้บริหาร (ผู้ใช้ 9 ธ.ค.): ลบ/ตั้งค่าได้ แต่แก้ข้อมูลโครงการ/สมาชิก เฉพาะโครงการที่ตัวเองเป็นผู้รับผิดชอบหลัก
                     ...(isExecutive && !row.ownerEmployeeIds.includes(currentUserId) ? [] : [
-                      { icon: UserPlus, label: 'เพิ่มสมาชิก', on: () => setIsAddOwnerOpen(true) },
+                      { icon: Users2, label: 'จัดการสมาชิก', on: () => setIsAddOwnerOpen(true) },
                       { icon: Pencil, label: 'แก้ไขโครงการ', on: () => setIsEditProjectOpen(true) },
                     ]),
                     ...(canMoveIn ? [{ icon: FolderInput, label: 'ย้ายงานเข้ามา', on: () => setMoveInOpen(true) }] : []),
@@ -787,7 +787,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
       {tab === 'team' && (
         <>
         <ProjectTeamTab
-          action={isExecutive && !row.ownerEmployeeIds.includes(currentUserId) ? undefined : <button type="button" onClick={() => setIsAddOwnerOpen(true)} className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-[10px] bg-brand hover:bg-brand-hover active:scale-[.98] text-white text-[13px] font-semibold cursor-pointer transition"><UserPlus size={15} /> เพิ่มสมาชิก</button>}
+          action={isExecutive && !row.ownerEmployeeIds.includes(currentUserId) ? undefined : <button type="button" onClick={() => setIsAddOwnerOpen(true)} className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-[10px] bg-brand hover:bg-brand-hover active:scale-[.98] text-white text-[13px] font-semibold cursor-pointer transition"><Users2 size={15} /> จัดการสมาชิก</button>}
           row={row}
           owners={owners}
           members={teamMembers.map((t) => t.member).filter((m) => !row.ownerEmployeeIds.includes(m.id))}

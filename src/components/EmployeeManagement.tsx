@@ -496,20 +496,29 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
       ) : null}
 
       {section ? ((activeTab === 'org' || activeTab === 'heads' || activeTab === 'companies') && (canEditOrg || canCompanies) && (
-      <div className="flex items-center gap-0.5 bg-soft-2 rounded-xl p-1 w-fit max-w-full overflow-x-auto">
+      <div className="flex items-center gap-0.5 bg-soft-2 rounded-xl p-1 w-fit max-w-full overflow-x-auto max-sm:grid max-sm:grid-flow-col max-sm:auto-cols-fr max-sm:w-full">
         {([['org', 'ผังองค์กร', Network], ...(canEditOrg ? [['heads', 'หัวหน้าฝ่าย', Crown]] as const : []), ...(canCompanies ? [['companies', 'บริษัท', Building2]] as const : [])] as const).map(([t, label, Icon]) => (
           <button key={t} type="button" onClick={() => goSection(t)}
-            className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${activeTab === t ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'}`}>
+            className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 max-sm:justify-center ${activeTab === t ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'}`}>
             <Icon size={13} /> {label}
           </button>
         ))}
       </div>
       )) : (
-      <div className="flex items-center gap-0.5 bg-soft-2 rounded-xl p-1 w-fit max-w-full overflow-x-auto">
+      <>
+      {/* มือถือ: dropdown แทนแท็บ 2 แถว (ผู้ใช้ 14 ธ.ค. 2569) */}
+      <div className="sm:hidden">
+        <Dropdown<EmployeeSection> value={activeTab} onChange={setActiveTab} options={[
+          { value: 'overview', label: 'ภาพรวม' }, { value: 'employees', label: 'รายชื่อพนักงาน' }, { value: 'org', label: 'โครงสร้างองค์กร' },
+          ...(canEditOrg ? [{ value: 'heads' as EmployeeSection, label: 'หัวหน้าฝ่าย' }] : []), ...(canCompanies ? [{ value: 'companies' as EmployeeSection, label: 'บริษัท' }] : []),
+          { value: 'logs', label: 'บันทึกกิจกรรม (Log)' },
+        ]} />
+      </div>
+      <div className="flex items-center gap-0.5 bg-soft-2 rounded-xl p-1 w-fit max-w-full overflow-x-auto max-sm:hidden">
         <button
           type="button"
           onClick={() => setActiveTab('overview')}
-          className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+          className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 max-sm:justify-center ${
             activeTab === 'overview' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
           }`}
         >
@@ -518,7 +527,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
         <button
           type="button"
           onClick={() => setActiveTab('employees')}
-          className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+          className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 max-sm:justify-center ${
             activeTab === 'employees' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
           }`}
         >
@@ -527,7 +536,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
         <button
           type="button"
           onClick={() => setActiveTab('org')}
-          className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+          className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 max-sm:justify-center ${
             activeTab === 'org' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
           }`}
         >
@@ -537,7 +546,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
         {canEditOrg && <button
           type="button"
           onClick={() => setActiveTab('heads')}
-          className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+          className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 max-sm:justify-center ${
             activeTab === 'heads' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
           }`}
         >
@@ -546,7 +555,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
         {canCompanies && <button
           type="button"
           onClick={() => setActiveTab('companies')}
-          className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+          className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 max-sm:justify-center ${
             activeTab === 'companies' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
           }`}
         >
@@ -555,13 +564,14 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
         <button
           type="button"
           onClick={() => setActiveTab('logs')}
-          className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+          className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 max-sm:justify-center ${
             activeTab === 'logs' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
           }`}
         >
           <ScrollText size={13} /> บันทึกกิจกรรม (Log)
         </button>
       </div>
+      </>
       )}
       </div>
 

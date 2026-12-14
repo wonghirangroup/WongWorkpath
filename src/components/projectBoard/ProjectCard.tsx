@@ -92,8 +92,8 @@ export default function ProjectCard({ row, employees, steps, onViewDetail }: Pro
             <Folder size={14} className="text-[#0066FF] shrink-0" />
             <span className="truncate">{row.code}</span>
           </p>
-          <h3 className="text-[17px] font-bold text-[#272220] truncate mt-1 leading-tight">{row.title}</h3>
           <CompanyTags ids={row.companyIds} className="mt-1.5" />
+          <h3 className="text-[17px] font-bold text-[#272220] truncate mt-1 leading-tight">{row.title}</h3>
         </div>
         {overdue ? (
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 bg-[#FEE2E2] text-[#DC2626]">

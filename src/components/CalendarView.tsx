@@ -197,7 +197,7 @@ export default function CalendarView() {
                   aria-pressed={isSel}
                   className={`relative min-h-[52px] sm:min-h-[96px] p-1 sm:p-[7px] flex flex-col items-center sm:items-stretch gap-1 text-left min-w-0 rounded-xl border cursor-pointer transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-px hover:shadow-[0_8px_18px_-12px_rgba(11,27,54,.3)] ${out ? 'border-dashed border-line bg-transparent' : 'border-line bg-white hover:border-line-2'}`}
                 >
-                  {isSel && <motion.span layoutId="cal-sel" className="absolute -inset-px rounded-xl border border-brand-ink bg-[#F3F7FF] shadow-[0_0_0_3px_rgba(0,65,184,.10)]" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
+                  {isSel && <motion.span initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="absolute -inset-px rounded-xl border border-[#A9C4F5] bg-white shadow-[0_0_0_3px_rgba(0,102,255,.10)]" />}
                   {hol && !isSel && <span aria-hidden className={`absolute -inset-px rounded-xl border border-[#FBD5D5] bg-[#FEF5F5] ${out ? 'opacity-50' : ''}`} />}
                   <span className={`relative tabular-nums text-[12px] font-semibold w-6 h-6 grid place-items-center rounded-full ${isToday ? 'bg-brand-ink text-white' : hol ? 'text-[#B42318]' : out ? 'text-ink-3 opacity-55' : 'text-ink-2'}`}>{dateOf(iso).getDate()}</span>
                   {hol && <span className={`relative hidden sm:block text-[10.5px] leading-[1.5] font-medium px-2 rounded-full truncate bg-[#FEE4E2] text-[#B42318] ${out ? 'opacity-50' : ''}`}>{hol}</span>}
