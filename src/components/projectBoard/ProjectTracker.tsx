@@ -118,7 +118,7 @@ export default function ProjectTracker({ tasks, employees, onOpen }: Props) {
     for (const t of tasks) {
       const evs = grouped.get(t.id); if (!evs) continue;
       const p = projects.find((x) => x.id === t.projectId);
-      const stints = buildStints(evs, t.assigneeEmployeeIds, t.status === 'done', nowClock(), clockStart(t, p, isApprovalGated(p?.status)), offFor);
+      const stints = buildStints(evs, t.assigneeEmployeeIds, t.status === 'done', nowClock(), clockStart(t, p, isApprovalGated(p?.status)), offFor, t.status);
       const last = stints[stints.length - 1];
       if (last && last.doers.length) m.set(t.id, last);
     }

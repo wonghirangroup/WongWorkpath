@@ -91,7 +91,7 @@ const FINISH = new Set(['passed', 'approve', 'closed_self']);
  * (fills in the last stint when old events didn't record people) · `taskDone` = the task is done now ·
  * `notBefore` = the waiting (ดอง) clock can't run before this — see `clockStart`.
  */
-export function buildStints(events: ClockEvent[], currentDoers: string[], taskDone = false, now = nowClock(), notBefore = -Infinity, offFor?: OffDaysFor): Stint[] {
+export function buildStints(events: ClockEvent[], currentDoers: string[], taskDone = false, now = nowClock(), notBefore = -Infinity, offFor?: OffDaysFor, taskStatus?: string): Stint[] {
   type Draft = Stint & { known: boolean; mark: number; phaseStart: number };
   const out: Draft[] = [];
   let cur: Draft | null = null;
@@ -165,6 +165,11 @@ export function buildStints(events: ClockEvent[], currentDoers: string[], taskDo
   if (cur && !cur.known) cur.doers = currentDoers;
   // Finished the old way (no closing step logged): stop its clock at the last step we know of.
   if (cur && taskDone && !cur.done && !cur.handedOver) { cur.phase = 'done'; cur.done = true; cur.endedAt = cur.mark; }
+  // Started the old way (ก่อน 14 ธ.ค. งานจากฟอร์มขึ้น "กำลังทำ" ทันที ไม่มีขั้นเริ่มงาน): it is being worked on, not
+  // still waiting — count it as working (or in review) since it was handed over.
+  if (cur && cur.phase === 'wait' && cur.mark === cur.assignedAt && (taskStatus === 'in_progress' || taskStatus === 'blocked' || taskStatus === 'review')) {
+    cur.phase = taskStatus === 'review' ? 'review' : 'work'; cur.startedAt = cur.assignedAt; cur.phaseStart = cur.assignedAt;
+  }
   for (const s of out) {
     if (!s.done && !s.handedOver) {
       advance(s, Math.max(now, s.mark));
@@ -181,6 +186,15 @@ export function formatSpan(ms: number): string {
   if (ms < HOUR) return `${Math.max(ms > 0 ? 1 : 0, Math.round(ms / 60_000))} นาที`;
   if (ms < WORK_DAY_MS) return `${Math.round(ms / HOUR)} ชม.`;
   return `${Math.round(ms / WORK_DAY_MS)} วัน`;
+}
+
+/** Inside one task (ผู้ใช้ 14 ธ.ค. 2569: rows must add up) — "1 วัน 2 ชม.", under a day the same as formatSpan. */
+export function formatSpanDetailed(ms: number): string {
+  if (ms < WORK_DAY_MS) return formatSpan(ms);
+  const days = Math.floor(ms / WORK_DAY_MS);
+  const hours = Math.round((ms - days * WORK_DAY_MS) / HOUR);
+  if (hours >= 9) return `${days + 1} วัน`;
+  return hours ? `${days} วัน ${hours} ชม.` : `${days} วัน`;
 }
 
 /** Per-person summary for หน้ารายงาน. */

@@ -80,7 +80,7 @@ export default function WorkTimingView() {
     for (const t of projectTasks) {
       const evs = grouped.get(t.id); if (!evs) continue; // deleted tasks never reach projectTasks
       const p = projects.find((x) => x.id === t.projectId);
-      const stints = buildStints(evs, t.assigneeEmployeeIds, t.status === 'done', now, clockStart(t, p, isApprovalGated(p?.status)), offFor);
+      const stints = buildStints(evs, t.assigneeEmployeeIds, t.status === 'done', now, clockStart(t, p, isApprovalGated(p?.status)), offFor, t.status);
       for (const s of stints) if (s.done && s.doers.length && s.endedAt !== undefined && now - s.endedAt <= RECENT) finished.push({ t, s });
       const s = stints[stints.length - 1];
       if (!s || !s.doers.length || s.done || s.handedOver || t.status === 'done') continue;
