@@ -64,6 +64,9 @@ export function useClickRipple() {
       window.setTimeout(() => host.remove(), 650);
     };
     document.addEventListener('pointerdown', onDown, { passive: true });
-    return () => document.removeEventListener('pointerdown', onDown);
+    // iOS Safari only applies :active (the press-in in index.css) once a touchstart listener exists.
+    const noop = () => {};
+    document.addEventListener('touchstart', noop, { passive: true });
+    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('touchstart', noop); };
   }, []);
 }

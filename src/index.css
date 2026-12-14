@@ -322,3 +322,17 @@ input::-ms-reveal, input::-ms-clear { display: none; }
   .sz-page > * > *, .sz-grow, .sz-growy, .sz-ring, .sz-dash, .sz-beat { animation: none !important; }
   .sz-rip { display: none; }
 }
+
+/* ── Press feedback on phones (ผู้ใช้ 14 ธ.ค. 2569: "มือถือไม่เห็นมีอนิเมชั่นเหมือนเว็บ") ──
+   Touch screens have no hover, so a tap gave nothing back. Only where hover doesn't exist — desktop is unchanged.
+   A tiny press-in; for people whose phone asks for less motion, a dim instead of any movement. */
+/* In the base layer, so any button's own Tailwind transition/scale classes still win. */
+@layer base {
+@media (hover: none) {
+  button, a[href], [role="tab"], [role="button"], [role="menuitem"] { -webkit-tap-highlight-color: transparent; transition-property: color, background-color, border-color, box-shadow, opacity, scale; transition-duration: .14s; transition-timing-function: cubic-bezier(.22, 1, .36, 1); }
+  button:not(:disabled):active, a[href]:active, [role="tab"]:active, [role="button"]:not([aria-disabled="true"]):active, [role="menuitem"]:active { scale: .97; }
+}
+@media (hover: none) and (prefers-reduced-motion: reduce) {
+  button:not(:disabled):active, a[href]:active, [role="tab"]:active, [role="button"]:not([aria-disabled="true"]):active, [role="menuitem"]:active { scale: none; opacity: .65; }
+}
+}
