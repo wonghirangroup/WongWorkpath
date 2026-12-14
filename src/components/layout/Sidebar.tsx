@@ -1,11 +1,11 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   X, Users, Settings, Home, BarChart3, Plus, FolderKanban, CalendarDays, FileText, CheckCircle2, Send, ListOrdered, Trash2, Building2,
   ChevronsLeft, ChevronRight, LogOut, LayoutDashboard, Network, ScrollText, type LucideIcon,
   UserCheck,
 } from 'lucide-react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 // Loaded when first opened, not with every page (2569-12-03).
 const NewProjectWizard = lazy(() => import('../projectBoard/NewProjectWizard'));
 import CreateChooser from './CreateChooser';
@@ -60,6 +60,11 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
   if (wizardOpen && !wizardUsed) setWizardUsed(true);
   const [chooserOpen, setChooserOpen] = useState(false);
   const isExec = currentUser?.accountType === 'executive';
+  // มือถือ (ผู้ใช้ 14 ธ.ค. 2569: "แท็บเมนูไม่เห็นเป็นอนิเมชั่น"): the drawer used to vanish the instant a menu was
+  // tapped, so the pill never had time to glide. Navigate at once, let the pill slide, then close.
+  const closeTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(closeTimer.current), []);
+  const closeSoon = () => { window.clearTimeout(closeTimer.current); closeTimer.current = window.setTimeout(onCloseMobileMenu, 260); };
 
   // Role defaults plus this account's own `restrictedMenuIds` blocklist. A plain employee only gets
   // the read-only directory under "employees", and their report is their own ("รายงานของฉัน").
@@ -110,7 +115,7 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
       <Tooltip key={id} content={mini ? label : undefined} placement="right">
         <Link
           to={`/${id}`}
-          onClick={mobile ? onCloseMobileMenu : undefined}
+          onClick={mobile ? closeSoon : undefined}
           id={mobile ? undefined : `menu-${id}`}
           aria-current={on ? 'page' : undefined}
           className={`relative flex items-center h-10 rounded-[12px] text-[13.5px] font-medium whitespace-nowrap transition-[background-color,color,padding] duration-300 ${EASE} active:scale-[.985] ${
@@ -233,9 +238,13 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
 
       {/* Mobile drawer — z-[45] sits above every page's sticky toolbar (z-30) and the Header (z-40)
           but below modals (z-50). It has its own logo + close row. */}
+      {/* Slides in from the left over a fading backdrop, and back out on close. */}
+      <AnimatePresence>
       {isMobileMenuOpen && (
-        <div className="fixed inset-0 bg-[rgba(11,27,54,.35)] z-[45] lg:hidden flex" onClick={onCloseMobileMenu}>
-          <div className="liquid-side !rounded-none !rounded-r-[24px] w-72 max-w-[85vw] h-full p-4 flex flex-col gap-1 overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <motion.div key="m-drawer" className="fixed inset-0 bg-[rgba(11,27,54,.35)] z-[45] lg:hidden flex" onClick={onCloseMobileMenu}
+          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+          <motion.div className="liquid-side !rounded-none !rounded-r-[24px] w-72 max-w-[85vw] h-full p-4 flex flex-col gap-1 overflow-y-auto" onClick={(e) => e.stopPropagation()}
+            initial={{ x: '-100%' }} animate={{ x: 0 }} exit={{ x: '-100%' }} transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}>
             <div className="relative flex justify-between items-center pb-3 mb-2 border-b border-line">
               <div className="flex items-center gap-2">
                 <BrandMark className="w-8 h-8 shrink-0" />
@@ -260,9 +269,10 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
             >
               <LogOut size={18} /> ออกจากระบบ
             </button>
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       )}
+      </AnimatePresence>
 
       <CreateChooser open={chooserOpen} onClose={() => setChooserOpen(false)} onProject={() => setWizardOpen(true)} />
       {wizardUsed && <Suspense fallback={null}><NewProjectWizard isOpen={wizardOpen} onClose={() => setWizardOpen(false)} /></Suspense>}
