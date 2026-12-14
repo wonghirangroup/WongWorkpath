@@ -28,6 +28,7 @@ import { lineCallback, lineRouter } from './routes/line.ts';
 import { lineWebhook } from './routes/lineWebhook.ts';
 import { startDeadlineScheduler } from './lib/deadlineScheduler.ts';
 import { startMeetingReminderScheduler } from './lib/meetingReminderScheduler.ts';
+import { startHolidayReminderScheduler } from './lib/holidayNotify.ts';
 import { startRoutineScheduler } from './lib/routineRunner.ts';
 import { routinesRouter } from './routes/routines.ts';
 import { assertDbConnection } from './db.ts';
@@ -115,4 +116,5 @@ app.listen(port, () => {
   startMeetingReminderScheduler(); // same switch — see server/lib/meetingReminderScheduler.ts
   startRoutineScheduler(); // งานประจำ — same switch, see server/lib/routineRunner.ts
   startDeadlineScheduler(); // only where DEADLINE_SCHEDULER=on (the VPS) — see server/lib/deadlineScheduler.ts
+  startHolidayReminderScheduler(); // เตือนเย็นก่อนวันหยุด — same switch, see server/lib/holidayNotify.ts
 });

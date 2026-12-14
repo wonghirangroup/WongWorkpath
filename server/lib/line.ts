@@ -26,7 +26,7 @@ const BY_TITLE: Record<string, LineTopic> = {
   'คุณถูกเพิ่มเข้าโครงการ': 'project_added', 'คุณถูกตั้งเป็นผู้รับผิดชอบหลัก': 'project_added',
   'คุณถูกตั้งเป็นผู้ตรวจงานของโครงการ': 'project_added', 'คุณถูกตั้งเป็นผู้แทนผู้บริหาร': 'project_added',
   // ประกาศ / ข้อความถึงแอดมิน (065)
-  'ประกาศจากแอดมิน': 'announcement', 'มีข้อความถึงแอดมิน': 'support', 'แอดมินตอบข้อความของคุณแล้ว': 'support',
+  'ประกาศจากแอดมิน': 'announcement', 'ประกาศวันหยุด': 'announcement', 'ใกล้ถึงวันหยุด': 'announcement', 'มีข้อความถึงแอดมิน': 'support', 'แอดมินตอบข้อความของคุณแล้ว': 'support',
   'มีโครงการรออนุมัติ': 'project_approval', 'มีคำขอปิดโครงการ': 'project_approval', 'มีคำขอเปิดโครงการอีกครั้ง': 'project_approval',
 };
 export function lineTopicOf(title: string, category: string | null | undefined): LineTopic | null {
@@ -92,6 +92,8 @@ const HEADER_BY_TITLE: Record<string, [string, string?]> = {
   'มีคำขอปิดโครงการ': ['มีคำขอปิดโครงการ'],
   'แอดมินตอบข้อความของคุณแล้ว': ['แอดมินตอบกลับแล้ว'],
   'มีคำขอเปิดโครงการอีกครั้ง': ['มีคำขอเปิดโครงการอีกครั้ง'],
+  'ประกาศวันหยุด': ['ประกาศวันหยุด'],
+  'ใกล้ถึงวันหยุด': ['ใกล้ถึงวันหยุด'],
 };
 
 /**

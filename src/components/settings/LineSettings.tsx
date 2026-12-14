@@ -20,7 +20,7 @@ const TOPICS: [LineTopic, string, LucideIcon][] = [
   ['comment', 'มีคนคอมเมนต์ในงาน', MessageSquare],
   ['project_added', 'ถูกเพิ่มเข้าโครงการ', FolderPlus],
   ['project_approval', 'โครงการรออนุมัติ · ขอปิด/เปิดอีกครั้ง', FolderCheck],
-  ['announcement', 'ประกาศจากแอดมิน (เมื่อแอดมินเลือกส่ง LINE)', Megaphone],
+  ['announcement', 'ประกาศจากแอดมิน · วันหยุด', Megaphone],
   ['support', 'ข้อความถึงแอดมิน · คำตอบจากแอดมิน', LifeBuoy],
 ];
 // โครงการรออนุมัติ goes to executives only — nobody else ever gets it, so only they see the switch.

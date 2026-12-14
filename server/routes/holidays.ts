@@ -3,6 +3,7 @@ import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import { pool } from '../db.ts';
 import { newId } from '../lib/ids.ts';
 import { nowBangkokDateTime } from '../lib/datetime.ts';
+import { notifyHolidaysAdded } from '../lib/holidayNotify.ts';
 
 // วันหยุดบริษัท (sql/074, ผู้ใช้ 2569-12-09 · ปรับ 2569-12-11): two layers
 //   division_id ''  = วันหยุดกลาง (ทั้งบริษัท) — any ฝ่าย head/deputy + executives edit
@@ -54,6 +55,7 @@ holidaysRouter.post('/', async (req, res) => {
     await pool.query('INSERT INTO company_holiday (id, holiday_date, name, division_id, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       [id, date, name, div, req.actorId, now, now]);
     res.status(201).json({ id, date, name, divisionId: div || null });
+    void notifyHolidaysAdded(req.actorId, div, [{ date, name }]);
   } catch (err) { console.error('POST /api/holidays failed:', err); res.status(500).json({ message: ERR }); }
 });
 
@@ -75,6 +77,11 @@ holidaysRouter.post('/bulk', async (req, res) => {
     const [r] = await pool.query<ResultSetHeader>(
       'INSERT IGNORE INTO company_holiday (id, holiday_date, name, division_id, created_by, created_at, updated_at) VALUES ?', [values]);
     res.status(201).json({ added: r.affectedRows, skipped: items.size - r.affectedRows });
+    if (r.affectedRows) {
+      // Only the days this import really added (INSERT IGNORE skipped the ones already there) — one summary notification.
+      const [added] = await pool.query<RowDataPacket[]>(`${SELECT} WHERE id IN (?)`, [values.map((v) => v[0])]);
+      void notifyHolidaysAdded(req.actorId, div, added.map((h) => ({ date: h.d as string, name: h.name as string })));
+    }
   } catch (err) { console.error('POST /api/holidays/bulk failed:', err); res.status(500).json({ message: ERR }); }
 });
 

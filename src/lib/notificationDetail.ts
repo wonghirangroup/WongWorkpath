@@ -21,6 +21,7 @@ export const KIND_VISUAL: Record<NotifKind, { Icon: LucideIcon; bg: string; fg: 
 
 export function kindOf(n: Notification): NotifKind {
   const t = `${n.title} ${n.message}`;
+  if (n.title.includes('วันหยุด')) return 'info';
   if (t.includes('ประชุม')) return 'meeting';
   // Project approval requests to executives are not a review result.
   if (/มีโครงการรออนุมัติ|มีคำขอ(ปิด|เปิด)โครงการ/.test(n.title)) return 'info';
@@ -74,6 +75,7 @@ export function buildDetail(
  */
 export function notificationTarget(d: NotifDetail, ctx: { projectTasks: ProjectTaskItem[]; meetings: Meeting[] }): string | null {
   const names = quoted(`${d.n.title} ${d.n.message}`);
+  if (d.n.title.includes('วันหยุด')) return '/calendar'; // ประกาศวันหยุด / ใกล้ถึงวันหยุด
   if (d.kind === 'meeting') {
     const m = ctx.meetings.find((x) => names.includes(x.title) && (!d.n.linkId || x.projectId === d.n.linkId));
     return m ? `/calendar?meeting=${encodeURIComponent(m.id)}` : ctx.meetings.length ? '/calendar' : null;
