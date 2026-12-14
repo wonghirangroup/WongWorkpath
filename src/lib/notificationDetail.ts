@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { AlertTriangle, CalendarClock, CheckCircle2, ClipboardList, RotateCcw, Search, UserPlus, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, CalendarClock, CalendarDays, CheckCircle2, ClipboardList, RotateCcw, Search, UserPlus, type LucideIcon } from 'lucide-react';
 import { Employee, LinkedDoc, Meeting, Notification } from '../types';
 import { ProjectRow, ProjectTaskItem } from '../components/projectBoard/types';
 
@@ -7,7 +7,7 @@ import { ProjectRow, ProjectTaskItem } from '../components/projectBoard/types';
 // The server only stores title / message / time / project link, so the rest is worked out here from
 // data already loaded: the task named in "…" inside the project, its people and submitted files.
 
-export type NotifKind = 'review' | 'revise' | 'due' | 'assign' | 'approved' | 'meeting' | 'info';
+export type NotifKind = 'review' | 'revise' | 'due' | 'assign' | 'approved' | 'meeting' | 'holiday' | 'info';
 
 export const KIND_VISUAL: Record<NotifKind, { Icon: LucideIcon; bg: string; fg: string; channel: string }> = {
   review: { Icon: Search, bg: '#F1F5F9', fg: '#475569', channel: 'ส่งงานในระบบ' },
@@ -16,12 +16,13 @@ export const KIND_VISUAL: Record<NotifKind, { Icon: LucideIcon; bg: string; fg: 
   assign: { Icon: UserPlus, bg: '#EFF6FF', fg: '#2563EB', channel: 'มอบหมายงาน' },
   approved: { Icon: CheckCircle2, bg: '#ECFDF3', fg: '#15803D', channel: 'ผลการตรวจงาน' },
   meeting: { Icon: CalendarClock, bg: '#EFF6FF', fg: '#2563EB', channel: 'นัดประชุม' },
+  holiday: { Icon: CalendarDays, bg: '#FEF2F2', fg: '#DC2626', channel: 'วันหยุด' },
   info: { Icon: ClipboardList, bg: '#F1F5F9', fg: '#475569', channel: 'แจ้งเตือนอัตโนมัติ' },
 };
 
 export function kindOf(n: Notification): NotifKind {
   const t = `${n.title} ${n.message}`;
-  if (n.title.includes('วันหยุด')) return 'info';
+  if (n.title.includes('วันหยุด')) return 'holiday';
   if (t.includes('ประชุม')) return 'meeting';
   // Project approval requests to executives are not a review result.
   if (/มีโครงการรออนุมัติ|มีคำขอ(ปิด|เปิด)โครงการ/.test(n.title)) return 'info';

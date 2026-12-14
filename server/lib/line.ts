@@ -92,8 +92,9 @@ const HEADER_BY_TITLE: Record<string, [string, string?]> = {
   'มีคำขอปิดโครงการ': ['มีคำขอปิดโครงการ'],
   'แอดมินตอบข้อความของคุณแล้ว': ['แอดมินตอบกลับแล้ว'],
   'มีคำขอเปิดโครงการอีกครั้ง': ['มีคำขอเปิดโครงการอีกครั้ง'],
-  'ประกาศวันหยุด': ['ประกาศวันหยุด'],
-  'ใกล้ถึงวันหยุด': ['ใกล้ถึงวันหยุด'],
+  // วันหยุด = แดงแบบวันหยุดในปฏิทิน (ผู้ใช้ 14 ธ.ค. 2569)
+  'ประกาศวันหยุด': ['ประกาศวันหยุด', '#DC2626'],
+  'ใกล้ถึงวันหยุด': ['ใกล้ถึงวันหยุด', '#DC2626'],
 };
 
 /**
@@ -280,7 +281,8 @@ async function senderName(actorId: string | null | undefined, targetId: string):
  * Called right after a notification row is written. Fire-and-forget: `void sendLineForNotification(...)`.
  * The link opens that notification on the site, which knows where it points (task / project / meeting).
  */
-export async function sendLineForNotification(n: { id: string; targetEmployeeId: string; title: string; message: string; category?: string | null; actorId?: string | null }): Promise<void> {
+// `lineText` = send this plain LINE text instead of the card (ประกาศจากแอดมิน, ผู้ใช้ 14 ธ.ค. 2569: แบบข้อความประกาศธรรมดา).
+export async function sendLineForNotification(n: { id: string; targetEmployeeId: string; title: string; message: string; category?: string | null; actorId?: string | null; lineText?: string }): Promise<void> {
   if (!notifyAllowed(n.targetEmployeeId)) return; // โหมดทดสอบแจ้งเตือน (db.ts)
   try {
     if (!lineConfigured()) return;
@@ -288,6 +290,7 @@ export async function sendLineForNotification(n: { id: string; targetEmployeeId:
     if (!topic) return;
     const [[emp]] = await pool.query<RowDataPacket[]>('SELECT line_user_id, line_muted_topics FROM employee WHERE id = ?', [n.targetEmployeeId]);
     if (!emp?.line_user_id || parseMutedTopics(emp.line_muted_topics).includes(topic)) return;
+    if (n.lineText) { await pushLineMessages(emp.line_user_id, [{ type: 'text', text: n.lineText.slice(0, 4900) }]); return; }
     const url = notificationLink(n.id);
     const buttons = topic === 'meeting'
       ? await meetingButtons(n.title, n.message, n.targetEmployeeId, url)

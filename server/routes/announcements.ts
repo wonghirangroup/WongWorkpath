@@ -57,7 +57,7 @@ announcementsRouter.post('/', async (req, res) => {
       const nid = newId('notif');
       await pool.query(`INSERT INTO notification (id, target_employee_id, title, message, type, category, is_read, created_at) VALUES (?, ?, ?, ?, 'info', NULL, FALSE, ?)`,
         [nid, p.id, ANNOUNCEMENT_TITLE, message, now]);
-      if (sendLine) void sendLineForNotification({ id: nid, targetEmployeeId: p.id as string, title: ANNOUNCEMENT_TITLE, message, category: null, actorId: req.actorId });
+      if (sendLine) void sendLineForNotification({ id: nid, targetEmployeeId: p.id as string, title: ANNOUNCEMENT_TITLE, message, category: null, actorId: req.actorId, lineText: `📢 ${title}\n\n${body}` });
     }
     const [[row]] = await pool.query<RowDataPacket[]>(`${SELECT} WHERE id = ?`, [id]);
     res.status(201).json(toDto(row));
