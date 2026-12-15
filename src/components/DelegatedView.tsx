@@ -11,6 +11,8 @@ import EmployeeAvatar from './EmployeeAvatar';
 import Dropdown from './Dropdown';
 import { PageEnter } from './Motion';
 import { BTN_PRI, CARD, CARD_H, CARD_TITLE, LINK, PILL, TONE } from './ui/wp';
+import RedCount from './ui/RedCount';
+import { isPendingReceived } from '../lib/pendingWork';
 
 // งานที่ฉันมอบหมาย (ผู้ใช้ 11 ธ.ค. 2569): anyone can hand a task to anyone (same or another ฝ่าย) — the one who
 // handed it out wants to see where it is now. A menu of its own for everyone + a short card on หน้าของฉัน.
@@ -161,6 +163,8 @@ export default function DelegatedView() {
     return !q.trim() || t.title.toLowerCase().includes(q.trim().toLowerCase());
   });
 
+  // red งานค้าง on มอบหมายให้ฉัน — handed to me, not started yet (same rule as the sidebar badge, ผู้ใช้ 2569-12-15)
+  const receivedPending = currentUser ? projectTasks.filter((t) => isPendingReceived(t, currentUser.id)).length : 0;
   const stats: [string, number, keyof typeof TONE][] = [
     ['ยังไม่เสร็จ', count.open, 'work'], ['เลยกำหนด', count.late, 'late'], ['รอตรวจ', count.review, 'review'], ['เสร็จแล้ว', count.done, 'done'],
   ];
@@ -186,7 +190,7 @@ export default function DelegatedView() {
           <div role="tablist" aria-label="ทิศทาง" className="grid grid-cols-2 gap-1 p-1 rounded-[11px] bg-soft border border-line sm:w-80 max-sm:flex-1 max-sm:min-w-0">
             {([[false, 'ฉันมอบหมาย'], [true, 'มอบหมายให้ฉัน']] as const).map(([v, l]) => (
               <button key={l} type="button" role="tab" aria-selected={received === v} onClick={() => { setReceived(v); setTab('open'); setWho('all'); }}
-                className={`h-8 rounded-lg text-[13px] font-semibold transition-colors ${received === v ? 'bg-white text-brand-ink shadow-[0_1px_3px_rgba(11,27,54,.12)]' : 'text-ink-2 hover:text-ink cursor-pointer'}`}>{l}</button>
+                className={`h-8 inline-flex items-center justify-center gap-1.5 rounded-lg text-[13px] font-semibold transition-colors ${received === v ? 'bg-white text-brand-ink shadow-[0_1px_3px_rgba(11,27,54,.12)]' : 'text-ink-2 hover:text-ink cursor-pointer'}`}>{l}{v && <RedCount n={receivedPending} label={`ยังไม่เริ่ม ${receivedPending} งาน`} />}</button>
             ))}
           </div>
           {!received && <button type="button" aria-label="มอบหมายงานใหม่" className={`${BTN_PRI} max-sm:w-10 max-sm:px-0 max-sm:justify-center shrink-0`} onClick={() => openStandaloneTask()}><Send size={15} /> <span className="max-sm:hidden">มอบหมายงานใหม่</span></button>}

@@ -12,8 +12,7 @@ import CreateChooser from './CreateChooser';
 import { useAppData } from '../../context/AppDataContext';
 import { canAccessNavItem, canManageEmployees } from '../../lib/permissions';
 import { buildApprovalQueue } from '../../lib/approvalQueue';
-import { isDueSoon, isOverdue, needsRevision, todayISO } from '../../lib/myWork';
-import { workflowStep } from '../../lib/taskWorkflow';
+import { isPendingMeeting, isPendingReceived, isPendingTask } from '../../lib/pendingWork';
 import { fetchSupportTickets } from '../../lib/api';
 import LogoutConfirmModal from './LogoutConfirmModal';
 import InstallAppButton from './InstallAppButton';
@@ -102,20 +101,11 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
   const badges = useMemo<Record<string, number>>(() => {
     if (!currentUser) return {};
     const me = currentUser.id;
-    const mine = projectTasks.filter((t) => t.assigneeEmployeeIds.includes(me));
-    const urgent = mine.filter((t) => isOverdue(t) || isDueSoon(t) || needsRevision(t)).length;
-    const toReview = isExec ? 0 : projectTasks.filter((t) => t.status === 'review' && (t.reviewerEmployeeIds ?? []).includes(me) && workflowStep(t).step !== 3).length;
-    const today = todayISO();
     const now = new Date(clock);
-    const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    const meetingsLeft = meetings.filter((m) => m.status !== 'cancelled' && m.date === today && m.startTime > hhmm
-      && (m.attendeeIds.includes(me) || m.createdBy === me)).length;
     return {
-      tasks: urgent + toReview,
-      // same rule as receivedTasks() in DelegatedView (not imported, so that page stays out of the main bundle)
-      delegated: mine.filter((t) => t.status === 'todo' && !t.acceptedAt
-        && ((t.creatorEmployeeId && t.creatorEmployeeId !== me) || (t.fromExecutiveId && t.fromExecutiveId !== me))).length,
-      calendar: meetingsLeft,
+      tasks: projectTasks.filter((t) => isPendingTask(t, me, isExec)).length,
+      delegated: projectTasks.filter((t) => isPendingReceived(t, me)).length,
+      calendar: meetings.filter((m) => isPendingMeeting(m, me, now)).length,
       inbox: inboxWaiting,
       ...(isExec ? { approvals: buildApprovalQueue(projectTasks, projects, me, employees.filter((e) => e.accountType === 'executive').map((e) => e.id), projectRequests).length } : {}),
     };

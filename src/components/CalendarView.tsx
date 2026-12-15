@@ -16,6 +16,8 @@ import CancelMeetingModal from './projectBoard/CancelMeetingModal';
 import MeetingDetailModal from './projectBoard/MeetingDetailModal';
 import { BTN, BTN_PRI, BTN_SM, CARD, CARD_H, CARD_SUB, CARD_TITLE, LINK } from './ui/wp';
 import EmployeeAvatar from './EmployeeAvatar';
+import RedCount from './ui/RedCount';
+import { isPendingMeeting } from '../lib/pendingWork';
 
 // ปฏิทินและตารางเวลา — exactly the mockup (2569-11-24): a month grid (meetings / task due dates /
 // project end dates) on the left; on the right the picked day's items and "งานใกล้ถึงกำหนด" (next 7
@@ -49,6 +51,8 @@ export default function CalendarView() {
   const me = currentUser?.id ?? '';
   const isExec = currentUser?.accountType === 'executive';
   const today = todayISO();
+  // red count on today's cell: my meetings today not started yet (same rule as the sidebar badge, ผู้ใช้ 2569-12-15)
+  const meetingsLeft = me ? meetings.filter((m) => isPendingMeeting(m, me)).length : 0;
   const [month, setMonth] = useState(today.slice(0, 7));
   const [selDay, setSelDay] = useState(today);
   const [scheduling, setScheduling] = useState(false);
@@ -200,6 +204,7 @@ export default function CalendarView() {
                   {isSel && <motion.span initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="absolute -inset-px rounded-xl border border-[#A9C4F5] bg-white shadow-[0_0_0_3px_rgba(0,102,255,.10)]" />}
                   {hol && !isSel && <span aria-hidden className={`absolute -inset-px rounded-xl border border-[#FBD5D5] bg-[#FEF5F5] ${out ? 'opacity-50' : ''}`} />}
                   <span className={`relative tabular-nums text-[12px] font-semibold w-6 h-6 grid place-items-center rounded-full ${isToday ? 'bg-brand-ink text-white' : hol ? 'text-[#B42318]' : out ? 'text-ink-3 opacity-55' : 'text-ink-2'}`}>{dateOf(iso).getDate()}</span>
+                  {isToday && <RedCount n={meetingsLeft} label={`ประชุมวันนี้ที่ยังไม่ถึงเวลา ${meetingsLeft} นัด`} className="absolute top-1 right-1 sm:top-[7px] sm:right-[7px] max-sm:min-w-4 max-sm:h-4 max-sm:text-[10px]" />}
                   {hol && <span className={`relative hidden sm:block text-[10.5px] leading-[1.5] font-medium px-2 rounded-full truncate bg-[#FEE4E2] text-[#B42318] ${out ? 'opacity-50' : ''}`}>{hol}</span>}
                   {its.slice(0, hol ? 1 : 2).map((e) => (
                     <span key={e.key} className={`relative hidden sm:block text-[10.5px] leading-[1.5] font-medium px-2 rounded-full truncate ${out ? 'opacity-50' : ''}`} style={{ backgroundColor: KIND_STYLE[e.kind].bg, color: KIND_STYLE[e.kind].fg }}>{e.title}</span>

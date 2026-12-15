@@ -24,6 +24,8 @@ import ProjectOverview, { OVERVIEW_ITEMS, OverviewKey, matchesOverview } from '.
 import ProjectFilterMenu, { OTHER_FILTERS, SortBy } from './ProjectFilterMenu';
 import ProjectTable from './ProjectTable';
 import ProjectCard from './ProjectCard';
+import RedCount from '../ui/RedCount';
+import { usePendingTasks } from '../../lib/usePendingWork';
 import ProjectDetail from './ProjectDetail';
 import NewProjectWizard from './NewProjectWizard';
 import Tooltip from '../Tooltip';
@@ -240,6 +242,7 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
     () => myAssignedTasks(projectTasks, scope === 'all' ? null : currentUserId, search, projectById).length,
     [projectTasks, currentUserId, search, projectById, scope]
   );
+  const pending = usePendingTasks(); // red งานค้าง on the view tabs (ผู้ใช้ 2569-12-15)
   const isMyTasks = filter === MY_TASKS;
   const isRoutines = filter === ROUTINES;
   const isPrivate = filter === PRIVATE_TASKS || isRoutines; // both hide the project toolbar
@@ -390,6 +393,8 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
                 {on && <motion.span layoutId="board-view" className="absolute inset-0 rounded-lg bg-white shadow-[0_1px_2px_rgba(16,24,40,.12)]" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
                 <Icon size={15} className="relative" /><span className="relative">{label}</span>
                 {tasksView && <span className="relative ml-0.5 rounded-full bg-soft px-1.5 text-[11px] tabular-nums max-sm:absolute max-sm:top-1 max-sm:right-1.5 max-sm:ml-0 max-sm:px-1 max-sm:text-[10px] max-sm:leading-4">{myTaskCount}</span>}
+                {(() => { const n = view === 'all' ? pending.inProjects : view === MY_TASKS ? pending.loose : view === PRIVATE_TASKS ? pending.priv : 0;
+                  return <RedCount n={n} label={`งานค้างของคุณ ${n} งาน`} className="relative ml-0.5 max-sm:absolute max-sm:top-0.5 max-sm:left-1 max-sm:ml-0 max-sm:min-w-4 max-sm:h-4 max-sm:text-[10px]" />; })()}
               </button>
             );
           })}

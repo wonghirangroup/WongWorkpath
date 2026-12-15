@@ -40,6 +40,8 @@ import DeleteRequestModal, { DeleteRequestTarget } from './DeleteRequestModal';
 import { CompanyTags } from '../ui/CompanyTags';
 import ProjectSettingsModal from './ProjectSettingsModal';
 import MoveTaskDialog from './MoveTaskDialog';
+import RedCount from '../ui/RedCount';
+import { isPendingMeeting, isPendingTask } from '../../lib/pendingWork';
 import { PriorityBadge } from './PriorityPicker';
 
 type DetailTab = 'overview' | 'tasks' | 'team' | 'meetings' | 'phase' | 'timeline';
@@ -169,6 +171,16 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
   const [isAddOwnerOpen, setIsAddOwnerOpen] = useState(false);
   const [taskFilter, setTaskFilter] = useState<TaskFilter>('all');
   const { handleProjectApproval, setDocCurrentFolderId, currentUser, projectTasks: allTasks } = useAppData();
+  // red งานค้าง on the งาน / การประชุม tabs — same rules as the sidebar badge (ผู้ใช้ 2569-12-15)
+  const tabPending = useMemo<Partial<Record<DetailTab, number>>>(() => {
+    const me = currentUser?.id ?? '';
+    if (!me) return {};
+    const exec = currentUser?.accountType === 'executive';
+    return {
+      tasks: tasks.filter((t) => isPendingTask(t, me, exec)).length,
+      meetings: meetings.filter((m) => m.projectId === row.id && isPendingMeeting(m, me)).length,
+    };
+  }, [tasks, meetings, row.id, currentUser]);
   const isSuper = currentUser?.accountType === 'superadmin';
   // Short notice above the tabs (project requests, delete-request clash, …).
   const [handoffNotice, setHandoffNotice] = useState('');
@@ -586,7 +598,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
           onChange={(e) => setTab(e.target.value as typeof tab)}
           className="sm:hidden min-w-0 flex-1 h-10 pl-3 pr-1 rounded-xl border border-slate-200 bg-white text-[13px] font-semibold text-[#272220] focus:outline-none focus:border-[#0066FF]"
         >
-          {TABS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+          {TABS.map((t) => <option key={t.value} value={t.value}>{t.label}{tabPending[t.value] ? ` (ค้าง ${tabPending[t.value]})` : ''}</option>)}
         </select>
         <div role="tablist" aria-label="ส่วนของโครงการ" className="hidden sm:flex items-center gap-1 flex-1 min-w-0 border-b border-line overflow-x-auto scrollbar-none">
           {TABS.map((t) => {
@@ -605,6 +617,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
               >
                 <Icon size={15} />
                 {t.label}
+                <RedCount n={tabPending[t.value] ?? 0} label={`ค้างของคุณ ${tabPending[t.value]}`} />
                 {active && <motion.span layoutId="detail-tab" className="absolute left-2.5 right-2.5 -bottom-px h-0.5 rounded bg-brand" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
               </button>
             );

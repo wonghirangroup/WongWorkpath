@@ -11,6 +11,8 @@ import PeopleCell from './PeopleCell';
 import ProgressBar from '../dashboard/ProgressBar';
 import { isProjectOverdue } from './ProjectOverview';
 import { CompanyTags } from '../ui/CompanyTags';
+import RedCount from '../ui/RedCount';
+import { usePendingTasks } from '../../lib/usePendingWork';
 import TemplateBadge from './TemplateBadge';
 
 interface ProjectTableProps {
@@ -37,6 +39,7 @@ export function StatusPill({ status, late, plain = false }: { status: string; la
 // SYNCZAG mockup (2569-11-26): the whole row opens the project — no "ดูรายละเอียด" column.
 // Rendered bare: ProjectBoard wraps it in the same card as the tabs and toolbar.
 export default function ProjectTable({ rows, employees, onViewDetail, canDelete, onDelete }: ProjectTableProps) {
+  const pending = usePendingTasks().byProject; // red งานค้าง per project (ผู้ใช้ 2569-12-15)
   // ตั้งค่าโครงการ (ผู้บริหาร) — the gear beside the delete button.
   const { currentUser } = useAppData();
   const isExec = currentUser?.accountType === 'executive';
@@ -55,7 +58,7 @@ export default function ProjectTable({ rows, employees, onViewDetail, canDelete,
             <button type="button" onClick={() => onViewDetail(row)} className="w-full text-left px-4 py-3 flex items-center gap-3 active:bg-soft cursor-pointer">
               <span className="min-w-0 flex-1">
                 <span className="block text-[11px] text-ink-3 tabular-nums">{row.code}</span>
-                <span className="block text-sm font-semibold text-ink truncate">{row.title}</span>
+                <span className="flex items-center gap-1.5 min-w-0"><span className="text-sm font-semibold text-ink truncate">{row.title}</span><RedCount n={pending.get(row.id) ?? 0} label={`งานค้างของคุณ ${pending.get(row.id)} งาน`} className="shrink-0" /></span>
                 <span className="mt-1 flex flex-wrap items-center gap-1"><StatusPill status={row.status} late={isProjectOverdue(row)} /><CompanyTags ids={row.companyIds} /></span>
               </span>
               <ChevronRight size={16} className="text-ink-3 shrink-0" />
@@ -104,7 +107,7 @@ export default function ProjectTable({ rows, employees, onViewDetail, canDelete,
                   <td className="pl-5 pr-3 py-3.5 text-[12px] text-ink-3 whitespace-nowrap tabular-nums">{row.code}</td>
                   <td className="px-3 py-3.5 text-center">
                     <Tooltip content={row.description || undefined}>
-                      <span className="block max-w-full truncate text-[13px] font-semibold text-ink group-hover:text-brand-ink">{row.title}</span>
+                      <span className="inline-flex items-center justify-center gap-1.5 max-w-full"><span className="truncate text-[13px] font-semibold text-ink group-hover:text-brand-ink">{row.title}</span><RedCount n={pending.get(row.id) ?? 0} label={`งานค้างของคุณ ${pending.get(row.id)} งาน`} className="shrink-0" /></span>
                     </Tooltip>
                     {row.department && <span className="block text-[12px] text-ink-3 truncate">{row.department}</span>}
                   </td>

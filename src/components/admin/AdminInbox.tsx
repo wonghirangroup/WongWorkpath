@@ -4,6 +4,7 @@ import { ChevronRight, Inbox } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
 import { areaLabel, categoryOf, TicketImages } from '../settings/supportShared';
 import { closeSupportTicket, fetchSupportTickets, replySupportTicket, SupportTicket } from '../../lib/api';
+import RedCount from '../ui/RedCount';
 import { formatThaiDateTimeShort } from '../../lib/datetime';
 import EmployeeAvatar from '../EmployeeAvatar';
 import { CARD, CARD_H, CARD_TITLE, LINK } from '../ui/wp';
@@ -58,7 +59,7 @@ export default function AdminInbox({ pendingEdits = 0, onOpenEdits, onWaiting, f
           {FILTERS.map((f) => (
             <button key={f.v} type="button" role="tab" aria-selected={filter === f.v} onClick={() => { setFilter(f.v); setOpenId(null); }}
               className={`-mb-px py-2.5 border-b-2 text-[13px] cursor-pointer ${filter === f.v ? 'border-brand text-ink font-semibold' : 'border-transparent text-ink-3 hover:text-ink'}`}>
-              {f.l} <span className="tabular-nums font-normal text-ink-3">{counts[f.v]}</span>
+              {f.l} {f.v === 'open' && counts.open > 0 ? <RedCount n={counts.open} label={`รอตอบ ${counts.open}`} className="ml-0.5" /> : <span className="tabular-nums font-normal text-ink-3">{counts[f.v]}</span>}
             </button>
           ))}
         </div>
