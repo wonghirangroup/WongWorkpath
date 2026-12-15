@@ -8,9 +8,28 @@ import { cardFactsFor, type CardFacts } from './lineCard.ts';
 // Never blocks or breaks the request that created the notification: every failure is logged and swallowed.
 
 // Topics the user picked (ผู้ใช้เลือก 3 ธ.ค.). "มีคนส่งงาน" = to_review seen from the reviewer's side.
-export const LINE_TOPICS = ['new_task', 'sent_back', 'to_review', 'approved', 'meeting', 'deadline', 'comment', 'project_added', 'project_approval', 'announcement', 'support'] as const;
+export const LINE_TOPICS = ['new_task', 'sent_back', 'to_review', 'approved', 'meeting', 'deadline', 'comment', 'project_added', 'project_approval', 'announcement', 'support', 'task_update'] as const;
 export type LineTopic = (typeof LINE_TOPICS)[number];
 export const isLineTopic = (v: unknown): v is LineTopic => typeof v === 'string' && (LINE_TOPICS as readonly string[]).includes(v);
+
+// 15 ธ.ค.: titles added to LINE after the check — [topic, card header (the title itself unless given)].
+const EXTRA: Record<string, [LineTopic, string?]> = {
+  // ผลที่ไม่ผ่าน → ส่งกลับ (ส้ม)
+  'โครงการถูกตีกลับ': ['sent_back'], 'ไม่อนุมัติเลื่อนกำหนดส่ง': ['sent_back'], 'ไม่อนุมัติคืนงาน': ['sent_back'],
+  'คำขอของคุณไม่ได้รับการอนุมัติ': ['sent_back'], 'ยังไม่อนุมัติปิดโครงการ': ['sent_back'], 'ไม่อนุมัติเปิดโครงการอีกครั้ง': ['sent_back'],
+  // ผ่าน / เรียบร้อย (เขียว)
+  'อนุมัติปิดโครงการแล้ว': ['approved'], 'อนุมัติเปิดโครงการอีกครั้ง': ['approved'], 'ปิดโครงการแล้ว': ['approved'],
+  'เปิดโครงการอีกครั้ง': ['approved'], 'โครงการเริ่มแล้ว': ['approved'], 'หัวหน้ารับทราบงานแล้ว': ['approved'],
+  'ผู้บริหารรับทราบงานแล้ว': ['approved'], 'หัวหน้ารับงานแล้ว': ['approved'], 'งานถูกกู้คืน': ['approved'],
+  // รอคุณตัดสินใจ (น้ำเงิน)
+  'มีคำขอเลื่อนกำหนดส่ง': ['to_review', 'มีคำขอเลื่อนกำหนดส่ง'], 'มีคำขอคืนงาน': ['to_review'], 'มีคำขอแก้ไขรออนุมัติ': ['to_review'],
+  'มีคำขอลบรออนุมัติ': ['to_review'], 'มีคำขอเปลี่ยนชื่อรออนุมัติ': ['to_review'],
+  // งาน/โครงการของคุณมีการเปลี่ยนแปลง (หัวข้อใหม่)
+  'งานถูกลบ': ['task_update'], 'งานถูกโอนให้คนอื่น': ['task_update'], 'มีการแก้ไข': ['task_update'], 'มีการลบ': ['task_update'],
+  'งานของคุณเป็นงานสำคัญ': ['task_update'], 'งานติดปัญหา': ['task_update'], 'กำหนดส่งงานเปลี่ยน': ['task_update'],
+  // นัดประชุม (ตามหมวด meeting อยู่แล้ว · ใส่ไว้ให้หัวการ์ดตรงเรื่อง)
+  'นัดประชุมมีการเปลี่ยนแปลง': ['meeting'], 'คุณถูกเอาออกจากนัดประชุม': ['meeting'],
+};
 
 // Which notification is which topic — by its title (all titles are written by this codebase), then by category.
 // Anything not listed stays web-only.
@@ -28,9 +47,13 @@ const BY_TITLE: Record<string, LineTopic> = {
   // ประกาศ / ข้อความถึงแอดมิน (065)
   'ประกาศจากแอดมิน': 'announcement', 'ประกาศวันหยุด': 'announcement', 'ใกล้ถึงวันหยุด': 'announcement', 'มีข้อความถึงแอดมิน': 'support', 'แอดมินตอบข้อความของคุณแล้ว': 'support',
   'มีโครงการรออนุมัติ': 'project_approval', 'มีคำขอปิดโครงการ': 'project_approval', 'มีคำขอเปิดโครงการอีกครั้ง': 'project_approval',
+  // ตรวจแจ้งเตือนครบทุกเรื่อง (ผู้ใช้ 15 ธ.ค.): titles that used to stay web-only now reach LINE too.
+  ...Object.fromEntries(Object.entries(EXTRA).map(([t, [topic]]) => [t, topic])),
 };
 export function lineTopicOf(title: string, category: string | null | undefined): LineTopic | null {
-  return BY_TITLE[title.trim()] ?? (category === 'meeting' ? 'meeting' : category === 'deadline' ? 'deadline' : null);
+  const t = title.trim();
+  if (/^(ปิด|เริ่ม) Phase \d+ แล้ว$/.test(t)) return 'task_update';
+  return BY_TITLE[t] ?? (category === 'meeting' ? 'meeting' : category === 'deadline' ? 'deadline' : null);
 }
 
 export const lineConfigured = () => !!process.env.LINE_MESSAGING_ACCESS_TOKEN;
@@ -76,11 +99,15 @@ const STYLE: Record<LineTopic, { color: string; header: string; button: string }
   project_approval: { color: '#0066FF', header: 'มีโครงการรอคุณอนุมัติ', button: 'ดูรายละเอียด' },
   announcement: { color: '#0E7490', header: 'ประกาศจากแอดมิน', button: 'ดูรายละเอียด' },
   support: { color: '#475569', header: 'ข้อความถึงแอดมิน', button: 'ดูรายละเอียด' },
+  task_update: { color: '#334155', header: 'งานของคุณมีการเปลี่ยนแปลง', button: 'ดูรายละเอียด' },
 };
 // A few titles say something more precise than their topic's default header.
 const HEADER_BY_TITLE: Record<string, [string, string?]> = {
   'งานเลยกำหนดส่งแล้ว': ['เลยกำหนดส่งแล้ว', '#C92A2A'],
   'มีงานรออนุมัติ': ['มีงานรอคุณอนุมัติ'],
+  'มีงานใหม่รอคุณรับทราบ': ['มีงานรอคุณรับทราบ'], 'มีงานขอรับทราบอีกครั้ง': ['มีงานขอรับทราบอีกครั้ง'], 'มีงานรออนุมัติก่อนเริ่ม': ['มีงานรอคุณอนุมัติก่อนเริ่ม'],
+  'ผู้ส่งดึงงานคืน': ['ผู้ส่งดึงงานคืนไปแก้ไข'],
+  'ย้ายงานเข้าโครงการแล้ว': ['ย้ายงานเข้าโครงการแล้ว'], 'ไม่อนุมัติย้ายงานเข้าโครงการ': ['ไม่อนุมัติย้ายงานเข้าโครงการ'], 'งานของคุณผ่านแล้ว': ['งานผ่านแล้ว · ส่งต่อฝ่ายถัดไป'], 'คำขอของคุณได้รับการอนุมัติแล้ว': ['คำขอของคุณได้รับการอนุมัติแล้ว'], 'อนุมัติเลื่อนกำหนดส่งแล้ว': ['อนุมัติเลื่อนกำหนดส่งแล้ว'], 'มีคำขอย้ายงานเข้าโครงการ': ['มีคำขอย้ายงานเข้าโครงการ'], 'โครงการใกล้สิ้นสุด': ['โครงการใกล้สิ้นสุด'],
   'บันทึกการประชุม': ['บันทึกการประชุม'],
   'การประชุมถูกยกเลิก': ['การประชุมถูกยกเลิก'],
   'โครงการได้รับอนุมัติแล้ว': ['โครงการได้รับอนุมัติแล้ว'],
@@ -102,7 +129,8 @@ const HEADER_BY_TITLE: Record<string, [string, string?]> = {
  * — or, for system reminders with no sender, the task/meeting name · the detail · one button.
  */
 export function buildNotificationFlex(topic: LineTopic, title: string, message: string, url: string, sender?: string | null, buttons?: CardButton[], facts?: CardFacts | null) {
-  const [header, override] = HEADER_BY_TITLE[title.trim()] ?? [STYLE[topic].header];
+  const t = title.trim();
+  const [header, override] = HEADER_BY_TITLE[t] ?? (EXTRA[t] ? [EXTRA[t][1] ?? t] : /^(ปิด|เริ่ม) Phase/.test(t) ? [t] : [STYLE[topic].header]);
   const color = override ?? STYLE[topic].color;
   // The thing it's about — the first "quoted" name in the message (งาน "…", การประชุม "…"), else the title.
   const quoted = /"([^"]{1,120})"/.exec(message)?.[1];

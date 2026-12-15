@@ -1070,6 +1070,19 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         .forEach((empId) => pushNotification({ ...payload, targetEmployeeId: empId }));
     };
 
+    // ตรวจแจ้งเตือนครบ (ผู้ใช้ 15 ธ.ค.): an edit that adds/removes the doer or moves the due date tells the people involved.
+    if (before) {
+      const was = before.assigneeEmployeeIds ?? [];
+      const now = updated.assigneeEmployeeIds ?? [];
+      const link = updated.projectId ? { linkType: 'project' as const, linkId: updated.projectId } : {};
+      const inProject = projectTitle ? ` ในโครงการ ${projectTitle}` : '';
+      notifyEach(now.filter((x) => !was.includes(x)), { title: 'ได้รับมอบหมายงานใหม่', category: 'assignment', type: 'info', message: `คุณได้รับมอบหมายงาน "${updated.title}"${inProject}`, ...link });
+      notifyEach(was.filter((x) => !now.includes(x)), { title: 'งานถูกโอนให้คนอื่น', category: 'assignment', type: 'info', message: `คุณไม่ได้รับผิดชอบงาน "${updated.title}"${inProject} แล้ว`, ...link });
+      if ((before.dueDateISO ?? null) !== (updated.dueDateISO ?? null) && updated.status !== 'done') {
+        notifyEach(now.filter((x) => was.includes(x)), { title: 'กำหนดส่งงานเปลี่ยน', category: 'deadline', type: 'info', message: `งาน "${updated.title}"${inProject} กำหนดส่งใหม่ ${updated.dueDate ?? 'ไม่มีกำหนดส่ง'}`, ...link });
+      }
+    }
+
     // Submitted for review — the reviewers are the ones who need to act next.
     if (updates.status === 'review' && before?.status !== 'review') {
       notifyEach(updated.reviewerEmployeeIds, {
@@ -1591,6 +1604,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   };
 
   const handleUpdateMeeting = async (id: string, updates: MeetingUpdate, reason?: string) => {
+    const before = meetings.find((m) => m.id === id);
     const updated = mergeMeetingSave(await updateMeetingRemote(id, updates));
     const following = updates.scope === 'following' && !!updated.seriesId;
     if (reason) {
@@ -1614,6 +1628,22 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             linkId: updated.projectId,
           });
         });
+    } else if (before && updated.status !== 'cancelled') {
+      // ตรวจแจ้งเตือนครบ (ผู้ใช้ 15 ธ.ค.): moved / new place → everyone still in it · added → มีนัดประชุมใหม่ · taken off → told.
+      const link = updated.projectId ? { linkType: 'project' as const, linkId: updated.projectId } : {};
+      const notMe = (ids: string[]) => ids.filter((x) => x !== currentUser?.id);
+      const when = `${following ? `ตั้งแต่วันที่ ${formatThaiDateShort(updated.date)}` : `วันที่ ${formatThaiDateShort(updated.date)}`} เวลา ${updated.startTime}`;
+      const added = updated.attendeeIds.filter((x) => !before.attendeeIds.includes(x));
+      const removed = before.attendeeIds.filter((x) => !updated.attendeeIds.includes(x));
+      const stayed = [...new Set([...updated.attendeeIds.filter((x) => before.attendeeIds.includes(x)), ...(updated.createdBy ? [updated.createdBy] : [])])];
+      const moved = before.date !== updated.date || before.startTime !== updated.startTime || (before.endTime ?? '') !== (updated.endTime ?? '');
+      const placeChanged = (before.location ?? '') !== (updated.location ?? '') || (before.meetingLink ?? '') !== (updated.meetingLink ?? '');
+      if (moved || placeChanged) {
+        const what = [moved && `เปลี่ยนเป็น${when}`, placeChanged && (updated.meetingLink ? 'ประชุมออนไลน์' : updated.location ? `สถานที่ ${updated.location}` : 'เปลี่ยนสถานที่')].filter(Boolean).join(' · ');
+        notMe(stayed).forEach((x) => pushNotification({ targetEmployeeId: x, title: 'นัดประชุมมีการเปลี่ยนแปลง', category: 'meeting', type: 'warning', message: `"${updated.title}" ${what}`, ...link }));
+      }
+      notMe(added).forEach((x) => pushNotification({ targetEmployeeId: x, title: 'มีนัดประชุมใหม่', category: 'meeting', type: 'info', message: `"${updated.title}" ${when}`, ...link }));
+      notMe(removed).forEach((x) => pushNotification({ targetEmployeeId: x, title: 'คุณถูกเอาออกจากนัดประชุม', category: 'meeting', type: 'info', message: `"${updated.title}" ${when} · ไม่ต้องเข้าร่วมแล้ว`, ...link }));
     }
   };
 

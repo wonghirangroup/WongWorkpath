@@ -46,8 +46,17 @@ export async function runMeetingReminderScan(only?: string[]): Promise<number> {
     const people = new Set<string>([m.created_by, ...(m.attendee_ids ? JSON.parse(m.attendee_ids) as string[] : [])].filter(Boolean));
     const where = m.meeting_link ? ' · ออนไลน์' : m.location ? ` · ${m.location}` : '';
     const message = `"${m.title}" เริ่ม${untilText(left)} (${m.start_time} น.)${where}`;
+    // Sent already for THIS time? A reminder for lead L is only ever made at or after start−L, so one made before
+    // that was for an earlier date/time the meeting has since moved from (ผู้ใช้ 15 ธ.ค.: เลื่อนนัดแล้วต้องเตือนใหม่).
+    const startMin = minutesOf(`${String(m.date).slice(0, 10)} ${m.start_time}`);
+    const since = new Date((startMin - lead) * 60000).toISOString().slice(0, 19).replace('T', ' ');
     for (const person of people) {
-      const id = `mr_${m.id}_${lead}_${person}`.slice(0, 64);
+      const base = `mr_${m.id}_${lead}_${person}`.slice(0, 60);
+      const [[prev]] = await pool.query<RowDataPacket[]>(
+        `SELECT COUNT(*) n, SUM(created_at >= ?) fresh FROM notification WHERE id = ? OR id LIKE ?`,
+        [since, base, `${base.replace(/[\\%_]/g, '\\$&')}~%`]);
+      if (Number(prev.fresh) > 0) continue;
+      const id = Number(prev.n) ? `${base}~${Number(prev.n)}` : base;
       try {
         await pool.query(
           `INSERT INTO notification (id, target_employee_id, title, message, type, category, link_type, link_id, is_read, created_at)

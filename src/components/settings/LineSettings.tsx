@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { CalendarClock, CalendarDays, CheckCircle2, ClipboardCheck, FolderCheck, FolderPlus, Link2Off, LifeBuoy, Megaphone, MessageSquare, RotateCcw, Send, ThumbsUp, UserPlus } from 'lucide-react';
+import { CalendarClock, CalendarDays, CheckCircle2, ClipboardCheck, FolderCheck, FolderPlus, Link2Off, PencilLine, LifeBuoy, Megaphone, MessageSquare, RotateCcw, Send, ThumbsUp, UserPlus } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { ApiError, fetchLineLoginUrl, fetchLineStatus, LineStatus, LineTopic, saveLineMutedTopics, sendLineTest, unlinkLine } from '../../lib/api';
 import ToggleSwitch from '../ToggleSwitch';
@@ -12,12 +12,13 @@ import { BTN, NOT_READY } from '../ui/wp';
 
 const TOPICS: [LineTopic, string, LucideIcon][] = [
   ['new_task', 'ได้งานใหม่', UserPlus],
-  ['sent_back', 'งานถูกส่งกลับให้แก้ไข', RotateCcw],
-  ['to_review', 'มีคนส่งงาน · รอคุณตรวจ', ClipboardCheck],
-  ['approved', 'งานหรือคำขอได้รับอนุมัติ', ThumbsUp],
+  ['sent_back', 'งานถูกส่งกลับ หรือไม่ได้รับอนุมัติ', RotateCcw],
+  ['to_review', 'มีงานหรือคำขอรอคุณ (ตรวจ รับทราบ อนุมัติ)', ClipboardCheck],
+  ['approved', 'งาน คำขอ หรือโครงการได้รับอนุมัติ', ThumbsUp],
   ['meeting', 'นัดประชุม', CalendarDays],
   ['deadline', 'ใกล้ถึงวันส่งงาน', CalendarClock],
   ['comment', 'มีคนคอมเมนต์ในงาน', MessageSquare],
+  ['task_update', 'งานหรือโครงการของฉันมีการเปลี่ยนแปลง', PencilLine],
   ['project_added', 'ถูกเพิ่มเข้าโครงการ', FolderPlus],
   ['project_approval', 'โครงการรออนุมัติ · ขอปิด/เปิดอีกครั้ง', FolderCheck],
   ['announcement', 'ประกาศจากแอดมิน · วันหยุด', Megaphone],
