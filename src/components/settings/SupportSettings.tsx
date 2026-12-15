@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
-import { CheckCircle2, ImagePlus, MessageSquareReply, X } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ImagePlus, MessageSquareReply, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { fetchSupportTickets, sendSupportTicket, SupportTicket } from '../../lib/api';
 import { formatThaiDateTimeShort } from '../../lib/datetime';
 import { areaLabel, categoryOf, ImageViewer, MAX_SUPPORT_IMAGES, shrinkImage, SUPPORT_AREAS, SUPPORT_CATEGORIES, TicketImages } from './supportShared';
@@ -22,6 +23,8 @@ export default function SupportSettings() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [sentId, setSentId] = useState<string | null>(null);
+  // เรื่องที่เคยแจ้ง: one line each, ดูรายละเอียด drops the message, pictures and reply down (ผู้ใช้ 2569-12-15: ไม่อยากให้เปลืองพื้นที่)
+  const [openId, setOpenId] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => { fetchSupportTickets().then(setList).catch(() => setList([])); }, []);
 
@@ -144,11 +147,11 @@ export default function SupportSettings() {
         {list === null ? <p className="text-[13px] text-ink-3">กำลังโหลด…</p>
           : list.length === 0 ? <p className="rounded-xl bg-soft-2 px-4 py-6 text-center text-[13px] text-ink-3">ยังไม่เคยแจ้งเรื่องถึงแอดมิน</p>
           : (
-            <ul className="space-y-2.5">
+            <ul className="space-y-2">
               {list.map((t) => {
                 const c = categoryOf(t.category); const a = areaLabel(t.area);
                 return (
-                  <li key={t.id} className={`rounded-xl border px-4 py-3.5 space-y-2 ${t.id === sentId ? 'border-brand' : 'border-line'}`}>
+                  <li key={t.id} className={`rounded-xl border px-4 py-3 ${t.id === sentId ? 'border-brand' : 'border-line'}`}>
                     <div className="flex items-start gap-2">
                       <div className="min-w-0 flex-1">
                         <b className="block text-[13.5px] font-semibold text-ink break-words">{t.subject}</b>
@@ -164,14 +167,28 @@ export default function SupportSettings() {
                         ? <span className="shrink-0 rounded-md px-1.5 py-px text-[11px] font-medium bg-soft-2 text-ink-2">รอแอดมินตอบ</span>
                         : <span className="shrink-0 rounded-md px-1.5 py-px text-[11px] font-medium bg-[#E9F7EF] text-[#12753F]">{t.reply ? 'ตอบแล้ว' : 'ปิดแล้ว'}</span>}
                     </div>
-                    <p className="text-[13px] text-ink-2 whitespace-pre-line break-words">{t.body}</p>
-                    <TicketImages id={t.id} count={t.imageCount} />
-                    {t.reply && (
-                      <div className="rounded-xl bg-soft-2 px-3.5 py-2.5">
-                        <p className="flex items-center gap-1.5 text-[12px] font-medium text-ink-3 mb-0.5"><MessageSquareReply size={13} />คำตอบจากแอดมิน{t.repliedAt && <span className="tabular-nums">· {formatThaiDateTimeShort(t.repliedAt)}</span>}</p>
-                        <p className="text-[13px] text-ink whitespace-pre-line break-words">{t.reply}</p>
-                      </div>
-                    )}
+                    <button type="button" aria-expanded={openId === t.id} onClick={() => setOpenId(openId === t.id ? null : t.id)}
+                      className="mt-1.5 inline-flex items-center gap-1 text-[12.5px] font-semibold text-ink-3 hover:text-ink cursor-pointer">
+                      {openId === t.id ? 'ซ่อนรายละเอียด' : t.reply ? 'ดูรายละเอียดและคำตอบ' : 'ดูรายละเอียด'}
+                      <ChevronDown size={14} className={`transition-transform duration-200 ${openId === t.id ? 'rotate-180' : ''}`} />
+                    </button>
+                    <AnimatePresence initial={false}>
+                      {openId === t.id && (
+                        <motion.div key="d" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}
+                          transition={{ duration: 0.22, ease: [0.22, 0.61, 0.36, 1] }} className="overflow-hidden">
+                          <div className="pt-2.5 space-y-2">
+                            <p className="text-[13px] text-ink-2 whitespace-pre-line break-words">{t.body}</p>
+                            <TicketImages id={t.id} count={t.imageCount} />
+                            {t.reply && (
+                              <div className="rounded-xl bg-soft-2 px-3.5 py-2.5">
+                                <p className="flex items-center gap-1.5 text-[12px] font-medium text-ink-3 mb-0.5"><MessageSquareReply size={13} />คำตอบจากแอดมิน{t.repliedAt && <span className="tabular-nums">· {formatThaiDateTimeShort(t.repliedAt)}</span>}</p>
+                                <p className="text-[13px] text-ink whitespace-pre-line break-words">{t.reply}</p>
+                              </div>
+                            )}
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </li>
                 );
               })}

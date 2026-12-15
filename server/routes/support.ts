@@ -57,6 +57,49 @@ supportRouter.get('/', async (req, res) => {
   }
 });
 
+// คำตอบสำเร็จรูป (ผู้ใช้ 2569-12-15): แอดมินกดเลือกข้อความสั้นๆ ใส่ช่องตอบ แก้ได้ก่อนส่ง · แอดมินเพิ่ม/แก้/ลบชุดข้อความเองได้
+// เก็บใน app_setting "support.quick_replies" = JSON string[] (ไม่มี migration) · ยังไม่เคยตั้ง = ชุดตั้งต้น
+const QUICK_KEY = 'support.quick_replies';
+export const DEFAULT_QUICK_REPLIES = [
+  'ได้รับฟีดแบคแล้ว ขอบคุณมากครับ',
+  'แก้ไขเรียบร้อยแล้ว ลองใช้งานอีกครั้งได้เลยครับ',
+  'กำลังตรวจสอบอยู่ จะแจ้งกลับอีกครั้งครับ',
+  'รบกวนส่งรายละเอียดหรือรูปหน้าจอเพิ่มเติมได้ไหมครับ',
+];
+const MAX_QUICK = 12;
+
+async function readQuickReplies(): Promise<string[]> {
+  const [[r]] = await pool.query<RowDataPacket[]>('SELECT v FROM app_setting WHERE k = ?', [QUICK_KEY]);
+  if (!r) return DEFAULT_QUICK_REPLIES;
+  try {
+    const v = JSON.parse(String(r.v ?? '[]'));
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()) : DEFAULT_QUICK_REPLIES;
+  } catch { return DEFAULT_QUICK_REPLIES; }
+}
+
+supportRouter.get('/quick-replies', async (req, res) => {
+  if (!isAdminType(await accountType(req.actorId))) return res.status(403).json({ message: 'เฉพาะแอดมินเท่านั้น' });
+  try { res.json(await readQuickReplies()); } catch (err) {
+    console.error('GET /api/support/quick-replies failed:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
+  }
+});
+
+supportRouter.put('/quick-replies', async (req, res) => {
+  if (!isAdminType(await accountType(req.actorId))) return res.status(403).json({ message: 'เฉพาะแอดมินเท่านั้น' });
+  const raw: unknown[] = Array.isArray(req.body?.replies) ? req.body.replies : [];
+  const list = [...new Set(raw.filter((x): x is string => typeof x === 'string').map((x) => x.trim().slice(0, 500)).filter(Boolean))];
+  if (list.length > MAX_QUICK) return res.status(400).json({ message: `ตั้งได้ไม่เกิน ${MAX_QUICK} ข้อความ` });
+  try {
+    await pool.query('INSERT INTO app_setting (k, v, updated_by, updated_at) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v), updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)',
+      [QUICK_KEY, JSON.stringify(list), req.actorId, nowBangkokDateTime()]);
+    res.json(list);
+  } catch (err) {
+    console.error('PUT /api/support/quick-replies failed:', err);
+    res.status(500).json({ message: 'บันทึกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง' });
+  }
+});
+
 supportRouter.get('/:id/images', async (req, res) => {
   try {
     const [[t]] = await pool.query<RowDataPacket[]>('SELECT employee_id, images FROM support_ticket WHERE id = ?', [req.params.id]);

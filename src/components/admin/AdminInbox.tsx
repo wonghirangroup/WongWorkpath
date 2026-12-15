@@ -5,6 +5,7 @@ import { useAppData } from '../../context/AppDataContext';
 import { areaLabel, categoryOf, TicketImages } from '../settings/supportShared';
 import { closeSupportTicket, fetchSupportTickets, replySupportTicket, SupportTicket } from '../../lib/api';
 import RedCount from '../ui/RedCount';
+import QuickReplies from './QuickReplies';
 import { formatThaiDateTimeShort } from '../../lib/datetime';
 import EmployeeAvatar from '../EmployeeAvatar';
 import { CARD, CARD_H, CARD_TITLE, LINK } from '../ui/wp';
@@ -101,6 +102,7 @@ export default function AdminInbox({ pendingEdits = 0, onOpenEdits, onWaiting, f
                     {t.reply && <p className="rounded-xl bg-white border border-line px-3.5 py-2.5 text-[13px] text-ink whitespace-pre-line break-words"><b className="block text-[12px] text-ink-3 font-medium mb-0.5">คำตอบ · {formatThaiDateTimeShort(t.repliedAt ?? '')}</b>{t.reply}</p>}
                     {t.status === 'open' && (
                       <>
+                        <QuickReplies onPick={setReply} />
                         <textarea value={reply} onChange={(ev) => setReply(ev.target.value)} rows={3} placeholder="พิมพ์คำตอบ…" aria-label="คำตอบ"
                           className="w-full rounded-xl border border-line-2 bg-white px-3 py-2 text-[13px] placeholder:text-[#767676] focus:outline-none focus:border-brand resize-y" />
                         {err && <p role="alert" className="text-[12.5px] text-[#B42318]">{err}</p>}

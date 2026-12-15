@@ -1180,6 +1180,8 @@ export const fetchSupportImages = (id: string) => apiCall<string[]>('GET', `/sup
 export const sendSupportTicket = (t: { subject: string; body: string; category: string; area: string | null; images: string[] }) => apiCall<SupportTicket>('POST', '/support', t, 'ส่งข้อความไม่สำเร็จ');
 export const replySupportTicket = (id: string, reply: string) => apiCall<SupportTicket>('POST', `/support/${encodeURIComponent(id)}/reply`, { reply }, 'ตอบกลับไม่สำเร็จ');
 export const closeSupportTicket = (id: string) => apiCall<SupportTicket>('POST', `/support/${encodeURIComponent(id)}/close`, {}, 'ปิดเรื่องไม่สำเร็จ');
+export const fetchQuickReplies = () => apiCall<string[]>('GET', '/support/quick-replies', undefined, 'โหลดคำตอบสำเร็จรูปไม่สำเร็จ');
+export const saveQuickReplies = (replies: string[]) => apiCall<string[]>('PUT', '/support/quick-replies', { replies }, 'บันทึกคำตอบสำเร็จรูปไม่สำเร็จ');
 
 // ─── บริษัท (sql/066): central list of companies projects are tagged with ───
 export interface Company { id: string; name: string; color: string }
