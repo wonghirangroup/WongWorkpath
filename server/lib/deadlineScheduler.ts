@@ -5,8 +5,9 @@ import { sendLineForNotification } from './line.ts';
 
 // ใกล้ถึงวันส่งงาน from the server (3 ธ.ค. 2569) — until now only a person's own open browser tab could remind them,
 // so nobody heard anything with the site closed. This runs the same task scan as AppDataContext on the server and
-// writes the SAME notification ids (nd_<me>_<task>_<lead>_<due> / no_<me>_<task>), so a reminder the browser already
-// made is never made twice, and vice versa. New rows also go to LINE (topic "deadline").
+// writes the SAME notification ids (nd_<me>_<task>_<lead>_<due>), so a reminder the browser already made is never made
+// twice, and vice versa. เลยกำหนดส่ง is the server's alone (15 ธ.ค. 2569): no_<me>_<task>_<due> — one per due date, so a
+// task that runs late again after its due date was moved is told again. New rows also go to LINE (topic "deadline").
 // Only where DEADLINE_SCHEDULER=on (the VPS .env) — the dev machine shares the real DB and must not run it.
 // Same-day tasks with a due time (minute reminders) stay with the browser for now.
 // Kept self-contained on purpose: the VPS only receives server/ and src/data/, not src/lib/.
@@ -73,8 +74,12 @@ export async function runDeadlineScan(only?: string[]): Promise<number> {
       WHERE t.status NOT IN ('done', 'cancelled') AND t.due_date IS NOT NULL`);
   if (!tasks.length) return 0;
   const [idRows] = await pool.query<RowDataPacket[]>(
-    `SELECT id FROM notification WHERE id LIKE 'nd\\_%' OR id LIKE 'no\\_%' OR id LIKE 'notif\\_overdue\\_%' OR id LIKE 'notif\\_duesoon\\_%'`);
+    `SELECT id, DATE_FORMAT(created_at, '%Y-%m-%d') sent FROM notification WHERE id LIKE 'nd\\_%' OR id LIKE 'no\\_%' OR id LIKE 'notif\\_overdue\\_%' OR id LIKE 'notif\\_duesoon\\_%'`);
   const ids = new Set(idRows.map((r) => r.id as string));
+  // Overdue alerts made before 15 ธ.ค. have no due date in their id (no_<me>_<task>, older notif_overdue_<task>): they
+  // count for the current due date only when sent after it (sent before = an earlier due date the task has moved from).
+  const sentOn = new Map(idRows.map((r) => [r.id as string, String(r.sent)]));
+  const oldOverdueCovers = (id: string, due: string) => (sentOn.get(id) ?? '') > due;
   const [rem] = await pool.query<RowDataPacket[]>(`SELECT employee_id, entity_id, lead_days FROM deadline_reminder WHERE entity_type = 'task'`);
   const chosen = new Map(rem.map((r) => [`${r.employee_id}:${r.entity_id}`, r.lead_days as string]));
   let made = 0;
@@ -88,8 +93,8 @@ export async function runDeadlineScan(only?: string[]): Promise<number> {
     for (const me of (t.assignee_employee_ids ? JSON.parse(t.assignee_employee_ids) : []) as string[]) {
       if (only && !only.includes(me)) continue;
       if (daysLeft < 0) {
-        if (ids.has(`notif_overdue_${t.id}`) || ids.has(`no_${me}_${t.id}`)) continue;
-        if (await insert(`no_${me}_${t.id}`, me, 'งานเลยกำหนดส่งแล้ว', `งาน "${t.title}"${where} เลยกำหนดส่งแล้ว`, t.project_id)) made++;
+        if (ids.has(`no_${me}_${t.id}_${due}`) || oldOverdueCovers(`no_${me}_${t.id}`, due) || oldOverdueCovers(`notif_overdue_${t.id}`, due)) continue;
+        if (await insert(`no_${me}_${t.id}_${due}`, me, 'งานเลยกำหนดส่งแล้ว', `งาน "${t.title}"${where} เลยกำหนดส่งแล้ว`, t.project_id)) made++;
         continue;
       }
       const lead = pickLead(daysLeft, leadsFor(chosen.get(`${me}:${t.id}`), start, due));

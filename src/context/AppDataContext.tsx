@@ -24,7 +24,6 @@ import {
   formatReminderLeadMinutes,
   dueSoonNotificationId,
   dueSoonMinutesNotificationId,
-  overdueNotificationId,
   closestRemindedLead,
   closestRemindedLeadMinutes,
 } from '../lib/deadlineReminders';
@@ -535,18 +534,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       .forEach((t) => {
         const projectTitle = projects.find((p) => p.id === t.projectId)?.title ?? ''; // งานเดี่ยว: no project → no "ในโครงการ …"
         const daysLeft = t.daysUntilDue!;
-        if (daysLeft < 0) {
-          if (existingIds.includes(`notif_overdue_${t.id}`)) return; // announced before ids named the recipient
-          attempt(overdueNotificationId(me, t.id), {
-            title: 'งานเลยกำหนดส่งแล้ว',
-            category: 'deadline',
-            message: `งาน "${t.title}" ${projectTitle ? `ในโครงการ ${projectTitle} ` : ''}เลยกำหนดส่งแล้ว`,
-            type: 'warning',
-            linkType: 'project',
-            linkId: t.projectId,
-          });
-          return;
-        }
+        // เลยกำหนดส่ง: the server sends it (server/lib/deadlineScheduler.ts, one per due date — 15 ธ.ค. 2569) and the
+        // 20-second poll pops it up here, so the page never makes a second one.
+        if (daysLeft < 0) return;
         // Same-day task (start = due) with a due TIME set: "N days before" is always 0 and
         // meaningless here, so this is reminded in minutes/hours instead — see
         // isSameDayDeadline/minuteReminderLimit. Needs the 1-minute tick below to actually fire
