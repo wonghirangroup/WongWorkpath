@@ -4,6 +4,7 @@ import {BrowserRouter} from 'react-router-dom';
 import App from './App.tsx';
 import ErrorBoundary from './components/ErrorBoundary.tsx';
 import './index.css';
+import './lib/installApp'; // catches the browser's install offer before React mounts
 
 // LINE (LIFF) may open the site at its root — with ?liff.state=… on the first hop, or ?to=… after the LIFF SDK's own
 // redirect — depending on the LIFF Endpoint URL set in LINE Developers. Either way, hand it to /liff, which signs in

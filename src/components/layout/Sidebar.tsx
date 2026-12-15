@@ -14,6 +14,7 @@ import { canAccessNavItem, canManageEmployees } from '../../lib/permissions';
 import { buildApprovalQueue } from '../../lib/approvalQueue';
 import { isDueSoon, isOverdue, needsRevision } from '../../lib/myWork';
 import LogoutConfirmModal from './LogoutConfirmModal';
+import InstallAppButton from './InstallAppButton';
 import EmployeeAvatar from '../EmployeeAvatar';
 import Tooltip from '../Tooltip';
 import { BrandMark, Wordmark } from '../brand/Brand';
@@ -173,6 +174,8 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
 
           <div className="flex-1" />
 
+          <InstallAppButton collapsed={isCollapsed} />
+
           {canCreate && (
             <Tooltip content={isCollapsed ? 'สร้างใหม่' : undefined} placement="right">
               <button
@@ -256,6 +259,7 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
             </div>
             <nav className="relative flex flex-col gap-1">{visibleNavItems.map((item) => navLink(item, true))}</nav>
             <div className="flex-1" />
+            <InstallAppButton onDone={onCloseMobileMenu} />
             {canCreate && (
               <button
                 type="button"
