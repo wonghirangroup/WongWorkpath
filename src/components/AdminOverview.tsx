@@ -124,12 +124,14 @@ export default function AdminOverview({ auditLogs: initial, pendingCount, canHea
           </div>
           <div ref={listRef} className="lg:relative lg:flex-1 lg:min-h-[184px]">
           {shown.length === 0 ? <p className="px-[18px] py-6 border-t border-line text-[13px] text-ink-3 text-center">ยังไม่มีกิจกรรม</p> : (
-            <ul className="divide-y divide-line border-t border-line lg:absolute lg:inset-x-0 lg:top-0">
+            // A full list stretches its rows a little so the card ends flush with the right column — whole rows only
+            // used to leave up to one empty row at the bottom (ผู้ใช้ 2569-12-15: ทำให้เท่ากันเหมือนก่อน).
+            <ul className={`divide-y divide-line border-t border-line lg:absolute lg:inset-x-0 lg:top-0 ${shown.length >= fit ? 'lg:bottom-0 lg:flex lg:flex-col' : ''}`}>
               {shown.slice(0, fit).map((l) => {
                 const k = KIND[kindOf(l)];
                 const area = AREA[areaOf(l)];
                 return (
-                  <li key={l.id} className="flex items-center gap-3 px-[18px] py-2.5 lg:h-[60px] lg:py-0">
+                  <li key={l.id} className={`flex items-center gap-3 px-[18px] py-2.5 lg:py-0 ${shown.length >= fit ? 'lg:flex-1 lg:min-h-[60px]' : 'lg:h-[60px]'}`}>
                     {avatar(actorOf(l, employees), l.user, 30)}
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5 min-w-0">
