@@ -107,7 +107,7 @@ export default function AdminOverview({ auditLogs: initial, pendingCount, canHea
         {stat('บัญชีที่ใช้งาน', active.length, '#3D74E0', offCount ? `ปิดใช้งานแล้ว ${offCount}` : 'ไม่มีบัญชีที่ปิดใช้งาน')}
         {stat('ใช้งานวันนี้', `${usage.today} คน`, '#0E9F9A', `เมื่อวาน ${usage.yesterday} คน`)}
         {stat('กิจกรรมเดือนนี้', usage.month, '#7C5CDB', usage.lastMonth ? <>{usage.month >= usage.lastMonth ? '▲' : '▼'} {Math.abs(Math.round(((usage.month - usage.lastMonth) / usage.lastMonth) * 100))}% จากเดือนก่อน ({usage.lastMonth})</> : 'เดือนก่อนยังไม่มีข้อมูล')}
-        {stat('ข้อความรอตอบ', waiting ?? '—', '#E0566F', waiting ? 'ตอบได้ที่กล่องข้อความด้านล่าง' : 'ไม่มีข้อความค้าง')}
+        {stat('ข้อความรอตอบ', waiting ?? '—', '#E0566F', waiting ? 'ตอบได้ที่ ข้อความจากพนักงาน' : 'ไม่มีข้อความค้าง')}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-4 items-start lg:items-stretch">
@@ -146,7 +146,7 @@ export default function AdminOverview({ auditLogs: initial, pendingCount, canHea
             </ul>
           )}
           </div>
-          {shown.length > fit && <button type="button" onClick={seeAll} className="w-full border-t border-line py-2.5 text-[12.5px] text-ink-3 hover:text-ink hover:bg-soft-2 cursor-pointer">อีก {shown.length - fit} รายการ · ดูทั้งหมด</button>}
+          {shown.length > fit && <button type="button" onClick={seeAll} className="w-full border-t border-line py-2.5 text-[12.5px] text-ink-3 hover:text-ink hover:bg-soft cursor-pointer">อีก {shown.length - fit} รายการ · ดูทั้งหมด</button>}
         </section>
         </div>
 

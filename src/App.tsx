@@ -38,6 +38,7 @@ const FlowsPage = lazy(() => import('./pages/FlowsPage'));
 const TrashPage = lazy(() => import('./pages/TrashPage'));
 const DelegatedPage = lazy(() => import('./pages/DelegatedPage'));
 const CompaniesPage = lazy(() => import('./pages/CompaniesPage'));
+const InboxPage = lazy(() => import('./pages/InboxPage'));
 
 function ProtectedLayoutRoute() {
   const { currentUser } = useAppData();
@@ -89,6 +90,7 @@ function AppRoutes() {
         <Route path="/admin" element={<NavGuardRoute navId="admin"><EmployeesPage section="overview" /></NavGuardRoute>} />
         <Route path="/org" element={<NavGuardRoute navId="org"><EmployeesPage section="org" /></NavGuardRoute>} />
         <Route path="/logs" element={<NavGuardRoute navId="logs"><EmployeesPage section="logs" /></NavGuardRoute>} />
+        <Route path="/inbox" element={<NavGuardRoute navId="inbox"><InboxPage /></NavGuardRoute>} />
         {/* settings is open to everyone and never restrictable per-account — it's where each
             person manages their own account, so blocking it would just strand them. */}
         <Route path="/settings" element={<SettingsPage />} />

@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import {
   X, Users, Settings, Home, BarChart3, Plus, FolderKanban, CalendarDays, FileText, CheckCircle2, Send, ListOrdered, Trash2, Building2,
   ChevronsLeft, ChevronRight, LogOut, LayoutDashboard, Network, ScrollText, type LucideIcon,
-  UserCheck,
+  UserCheck, Inbox,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 // Loaded when first opened, not with every page (2569-12-03).
@@ -23,6 +23,8 @@ import { BrandMark, Wordmark } from '../brand/Brand';
 export const NAV_ITEMS: { id: string; label: string; icon: LucideIcon }[] = [
   { id: 'dashboard', label: 'หน้าของฉัน', icon: Home },
   { id: 'admin', label: 'ภาพรวมระบบ', icon: LayoutDashboard },
+  // ข้อความจากพนักงาน (ติดต่อแอดมิน) — admin/superadmin, own page (ผู้ใช้ 2569-12-15)
+  { id: 'inbox', label: 'ข้อความจากพนักงาน', icon: Inbox },
   { id: 'approvals', label: 'รออนุมัติ', icon: CheckCircle2 },
   { id: 'assign', label: 'มอบงานใหม่', icon: Send },
   { id: 'tasks', label: 'จัดการงานและโครงการ', icon: FolderKanban },

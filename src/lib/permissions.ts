@@ -68,7 +68,7 @@ export function canEditOrDeleteTarget(actor: Pick<Employee, 'id' | 'accountType'
 export const EXECUTIVE_ONLY_NAV = ['approvals', 'assign'];
 // Back-office menus of admin/superadmin (2569-12-01) — executives reach the same sections as tabs in จัดการพนักงาน.
 // รูปแบบการส่งงาน moved here from the executive menu (ผู้ใช้ 2569-12-08) — admin sets the defaults.
-export const ADMIN_ONLY_NAV = ['admin', 'org', 'logs', 'flows'];
+export const ADMIN_ONLY_NAV = ['admin', 'inbox', 'org', 'logs', 'flows'];
 export function isNavAllowedByRole(actor: Pick<Employee, 'accountType'>, navId: string): boolean {
   if (actor.accountType === 'admin' || actor.accountType === 'superadmin') {
     // แอดมินเห็นแค่เมนูหลังบ้าน (ผู้ใช้ 2569-12-08 — เอาเมนูงาน/ปฏิทิน/Drive ของ superadmin ใน v105 ออก)

@@ -34,6 +34,7 @@ const PAGE_META: Record<string, { title: string; subtitle?: string }> = {
   docs: { title: 'เอกสาร Drive', subtitle: 'จัดการและจัดเก็บเอกสารสำหรับใช้งานในองค์กรอย่างปลอดภัย' },
   employees: { title: 'จัดการพนักงาน', subtitle: 'สร้างและจัดการบัญชีพนักงานในองค์กร' },
   admin: { title: 'ภาพรวมระบบ' },
+  inbox: { title: 'ข้อความจากพนักงาน' },
   org: { title: 'โครงสร้างองค์กร' },
   logs: { title: 'บันทึกกิจกรรม' },
   settings: { title: 'การตั้งค่า', subtitle: 'จัดการบัญชีของคุณและการแจ้งเตือน' },
