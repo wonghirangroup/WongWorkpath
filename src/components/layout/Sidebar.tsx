@@ -13,6 +13,7 @@ import { useAppData } from '../../context/AppDataContext';
 import { canAccessNavItem, canManageEmployees } from '../../lib/permissions';
 import { buildApprovalQueue } from '../../lib/approvalQueue';
 import { isPendingMeeting, isPendingReceived, isPendingTask } from '../../lib/pendingWork';
+import { setNavPendingTotal } from '../../lib/navPending';
 import { fetchSupportTickets } from '../../lib/api';
 import LogoutConfirmModal from './LogoutConfirmModal';
 import InstallAppButton from './InstallAppButton';
@@ -128,6 +129,10 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
       // localStorage unavailable — collapse state just won't persist across reloads
     }
   }, [isCollapsed]);
+
+  // only menus this account can see count toward the phone ☰ dot
+  const pendingTotal = visibleNavItems.reduce((sum, item) => sum + (badges[item.id] ?? 0), 0);
+  useEffect(() => { setNavPendingTotal(pendingTotal); }, [pendingTotal]);
 
   const canCreate = currentUser && canAccessNavItem(currentUser, 'tasks');
   const isOn = (id: string) => pathname === `/${id}`;

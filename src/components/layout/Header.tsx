@@ -1,4 +1,5 @@
 import { Bell, CheckCheck, ChevronDown, ChevronRight, Download, Layers, LogOut, Menu, X, Settings, Crown } from 'lucide-react';
+import { useNavPendingTotal } from '../../lib/navPending';
 import CommandSearch, { useCommandSearchHotkey } from './CommandSearch';
 import { ReactNode, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -34,6 +35,7 @@ interface HeaderProps {
 }
 
 export default function Header({ title, subtitle, isMobileMenuOpen, onToggleMobileMenu }: HeaderProps) {
+  const pendingTotal = useNavPendingTotal();
   const { currentUser, notifications, unreadCount, handleLogout, handleMarkAllNotificationsRead, handleMarkNotificationRead, projects, projectTasks, employees, documents } = useAppData();
   const bellDetails = useMemo(
     () => [...notifications].sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 30).map((n) => buildDetail(n, { projects, projectTasks, employees, documents })),
@@ -83,10 +85,13 @@ export default function Header({ title, subtitle, isMobileMenuOpen, onToggleMobi
       <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         <button
           onClick={onToggleMobileMenu}
-          className="p-1 hover:bg-blue-50 rounded-lg lg:hidden cursor-pointer shrink-0"
+          className="relative p-1 hover:bg-blue-50 rounded-lg lg:hidden cursor-pointer shrink-0"
           id="mobile-menu-toggle"
+          aria-label={pendingTotal > 0 && !isMobileMenuOpen ? `เปิดเมนู · มีงานค้าง ${pendingTotal}` : isMobileMenuOpen ? 'ปิดเมนู' : 'เปิดเมนู'}
         >
           {isMobileMenuOpen ? <X size={24} /> : <Menu size={24} />}
+          {/* red dot = something in the menu has a red count (ผู้ใช้ 2569-12-15) */}
+          {pendingTotal > 0 && !isMobileMenuOpen && <span aria-hidden className="absolute top-0.5 right-0.5 w-2.5 h-2.5 rounded-full bg-[#E5484D] ring-2 ring-white" />}
         </button>
 
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 lg:hidden">
