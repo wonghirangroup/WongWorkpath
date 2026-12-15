@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { X, Folder, ListChecks, Users2, Paperclip, Link2, Trash2, Flag, ChevronRight, ChevronLeft, Tag } from 'lucide-react';
+import { X, Folder, ListChecks, Users2, Paperclip, Link2, Trash2, Flag, ChevronRight, ChevronLeft, Tag, Send, SquareCheck } from 'lucide-react';
 import { Employee, LinkedDoc, Meeting } from '../../types';
 import ThaiTimePicker, { addMinutesToTime, minutesBetween } from '../ThaiTimePicker';
 import { RepeatPicker, ReminderPicker, OnceOrRepeat, RepeatState, NO_REPEAT, ruleOf } from './MeetingRepeat';
@@ -145,6 +145,9 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   // ผู้ตรวจ is pre-filled from ตั้งค่าโครงการ → ผู้ตรวจงาน until the person changes it themselves.
   const [reviewerTouched, setReviewerTouched] = useState(false);
   const [catStep, setCatStep] = useState(true); // ขั้นแรก = เลือกหมวดงาน (new main task only)
+  // งานเดี่ยว (ผู้ใช้ 2569-12-15): first pick ต้องส่งงาน (doer/reviewer/due date) or จดไว้ทำเอง (a to-do for myself —
+  // no reviewer, no submit, date optional). null = not picked yet. จดไว้ทำเอง = the existing "งานของฉัน" kind of task.
+  const [taskKind, setTaskKind] = useState<'submit' | 'plain' | null>(null);
   const reviewerSettings = useReviewerSettings();
   const { templates: allTemplates } = useReviewTemplates();
   const [relayNext, setRelayNext] = useState<string[]>([]); // ส่งต่อแผนก: ฝ่าย names after the doer's own
@@ -222,6 +225,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   useEffect(() => {
     if (!isOpen) return;
     setCatStep(true);
+    setTaskKind(null);
     setMode(initialMode === 'meeting' && !editingTask && !parentTask ? 'meeting' : 'task');
     setPickedProjectId('');
     if (editingTask) {
@@ -321,9 +325,17 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   };
   // หมวดงานใช้ได้ทุกฝ่าย (ผู้ใช้ 9 ธ.ค.)
   const tplChoices = allTemplates ?? [];
-  const showCategories = !isEditing && mode === 'task' && !parentTask && !isPrivate && tplChoices.length > 0;
+  const kindChoice = standalone && !isEditing && mode === 'task' && !parentTask;
+  const plainTodo = kindChoice && taskKind === 'plain';
+  const onKindStep = kindChoice && taskKind === null;
+  const pickKind = (k: 'submit' | 'plain') => {
+    setTaskKind(k);
+    if (k === 'plain') { setAssigneeIds([currentUserId]); setReviewerIds([]); setImportant(false); setStartDate(''); setTemplateId(''); }
+    else if (taskKind === 'plain') setAssigneeIds([]);
+  };
+  const showCategories = !isEditing && mode === 'task' && !parentTask && !isPrivate && !plainTodo && tplChoices.length > 0;
   // ผู้ใช้ 2569-12-09: pick the หมวด first, then the form (← ย้อน returns here, keeping what was typed).
-  const onCatStep = showCategories && catStep;
+  const onCatStep = showCategories && catStep && !onKindStep;
   const pickCategory = (id: string) => { applyTemplate(id); setCatStep(false); };
   // ผู้ตรวจตั้งต้น: the project's ผู้ตรวจงาน (ตั้งค่าโครงการ) → its ผู้รับผิดชอบหลัก → nobody.
   const defaultReviewers = !isEditing && !standalone && !parentTask && mode === 'task'
@@ -663,7 +675,10 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
           >
             <div className="flex justify-between items-center px-6 pt-5 pb-2 shrink-0">
               <div className="flex items-center gap-2">
-                {showCategories && !onCatStep && (
+                {kindChoice && !onKindStep && (onCatStep || !showCategories) && (
+                  <button type="button" onClick={() => setTaskKind(null)} aria-label="ย้อนไปเลือกประเภทงาน" className="w-8 h-8 -ml-2 rounded-lg grid place-items-center text-ink-3 hover:text-ink hover:bg-soft cursor-pointer"><ChevronLeft size={18} /></button>
+                )}
+                {showCategories && !onCatStep && !onKindStep && (
                   <button type="button" onClick={() => setCatStep(true)} aria-label="ย้อนไปเลือกหมวดงาน" className="w-8 h-8 -ml-2 rounded-lg grid place-items-center text-ink-3 hover:text-ink hover:bg-soft cursor-pointer"><ChevronLeft size={18} /></button>
                 )}
                 <div>
@@ -681,8 +696,8 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                 {/* Mockup: title only — except a subtask, which names its parent. */}
                 {!isEditing && parentTask && <p className="text-[12.5px] text-ink-3 mt-0.5">งานย่อยของ “{parentTask.title}”</p>}
                 {/* In a project, say which one (ผู้ใช้ 2569-12-09) — งานเดี่ยว from สร้างใหม่ has none. */}
-                {!isEditing && !parentTask && mode === 'task' && (projectName || onCatStep) && (
-                  <p className="text-[12.5px] text-ink-3 mt-0.5 truncate">{[projectName, onCatStep && 'เลือกหมวดงาน'].filter(Boolean).join(' · ')}</p>
+                {!isEditing && !parentTask && mode === 'task' && (projectName || onCatStep || onKindStep) && (
+                  <p className="text-[12.5px] text-ink-3 mt-0.5 truncate">{[projectName, onKindStep ? 'เลือกประเภทงาน' : onCatStep && 'เลือกหมวดงาน'].filter(Boolean).join(' · ')}</p>
                 )}
                 </div>
               </div>
@@ -715,7 +730,31 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
             </div>
             )}
 
-            {onCatStep ? (
+            {onKindStep ? (
+              <div className="flex flex-col flex-1 min-h-0">
+                <div className="flex-1 min-h-0 overflow-y-auto px-6 pt-3 pb-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-w-3xl" role="radiogroup" aria-label="ประเภทงาน">
+                    {([
+                      ['submit', Send, 'ต้องส่งงาน', 'มีคนทำ ผู้ตรวจ และกำหนดส่ง · ทำเสร็จแล้วกดส่งให้ตรวจ'],
+                      ['plain', SquareCheck, 'จดไว้ทำเอง', 'งานของฉันเอง ไม่ต้องส่ง ไม่มีผู้ตรวจ · วันที่ไม่บังคับ · เสร็จแล้วติ๊กเสร็จได้เลย'],
+                    ] as const).map(([k, Icon, name, sub]) => (
+                      <button key={k} type="button" role="radio" aria-checked={false} onClick={() => pickKind(k)}
+                        className="group flex items-start gap-3 rounded-xl border border-line px-4 py-4 text-left cursor-pointer transition-colors hover:border-brand hover:bg-brand-soft">
+                        <span className="mt-0.5 w-9 h-9 shrink-0 rounded-lg bg-soft-2 text-ink-3 group-hover:bg-white group-hover:text-brand flex items-center justify-center"><Icon size={18} /></span>
+                        <span className="min-w-0 flex-1">
+                          <b className="block text-[14px] font-semibold text-ink">{name}</b>
+                          <span className="block mt-0.5 text-[12.5px] text-ink-2">{sub}</span>
+                        </span>
+                        <ChevronRight size={16} className="mt-2.5 shrink-0 text-ink-3 group-hover:text-brand" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2 px-6 py-3.5 border-t border-line shrink-0">
+                  <button type="button" onClick={askClose} className="h-10 px-5 rounded-xl border border-line-2 text-[13.5px] font-semibold text-ink hover:bg-soft cursor-pointer">ยกเลิก</button>
+                </div>
+              </div>
+            ) : onCatStep ? (
               <div className="flex flex-col flex-1 min-h-0">
                 <div className="flex-1 min-h-0 overflow-y-auto px-6 pt-3 pb-5">
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5" role="radiogroup" aria-label="หมวดงาน">
@@ -913,6 +952,17 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                 <div className="grid grid-cols-1 sm:grid-cols-2 content-start gap-x-4 gap-y-3 min-w-0">
                   {mode !== 'meeting' ? (
                     <>
+                        {kindChoice && taskKind && (
+                          <div className="sm:col-span-2">
+                            <span className="block mb-1 text-[12.5px] font-semibold text-ink">ประเภทงาน</span>
+                            <div className="flex items-center gap-2 min-h-9">
+                              {plainTodo ? <SquareCheck size={15} className="shrink-0 text-ink-3" /> : <Send size={15} className="shrink-0 text-ink-3" />}
+                              <span className="text-[13.5px] font-semibold text-ink">{plainTodo ? 'จดไว้ทำเอง' : 'ต้องส่งงาน'}</span>
+                              <span className="text-[12.5px] text-ink-3">{plainTodo ? '· ไม่ต้องส่ง' : ''}</span>
+                              <button type="button" onClick={() => pickKind(plainTodo ? 'submit' : 'plain')} className="text-[12.5px] font-semibold text-ink-3 hover:text-ink underline-offset-2 hover:underline cursor-pointer">เปลี่ยนเป็น{plainTodo ? 'ต้องส่งงาน' : 'จดไว้ทำเอง'}</button>
+                            </div>
+                          </div>
+                        )}
                         {standalone && !isEditing && (
                           <div className="sm:col-span-2">
                             <span className="block text-[12.5px] font-semibold text-ink mb-1">ใครเห็นงานนี้</span>
@@ -940,7 +990,9 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                           </div>
                         )}
 
-                        {/* ผู้รับผิดชอบ | ผู้ตรวจ — two short boxes side by side; each opens its list over the form. */}
+                        {/* ผู้รับผิดชอบ | ผู้ตรวจ — two short boxes side by side; each opens its list over the form.
+                            จดไว้ทำเอง: neither (it's mine, nobody reviews). */}
+                        {!plainTodo && <>
                         <PeoplePicker
                           id="at-assignees"
                           label={<>ผู้รับผิดชอบ{!isEditing && assigneeIds.length > 1 && <span className="font-normal text-ink-3"> · คนละ 1 งาน</span>}</>}
@@ -976,6 +1028,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                         {reviewerMissing && <p role="alert" className="sm:col-start-2 -mt-1.5 text-[12px] font-medium text-[#B42318]">กรุณาเลือกผู้ตรวจ</p>}
                         {defaultReviewers.length > 0 && !reviewerTouched && reviewerIds.length > 0 && <p className="sm:col-start-2 -mt-1.5 text-[12px] text-ink-3">{(reviewerSettings?.projects?.[effectiveProjectId ?? ''] ?? []).length ? 'ตามที่ตั้งไว้ในตั้งค่าโครงการ' : 'เจ้าของโครงการ'} · เปลี่ยนได้</p>}
                         {!standalone && !isEditing && reviewerIds.length === 0 && <p className="sm:col-start-2 -mt-1.5 text-[12px] text-ink-3">ไม่มีผู้ตรวจ = คนทำปิดงานเองได้</p>}
+                        </>}
 
                         {/* ส่งต่อแผนก (server migration 058): the doer's ฝ่าย first, then the next ones. Once a ฝ่าย's reviewer
                             passes it, it goes to the next ฝ่าย's head (or deputy) — only ฝ่าย with one can be picked. */}
@@ -1020,7 +1073,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                         <div className="sm:col-span-2"><PriorityPicker value={priority} onChange={setPriority} hint="กำหนดความเร่งด่วนของงาน" optional /></div>
 
 
-                        <div>
+                        {!plainTodo && <div>
                           <label className="block text-[#272220] font-bold text-[11px] mb-1">วันที่เริ่ม</label>
                           <ThaiDatePicker
                             value={startDate}
@@ -1029,9 +1082,9 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                             max={effectiveProjectEndDate || undefined}
                             hasError={!taskStartInRange}
                           />
-                        </div>
+                        </div>}
                         <div>
-                          <label className="block text-[#272220] font-bold text-[11px] mb-1">กำหนดส่ง</label>
+                          <label className="block text-[#272220] font-bold text-[11px] mb-1">{plainTodo ? <>ทำให้เสร็จภายใน<span className="font-normal text-ink-3"> · ไม่บังคับ</span></> : 'กำหนดส่ง'}</label>
                           <ThaiDatePicker
                             value={dueDate}
                             onChange={setDueDate}
@@ -1058,7 +1111,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                           </div>
                         )}
 
-                        <div className="sm:col-span-2">
+                        {(!plainTodo || dueDate) && <div className="sm:col-span-2">
                           <label className="block text-[#272220] font-bold text-[11px] mb-1">เตือนฉันก่อนกำหนดส่ง</label>
                           {isEditing ? (
                             <DeadlineReminderField
@@ -1083,7 +1136,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                               warning={doerIds.includes(currentUserId) ? undefined : 'เตือนเฉพาะผู้รับผิดชอบงาน — คุณยังไม่ได้อยู่ในรายชื่อผู้รับผิดชอบ'}
                             />
                           )}
-                        </div>
+                        </div>}
                     </>
                   ) : (
                     <>

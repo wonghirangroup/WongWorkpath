@@ -387,14 +387,15 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
           {([['all', 'โครงการ', Folder], [MY_TASKS, 'งานทั้งหมด', ListChecks], [PRIVATE_TASKS, 'งานส่วนตัว', Lock], [ROUTINES, 'งานประจำ', Repeat]] as const).map(([view, label, Icon]) => {
             const on = view === MY_TASKS ? isMyTasks : view === PRIVATE_TASKS ? isPrivate && !isRoutines : view === ROUTINES ? isRoutines : !isMyTasks && !isPrivate;
             const tasksView = view === MY_TASKS;
+            const red = view === 'all' ? pending.inProjects : view === MY_TASKS ? pending.loose : view === PRIVATE_TASKS ? pending.priv : 0;
             return (
               <button key={label} type="button" role="tab" aria-selected={on} onClick={() => changeFilter(view)}
                 className={`relative inline-flex items-center gap-1.5 h-8 px-3.5 max-sm:flex-col max-sm:justify-center max-sm:h-auto max-sm:py-1.5 max-sm:px-1 max-sm:gap-0.5 whitespace-nowrap rounded-lg text-[13px] max-sm:text-[11.5px] font-semibold cursor-pointer transition-colors ${on ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
                 {on && <motion.span layoutId="board-view" className="absolute inset-0 rounded-lg bg-white shadow-[0_1px_2px_rgba(16,24,40,.12)]" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
                 <Icon size={15} className="relative" /><span className="relative">{label}</span>
-                {tasksView && <span className="relative ml-0.5 rounded-full bg-soft px-1.5 text-[11px] tabular-nums max-sm:absolute max-sm:top-1 max-sm:right-1.5 max-sm:ml-0 max-sm:px-1 max-sm:text-[10px] max-sm:leading-4">{myTaskCount}</span>}
-                {(() => { const n = view === 'all' ? pending.inProjects : view === MY_TASKS ? pending.loose : view === PRIVATE_TASKS ? pending.priv : 0;
-                  return <RedCount n={n} label={`งานค้างของคุณ ${n} งาน`} className="relative ml-0.5 max-sm:absolute max-sm:top-0.5 max-sm:left-1 max-sm:ml-0 max-sm:min-w-4 max-sm:h-4 max-sm:text-[10px]" />; })()}
+                {tasksView && <span className={`relative ml-0.5 rounded-full bg-soft px-1.5 text-[11px] tabular-nums max-sm:absolute max-sm:top-1 max-sm:ml-0 max-sm:px-1 max-sm:text-[10px] max-sm:leading-4 ${red > 0 ? 'max-sm:right-6' : 'max-sm:right-1.5'}`}>{myTaskCount}</span>}
+                {/* มือถือ: เลขแดงมุมขวาบน (ผู้ใช้ 2569-12-15) — the grey count steps left of it */}
+                <RedCount n={red} label={`งานค้างของคุณ ${red} งาน`} className="relative ml-0.5 max-sm:absolute max-sm:top-0.5 max-sm:right-1 max-sm:ml-0 max-sm:min-w-4 max-sm:h-4 max-sm:text-[10px]" />
               </button>
             );
           })}

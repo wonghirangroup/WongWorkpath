@@ -12,12 +12,12 @@ export function CompanyTags({ ids, className = '', plain = false, dot = false }:
   const shown = (ids ?? []).map((id) => companies.find((c) => c.id === id)).filter((c): c is NonNullable<typeof c> => !!c);
   if (!shown.length) return null;
   return (
-    // ผู้ใช้ 14 ธ.ค. 2569: a soft label in the company's own colour (set by the executives in บริษัท) — light tint behind, the same colour deepened for the text.
-    <span className={`inline-flex flex-wrap items-center gap-1 align-middle ${className}`}>
+    // ผู้ใช้ 2569-12-15: no box, no tinted background anywhere — the building icon + name in the company's own colour (deepened for contrast).
+    <span className={`inline-flex flex-wrap items-center align-middle ${dot ? "gap-1" : "gap-x-3 gap-y-1"} ${className}`}>
       {dot && <span className="text-ink-3 font-normal" aria-hidden>·</span>}
       {shown.map((c) => (
-        <span key={c.id} className={`inline-flex items-center gap-1.5 max-w-full ${plain ? 'text-[length:inherit] leading-[inherit]' : 'h-6 px-2.5 rounded-md text-[12px]'} font-semibold whitespace-nowrap`} title={c.name}
-          style={{ backgroundColor: plain ? undefined : `color-mix(in srgb, ${c.color} 16%, white)`, color: `color-mix(in srgb, ${c.color} 40%, #0B1B36)` }}>
+        <span key={c.id} className={`inline-flex items-center gap-1.5 max-w-full ${plain ? 'text-[length:inherit] leading-[inherit]' : 'text-[12px] leading-5'} font-semibold whitespace-nowrap`} title={c.name}
+          style={{ color: `color-mix(in srgb, ${c.color} 40%, #0B1B36)` }}>
           {!dot && <Building2 size={13} className="shrink-0" aria-hidden />}
           <span className="truncate">{c.name}</span>
         </span>

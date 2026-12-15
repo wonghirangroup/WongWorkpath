@@ -9,6 +9,8 @@ import { sendLineForNotification } from './line.ts';
 // the dev machine shares the real DB and must not send.
 // Ids are mr_<meeting>_<lead>_<person> so each reminder goes out once. When several are already due
 // (e.g. a meeting made 30 minutes ahead with "1 วัน" and "1 ชม." picked) only the nearest one is sent.
+// A reminder whose moment had already passed when the meeting was made is skipped — "มีนัดประชุมใหม่" just told
+// everyone (ผู้ใช้ 15 ธ.ค. 2569: made 22 ชม. ahead → "ใกล้ถึงเวลา" popped 49 วินาที after the invite).
 
 const EVERY_MS = 60 * 1000;
 const TITLE = 'ใกล้ถึงเวลานัดประชุม';
@@ -29,7 +31,8 @@ export async function runMeetingReminderScan(only?: string[]): Promise<number> {
   const now = nowBangkokDateTime();
   const nowMin = minutesOf(now);
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT id, title, date, start_time, project_id, created_by, attendee_ids, reminders, location, meeting_link
+    `SELECT id, title, date, start_time, project_id, created_by, attendee_ids, reminders, location, meeting_link,
+            DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') made
        FROM meeting
       WHERE status = 'scheduled' AND reminders IS NOT NULL AND date BETWEEN DATE(?) AND DATE_ADD(DATE(?), INTERVAL 31 DAY)`,
     [now, now]);
@@ -38,9 +41,11 @@ export async function runMeetingReminderScan(only?: string[]): Promise<number> {
     if (only && !only.includes(m.id)) continue;
     let leads: number[] = [];
     try { leads = (JSON.parse(m.reminders) as unknown[]).filter((n): n is number => Number.isInteger(n) && (n as number) > 0); } catch { continue; }
-    const left = minutesOf(`${String(m.date).slice(0, 10)} ${m.start_time}`) - nowMin;
+    const startAt = minutesOf(`${String(m.date).slice(0, 10)} ${m.start_time}`);
+    const left = startAt - nowMin;
     if (!(left > 0)) continue;
-    const due = leads.filter((l) => left <= l).sort((a, b) => a - b);
+    const madeMin = minutesOf(String(m.made ?? ''));
+    const due = leads.filter((l) => left <= l && !(startAt - l <= madeMin)).sort((a, b) => a - b);
     if (!due.length) continue;
     const lead = due[0];
     const people = new Set<string>([m.created_by, ...(m.attendee_ids ? JSON.parse(m.attendee_ids) as string[] : [])].filter(Boolean));
