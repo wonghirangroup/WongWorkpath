@@ -30,6 +30,13 @@ if (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'Mac
   }
 }
 
+// PWA: lets phones/computers install the site as an app (public/sw.js). Production only — in dev it would cache Vite files.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => { /* not installable here — the site still works */ });
+  });
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary scope="app">
