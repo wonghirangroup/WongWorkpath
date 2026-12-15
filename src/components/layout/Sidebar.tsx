@@ -12,7 +12,9 @@ import CreateChooser from './CreateChooser';
 import { useAppData } from '../../context/AppDataContext';
 import { canAccessNavItem, canManageEmployees } from '../../lib/permissions';
 import { buildApprovalQueue } from '../../lib/approvalQueue';
-import { isDueSoon, isOverdue, needsRevision } from '../../lib/myWork';
+import { isDueSoon, isOverdue, needsRevision, todayISO } from '../../lib/myWork';
+import { workflowStep } from '../../lib/taskWorkflow';
+import { fetchSupportTickets } from '../../lib/api';
 import LogoutConfirmModal from './LogoutConfirmModal';
 import InstallAppButton from './InstallAppButton';
 import EmployeeAvatar from '../EmployeeAvatar';
@@ -55,7 +57,7 @@ const SIDEBAR_COLLAPSED_KEY = 'wongworkpath_sidebar_collapsed';
 const EASE = 'ease-[cubic-bezier(.22,.61,.36,1)]';
 
 export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: SidebarProps) {
-  const { handleLogout, currentUser, projectTasks, projects, employees, projectRequests } = useAppData();
+  const { handleLogout, currentUser, projectTasks, projects, employees, projectRequests, meetings } = useAppData();
   const { pathname } = useLocation();
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
@@ -79,12 +81,45 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
       })
     : NAV_ITEMS;
 
+  // ตัวเลขค้างข้างเมนู (ผู้ใช้ 2569-12-15, แบบวงแดง):
+  //   จัดการงานฯ = งานของฉันที่ด่วน (ใกล้/เลยกำหนด, ต้องแก้ไข) + งานรอฉันตรวจ (ผู้บริหารนับรอตรวจใน รออนุมัติ แทน)
+  //   งานมอบหมาย = งานที่คนอื่นมอบให้ฉัน ยังไม่เริ่ม/ยังไม่รับ · ปฏิทิน = ประชุมวันนี้ที่ยังไม่ถึงเวลา
+  //   ข้อความจากพนักงาน (แอดมิน) = ข้อความรอตอบ
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => { const t = window.setInterval(() => setClock(Date.now()), 60000); return () => window.clearInterval(t); }, []);
+  const [inboxWaiting, setInboxWaiting] = useState(0);
+  const seesInbox = !!currentUser && canAccessNavItem(currentUser, 'inbox');
+  useEffect(() => {
+    if (!seesInbox) return;
+    const load = () => { fetchSupportTickets().then((l) => setInboxWaiting(l.filter((t) => t.status === 'open').length)).catch(() => {}); };
+    const onWaiting = (e: Event) => setInboxWaiting(Number((e as CustomEvent).detail) || 0);
+    load();
+    const t = window.setInterval(load, 60000);
+    window.addEventListener('sz:inbox-waiting', onWaiting);
+    return () => { window.clearInterval(t); window.removeEventListener('sz:inbox-waiting', onWaiting); };
+  }, [seesInbox]);
+
   const badges = useMemo<Record<string, number>>(() => {
     if (!currentUser) return {};
-    if (isExec) return { approvals: buildApprovalQueue(projectTasks, projects, currentUser.id, employees.filter((e) => e.accountType === 'executive').map((e) => e.id), projectRequests).length };
-    const mine = projectTasks.filter((t) => t.assigneeEmployeeIds.includes(currentUser.id));
-    return { tasks: mine.filter((t) => isOverdue(t) || isDueSoon(t) || needsRevision(t)).length };
-  }, [currentUser, isExec, projectTasks, projects, employees]);
+    const me = currentUser.id;
+    const mine = projectTasks.filter((t) => t.assigneeEmployeeIds.includes(me));
+    const urgent = mine.filter((t) => isOverdue(t) || isDueSoon(t) || needsRevision(t)).length;
+    const toReview = isExec ? 0 : projectTasks.filter((t) => t.status === 'review' && (t.reviewerEmployeeIds ?? []).includes(me) && workflowStep(t).step !== 3).length;
+    const today = todayISO();
+    const now = new Date(clock);
+    const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const meetingsLeft = meetings.filter((m) => m.status !== 'cancelled' && m.date === today && m.startTime > hhmm
+      && (m.attendeeIds.includes(me) || m.createdBy === me)).length;
+    return {
+      tasks: urgent + toReview,
+      // same rule as receivedTasks() in DelegatedView (not imported, so that page stays out of the main bundle)
+      delegated: mine.filter((t) => t.status === 'todo' && !t.acceptedAt
+        && ((t.creatorEmployeeId && t.creatorEmployeeId !== me) || (t.fromExecutiveId && t.fromExecutiveId !== me))).length,
+      calendar: meetingsLeft,
+      inbox: inboxWaiting,
+      ...(isExec ? { approvals: buildApprovalQueue(projectTasks, projects, me, employees.filter((e) => e.accountType === 'executive').map((e) => e.id), projectRequests).length } : {}),
+    };
+  }, [currentUser, isExec, projectTasks, projects, employees, projectRequests, meetings, clock, inboxWaiting]);
 
   const [isCollapsed, setIsCollapsed] = useState(() => {
     try {
@@ -131,7 +166,7 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
           <span className={`relative truncate ${mini ? 'opacity-0' : fade}`}>{label}</span>
           {badge > 0 && (
             <span
-              className={`tabular-nums text-[11px] leading-[18px] bg-brand text-white rounded-full text-center ${
+              className={`tabular-nums text-[11px] leading-[18px] bg-[#E5484D] text-white font-semibold rounded-full text-center ${
                 mini ? 'absolute top-0.5 right-0.5 min-w-4 px-1 text-[10px] leading-4' : 'relative ml-auto min-w-5 px-1.5'
               }`}
             >

@@ -29,7 +29,7 @@ export default function AdminInbox({ pendingEdits = 0, onOpenEdits, onWaiting, f
   useEffect(() => { fetchSupportTickets().then(setList).catch(() => setList([])); }, []);
 
   const waiting = (list ?? []).filter((t) => t.status === 'open').length;
-  useEffect(() => { if (list) onWaiting?.(waiting); }, [list, waiting]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (list) { onWaiting?.(waiting); window.dispatchEvent(new CustomEvent('sz:inbox-waiting', { detail: waiting })); } }, [list, waiting]); // eslint-disable-line react-hooks/exhaustive-deps
   const total = list?.length ?? 0;
   const counts: Record<Filter, number> = { open: waiting, done: total - waiting, all: total };
   const rows = full
