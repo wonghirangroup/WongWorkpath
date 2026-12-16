@@ -199,12 +199,12 @@ export default function CalendarView() {
                   onClick={() => setSelDay(iso)}
                   aria-label={`${fullDate(iso)}${hol ? ` วันหยุด ${hol}` : ''} ${its.length} รายการ`}
                   aria-pressed={isSel}
-                  className={`relative min-h-[52px] sm:min-h-[96px] p-1 sm:p-[7px] flex flex-col items-center sm:items-stretch gap-1 text-left min-w-0 rounded-xl border cursor-pointer transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-px hover:shadow-[0_8px_18px_-12px_rgba(11,27,54,.3)] ${out ? 'border-dashed border-line bg-transparent' : 'border-line bg-white hover:border-line-2'}`}
+                  className={`relative ${isToday ? 'z-[1]' : ''} min-h-[52px] sm:min-h-[96px] p-1 sm:p-[7px] flex flex-col items-center sm:items-stretch gap-1 text-left min-w-0 rounded-xl border cursor-pointer transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-px hover:shadow-[0_8px_18px_-12px_rgba(11,27,54,.3)] ${out ? 'border-dashed border-line bg-transparent' : 'border-line bg-white hover:border-line-2'}`}
                 >
                   {isSel && <motion.span initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="absolute -inset-px rounded-xl border border-[#A9C4F5] bg-white shadow-[0_0_0_3px_rgba(0,102,255,.10)]" />}
                   {hol && !isSel && <span aria-hidden className={`absolute -inset-px rounded-xl border border-[#FBD5D5] bg-[#FEF5F5] ${out ? 'opacity-50' : ''}`} />}
                   <span className={`relative tabular-nums text-[12px] font-semibold w-6 h-6 grid place-items-center rounded-full ${isToday ? 'bg-brand-ink text-white' : hol ? 'text-[#B42318]' : out ? 'text-ink-3 opacity-55' : 'text-ink-2'}`}>{dateOf(iso).getDate()}</span>
-                  {isToday && <RedCount n={meetingsLeft} label={`ประชุมวันนี้ที่ยังไม่ถึงเวลา ${meetingsLeft} นัด`} className="absolute top-1 right-1 sm:top-[7px] sm:right-[7px] max-sm:min-w-4 max-sm:h-4 max-sm:text-[10px]" />}
+                  {isToday && <RedCount n={meetingsLeft} label={`ประชุมวันนี้ที่ยังไม่ถึงเวลา ${meetingsLeft} นัด`} className="absolute z-10 -top-1.5 -right-1.5 sm:top-[7px] sm:right-[7px] max-sm:min-w-4 max-sm:h-4 max-sm:text-[10px] max-sm:ring-2 max-sm:ring-white" />}
                   {hol && <span className={`relative hidden sm:block text-[10.5px] leading-[1.5] font-medium px-2 rounded-full truncate bg-[#FEE4E2] text-[#B42318] ${out ? 'opacity-50' : ''}`}>{hol}</span>}
                   {its.slice(0, hol ? 1 : 2).map((e) => (
                     <span key={e.key} className={`relative hidden sm:block text-[10.5px] leading-[1.5] font-medium px-2 rounded-full truncate ${out ? 'opacity-50' : ''}`} style={{ backgroundColor: KIND_STYLE[e.kind].bg, color: KIND_STYLE[e.kind].fg }}>{e.title}</span>
