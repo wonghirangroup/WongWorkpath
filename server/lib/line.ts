@@ -281,15 +281,16 @@ export async function pushLineText(lineUserId: string, text: string): Promise<bo
   }
 }
 
-// The card's button: through the LIFF app (signs in automatically inside LINE — same app as the rich menu), then
-// /notifications/<id>?go=1 — marks it read and opens what it is about. The LIFF id isn't a secret — it's in every rich-menu link. LINE_LIFF_ID=off → plain web link.
-const LIFF_ID = process.env.LINE_LIFF_ID ?? '2012959175-JJGhiVzA';
+// Default to direct web/PWA link (`https://workpath.wonghiran.com/...`) so desktop Chrome PWA Link Capturing opens
+// straight into the installed SYNCZAG Workpath app window instead of `access.line.me` OAuth.
+// Set `LINE_LIFF_ID=<liff-id>` to opt back into LIFF links (`off` or unset = direct web/PWA link).
+const LIFF_ID = (process.env.LINE_LIFF_ID ?? '').trim();
 export function notificationLink(id: string): string {
   // Straight to the task / meeting / project (ผู้ใช้ 11 ธ.ค. 2569 — was the reading page first since 8 ธ.ค.):
   // ?go=1 marks it read and jumps (NotificationsInbox) · nothing to jump to = stays on the reading page.
   return webLink(`/notifications/${encodeURIComponent(id)}?go=1`);
 }
-/** Any page of the site, opened through LIFF (signed in automatically inside LINE). */
+/** Any page of the site: direct web/PWA link by default, or LIFF link when LINE_LIFF_ID is explicitly set. */
 export function webLink(path: string): string {
   return LIFF_ID && LIFF_ID !== 'off'
     ? `https://liff.line.me/${LIFF_ID}?to=${encodeURIComponent(path)}`
