@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
-import { X, Clock, MapPin, Link2, Ban, Pencil, ArrowUpRight, ListChecks, Folder, Paperclip, Send, NotebookPen, Lock, Check, FileText, Repeat, Bell, Plus, Trash2 } from 'lucide-react';
+import { X, Clock, MapPin, Link2, Ban, Pencil, ArrowUpRight, ListChecks, Folder, Paperclip, Send, NotebookPen, Lock, Check, FileText, Repeat, Bell, Plus, Trash2, Eye } from 'lucide-react';
 import { Employee, LinkedDoc, Meeting } from '../../types';
 import { displayName } from '../../lib/people';
 import { formatThaiDateShort } from '../../lib/datetime';
@@ -25,6 +25,93 @@ import { nowTimestamp, formatThaiDateTimeShort } from '../../lib/datetime';
 import { isImageDoc, openImageViewer } from '../ui/ImageViewer';
 
 type NoteLink = { label: string; url: string };
+type NotifyMode = 'none' | 'all' | 'custom';
+type MeetingMember = { id: string; employee: Employee; isOrganizer: boolean };
+type ViewedNote = {
+  author?: Employee;
+  authorFallback: string;
+  timestamp?: string;
+  wasEdited?: boolean;
+  body?: string;
+  links: NoteLink[];
+  files: LinkedDoc[];
+};
+
+function NoteViewerModal({ note, onClose }: { note: ViewedNote | null; onClose: () => void }) {
+  useEscapeToClose(Boolean(note), onClose);
+  return createPortal(
+    <AnimatePresence>
+      {note && (
+        <motion.div
+          key="note-viewer-modal"
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+        >
+          <div className="absolute inset-0 bg-[rgba(15,19,26,.48)]" onClick={onClose} />
+          <motion.div
+            initial={{ opacity: 0, y: 12, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.98 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="อ่านบันทึกการประชุม"
+            className="relative bg-white rounded-[18px] shadow-2xl w-full max-w-md max-h-[82vh] flex flex-col overflow-hidden"
+          >
+            <header className="flex items-center justify-between gap-3 px-4 py-3.5 border-b border-line">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {note.author ? (
+                  <Person e={note.author} size={32} />
+                ) : (
+                  <span className="w-8 h-8 rounded-full bg-soft grid place-items-center text-ink-3 shrink-0">
+                    <NotebookPen size={15} />
+                  </span>
+                )}
+                <div className="min-w-0">
+                  <p className="text-[14px] font-bold text-ink truncate">
+                    {note.author ? displayName(note.author) : note.authorFallback}
+                  </p>
+                  {note.timestamp && (
+                    <p className="text-[11.5px] text-ink-3 tabular-nums">
+                      {formatThaiDateTimeShort(note.timestamp)}
+                      {note.wasEdited && <span className="ml-1">(แก้ไขแล้ว)</span>}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="ปิดหน้าต่างบันทึก"
+                className="w-8 h-8 rounded-[10px] flex items-center justify-center text-ink-2 hover:bg-soft cursor-pointer shrink-0"
+              >
+                <X size={17} />
+              </button>
+            </header>
+
+            <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-3">
+              {note.body ? (
+                <div className="text-[14px] leading-relaxed text-ink whitespace-pre-wrap break-words">
+                  {note.body}
+                </div>
+              ) : (
+                <p className="text-[13px] text-ink-3">ไม่มีข้อความ</p>
+              )}
+              <NoteAttachmentsList links={note.links} files={note.files} />
+            </div>
+
+            <footer className="flex justify-end px-4 py-3 border-t border-line">
+              <button type="button" onClick={onClose} className={BTN}>ปิด</button>
+            </footer>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>,
+    document.body
+  );
+}
 
 function NoteAttachmentsList({
   links,
@@ -110,6 +197,7 @@ function NoteComposerForm({
   busy,
   allowNotify = false,
   allowEmpty = false,
+  meetingMembers = [],
   saveLabel = 'บันทึก',
   onUploadFiles,
   onSubmit,
@@ -123,9 +211,10 @@ function NoteComposerForm({
   busy: boolean;
   allowNotify?: boolean;
   allowEmpty?: boolean;
+  meetingMembers?: MeetingMember[];
   saveLabel?: string;
   onUploadFiles: (files: FileList | null) => Promise<string[]>;
-  onSubmit: (payload: { body: string; links: NoteLink[]; fileIds: string[]; notify: boolean }) => Promise<void>;
+  onSubmit: (payload: { body: string; links: NoteLink[]; fileIds: string[]; notify: boolean; notifyEmployeeIds?: string[] }) => Promise<void>;
   onCancel: () => void;
   onFeedback: (msg: { ok: boolean; text: string } | null) => void;
 }) {
@@ -135,6 +224,8 @@ function NoteComposerForm({
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
   const [linkLabel, setLinkLabel] = useState('');
+  const [notifyMode, setNotifyMode] = useState<NotifyMode>('none');
+  const [selectedNotifyIds, setSelectedNotifyIds] = useState<string[]>(() => meetingMembers.map((m) => m.id));
   const fileRef = useRef<HTMLInputElement>(null);
 
   const files = fileIds.map((id) => documents.find((d) => d.id === id)).filter((d): d is LinkedDoc => !!d);
@@ -142,6 +233,17 @@ function NoteComposerForm({
   const pendingValidLink = /^https?:\/\/\S+$/i.test(pendingUrl);
   const hasContent = Boolean(body.trim() || links.length || fileIds.length || pendingValidLink);
   const canSubmit = allowEmpty || hasContent;
+  const effectiveNotifyIds = notifyMode === 'all'
+    ? meetingMembers.map((m) => m.id)
+    : notifyMode === 'custom'
+      ? selectedNotifyIds
+      : [];
+  const wantsNotify = allowNotify && notifyMode !== 'none';
+  const notifyDisabled = wantsNotify && (!hasContent || effectiveNotifyIds.length === 0);
+
+  const toggleNotifyMember = (id: string) => {
+    setSelectedNotifyIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
 
   const addLink = () => {
     const url = linkUrl.trim();
@@ -156,7 +258,7 @@ function NoteComposerForm({
     onFeedback(null);
   };
 
-  const handleSubmit = async (notify: boolean) => {
+  const handleSubmit = async () => {
     let finalLinks = links;
     if (pendingUrl) {
       if (!pendingValidLink) {
@@ -169,7 +271,13 @@ function NoteComposerForm({
       setLinkLabel('');
       setShowLinkInput(false);
     }
-    await onSubmit({ body: body.trim(), links: finalLinks, fileIds, notify });
+    await onSubmit({
+      body: body.trim(),
+      links: finalLinks,
+      fileIds,
+      notify: wantsNotify,
+      notifyEmployeeIds: wantsNotify ? effectiveNotifyIds : undefined,
+    });
   };
 
   const handleFilePick = async (list: FileList | null) => {
@@ -246,6 +354,60 @@ function NoteComposerForm({
         <span className="text-[11.5px] text-ink-3">ไฟล์ไม่เกิน {formatFileSize(MAX_FILE_BYTES)}</span>
       </div>
 
+      {allowNotify && meetingMembers.length > 0 && (
+        <div className="rounded-[10px] border border-line bg-white p-2.5 space-y-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-ink-2 mr-1">
+              <Bell size={12} className="text-ink-3" /> แจ้งเตือน:
+            </span>
+            {([
+              ['none', 'ไม่ส่ง'],
+              ['all', `ทุกคน (${meetingMembers.length})`],
+              ['custom', 'เลือกบางคน'],
+            ] as const).map(([mode, label]) => {
+              const active = notifyMode === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setNotifyMode(mode)}
+                  className={`h-7 px-2.5 rounded-full text-[12px] font-medium cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-brand text-white'
+                      : 'bg-soft text-ink-2 hover:bg-slate-200/70'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          {notifyMode === 'custom' && (
+            <div className="flex flex-wrap gap-1.5 pt-1 border-t border-line">
+              {meetingMembers.map((m) => {
+                const picked = selectedNotifyIds.includes(m.id);
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => toggleNotifyMember(m.id)}
+                    className={`inline-flex items-center gap-1.5 h-7 pl-1 pr-2.5 rounded-full border text-[12px] cursor-pointer transition-colors ${
+                      picked
+                        ? 'border-brand/40 bg-brand-soft text-brand-ink font-semibold'
+                        : 'border-line-2 bg-white text-ink-3 hover:bg-soft'
+                    }`}
+                  >
+                    <Person e={m.employee} size={18} />
+                    <span>{displayName(m.employee)}</span>
+                    {m.isOrganizer && <span className="text-[10.5px] opacity-75">(ผู้นัด)</span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line">
         <button
           type="button"
@@ -256,20 +418,22 @@ function NoteComposerForm({
           ยกเลิก
         </button>
         <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
-          {allowNotify ? (
-            <>
-              <button type="button" className={BTN} disabled={busy || !canSubmit} onClick={() => void handleSubmit(false)}>
+          <button
+            type="button"
+            className={BTN_PRI}
+            disabled={busy || !canSubmit || notifyDisabled}
+            onClick={() => void handleSubmit()}
+          >
+            {wantsNotify ? (
+              <>
+                <Send size={14} /> บันทึกและส่งแจ้งเตือน ({effectiveNotifyIds.length})
+              </>
+            ) : (
+              <>
                 <Check size={14} /> {saveLabel}
-              </button>
-              <button type="button" className={BTN_PRI} disabled={busy || !hasContent} onClick={() => void handleSubmit(true)}>
-                <Send size={14} /> บันทึกและส่งแจ้งเตือน
-              </button>
-            </>
-          ) : (
-            <button type="button" className={BTN_PRI} disabled={busy || !canSubmit} onClick={() => void handleSubmit(false)}>
-              <Check size={14} /> {saveLabel}
-            </button>
-          )}
+              </>
+            )}
+          </button>
         </div>
       </div>
     </div>
@@ -291,7 +455,16 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
   const [refreshing, setRefreshing] = useState(true);
   const [busy, setBusy] = useState(false);
   const [activeEditor, setActiveEditor] = useState<null | { kind: 'new' } | { kind: 'entry'; entryId: string } | { kind: 'legacy' }>(null);
+  const [viewingNote, setViewingNote] = useState<ViewedNote | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const memberIds = Array.from(new Set([meeting.createdBy, ...meeting.attendeeIds].filter((x): x is string => Boolean(x))));
+  const meetingMembers: MeetingMember[] = memberIds
+    .map((id) => {
+      const employee = employees.find((e) => e.id === id);
+      return employee ? { id, employee, isOrganizer: id === meeting.createdBy } : null;
+    })
+    .filter((x): x is MeetingMember => Boolean(x));
 
   // Pull both the latest meeting row (legacy notes) and per-author entries whenever the modal opens.
   useEffect(() => {
@@ -370,21 +543,22 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
     }
   };
 
-  const handleCreateEntry = (payload: { body: string; links: NoteLink[]; fileIds: string[]; notify: boolean }) =>
+  const handleCreateEntry = (payload: { body: string; links: NoteLink[]; fileIds: string[]; notify: boolean; notifyEmployeeIds?: string[] }) =>
     runAction(async () => {
       const res = await createMeetingNoteEntry(meeting.id, {
         body: payload.body || undefined,
         links: payload.links,
         fileIds: payload.fileIds,
         notify: payload.notify,
+        notifyEmployeeIds: payload.notifyEmployeeIds,
       });
       setEntries((prev) => [...prev, res.entry]);
       setActiveEditor(null);
       void handleRefreshMeeting(meeting.id);
       if (payload.notify) {
         return res.sentTo
-          ? `บันทึกและส่งแจ้งเตือนผู้เข้าร่วม ${res.sentTo} คนแล้ว`
-          : 'บันทึกแล้ว (ไม่มีผู้เข้าร่วมคนอื่นให้ส่ง)';
+          ? `บันทึกและส่งแจ้งเตือน ${res.sentTo} คนแล้ว`
+          : 'บันทึกแล้ว (ไม่มีผู้รับที่เลือก)';
       }
       return 'บันทึกแล้ว';
     });
@@ -417,7 +591,7 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
     });
   };
 
-  const handleSaveLegacy = (payload: { body: string; links: NoteLink[]; fileIds: string[]; notify: boolean }) =>
+  const handleSaveLegacy = (payload: { body: string; links: NoteLink[]; fileIds: string[]; notify: boolean; notifyEmployeeIds?: string[] }) =>
     runAction(async () => {
       await handleSaveMeetingNotes(meeting.id, {
         notes: payload.body,
@@ -426,11 +600,15 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
       });
       setActiveEditor(null);
       if (payload.notify) {
-        const n = await handleSendMeetingNotes(meeting.id);
-        return n ? `บันทึกและส่งแจ้งเตือนผู้เข้าร่วม ${n} คนแล้ว` : 'บันทึกแล้ว (ไม่มีผู้เข้าร่วมคนอื่นให้ส่ง)';
+        const n = await handleSendMeetingNotes(meeting.id, payload.notifyEmployeeIds);
+        return n ? `บันทึกและส่งแจ้งเตือน ${n} คนแล้ว` : 'บันทึกแล้ว (ไม่มีผู้รับที่เลือก)';
       }
       return 'บันทึกแล้ว';
     });
+
+  const canEditLegacy = Boolean(
+    isSuperadmin || (meeting.notesUpdatedBy ? meeting.notesUpdatedBy === me : meeting.createdBy === me)
+  );
 
   if (!canWrite && !hasAny && !refreshing) return null;
 
@@ -474,15 +652,35 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
                     )}
                   </div>
                 </div>
-                {canWrite && activeEditor?.kind !== 'legacy' && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => { setMsg(null); setActiveEditor({ kind: 'legacy' }); }}
-                    className="inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[12px] font-medium text-ink-3 hover:text-brand-ink hover:bg-white cursor-pointer disabled:opacity-50 transition-colors shrink-0"
-                  >
-                    <Pencil size={12} /> แก้ไข
-                  </button>
+                {activeEditor?.kind !== 'legacy' && (
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setViewingNote({
+                        author: legacyAuthor,
+                        authorFallback: 'บันทึกการประชุม',
+                        timestamp: meeting.notesUpdatedAt,
+                        body: meeting.notes,
+                        links: legacyLinks,
+                        files: legacyFiles,
+                      })}
+                      aria-label="ดูบันทึกเต็ม"
+                      title="ดูบันทึกเต็ม"
+                      className="inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[12px] font-medium text-ink-3 hover:text-brand-ink hover:bg-white cursor-pointer transition-colors shrink-0"
+                    >
+                      <Eye size={13} /> ดู
+                    </button>
+                    {canEditLegacy && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => { setMsg(null); setActiveEditor({ kind: 'legacy' }); }}
+                        className="inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[12px] font-medium text-ink-3 hover:text-brand-ink hover:bg-white cursor-pointer disabled:opacity-50 transition-colors shrink-0"
+                      >
+                        <Pencil size={12} /> แก้ไข
+                      </button>
+                    )}
+                  </div>
                 )}
               </header>
 
@@ -496,6 +694,7 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
                   busy={busy}
                   allowNotify
                   allowEmpty
+                  meetingMembers={meetingMembers}
                   onUploadFiles={uploadFilesToDrive}
                   onSubmit={handleSaveLegacy}
                   onCancel={() => { setMsg(null); setActiveEditor(null); }}
@@ -543,8 +742,25 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
                       </p>
                     </div>
                   </div>
-                  {!isEditingThis && (canEditEntry || canDeleteEntry) && (
+                  {!isEditingThis && (
                     <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setViewingNote({
+                          author,
+                          authorFallback: 'ผู้เข้าร่วมประชุม',
+                          timestamp: entry.createdAt,
+                          wasEdited,
+                          body: entry.body,
+                          links: entry.links,
+                          files: entryFiles,
+                        })}
+                        aria-label="ดูบันทึกเต็ม"
+                        title="ดูบันทึกเต็ม"
+                        className="inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[12px] font-medium text-ink-3 hover:text-brand-ink hover:bg-white cursor-pointer transition-colors"
+                      >
+                        <Eye size={13} /> ดู
+                      </button>
                       {canEditEntry && (
                         <button
                           type="button"
@@ -606,6 +822,7 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
               documents={documents}
               busy={busy}
               allowNotify
+              meetingMembers={meetingMembers}
               onUploadFiles={uploadFilesToDrive}
               onSubmit={handleCreateEntry}
               onCancel={() => { setMsg(null); setActiveEditor(null); }}
@@ -629,6 +846,7 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
           {msg.text}
         </p>
       )}
+      <NoteViewerModal note={viewingNote} onClose={() => setViewingNote(null)} />
     </section>
   );
 }

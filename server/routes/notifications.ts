@@ -110,6 +110,11 @@ notificationsRouter.get('/:id/gone', async (req, res) => {
       const [[p]] = await pool.query<RowDataPacket[]>('SELECT id FROM project WHERE id = ?', [projectId]);
       if (!p) return res.json({ gone: 'project' });
     }
+    const meetingId = n.link_type === 'meeting' && n.link_id ? String(n.link_id) : null;
+    if (meetingId) {
+      const [[m]] = await pool.query<RowDataPacket[]>('SELECT status FROM meeting WHERE id = ?', [meetingId]);
+      if (!m || m.status === 'cancelled') return res.json({ gone: 'meeting' });
+    }
     const names = [...String(`${n.title} ${n.message}`).matchAll(/"([^"]{1,200})"/g)].map((m) => m[1]);
     if (names.length) {
       const [tasks] = await pool.query<RowDataPacket[]>(

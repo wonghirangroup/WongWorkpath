@@ -476,8 +476,12 @@ export const fetchMeetingById = (id: string) =>
   meetingNotesCall(`${encodeURIComponent(id)}`, {}, 'โหลดข้อมูลการประชุมไม่สำเร็จ');
 export const saveMeetingNotesRemote = (id: string, notes: { notes: string; links: { label: string; url: string }[]; fileIds: string[] }) =>
   meetingNotesCall(`${encodeURIComponent(id)}/notes`, { method: 'PUT', body: JSON.stringify(notes) }, 'บันทึกการประชุมไม่สำเร็จ');
-export const sendMeetingNotesRemote = (id: string) =>
-  meetingNotesCall(`${encodeURIComponent(id)}/notes/send`, { method: 'POST' }, 'ส่งบันทึกไม่สำเร็จ');
+export const sendMeetingNotesRemote = (id: string, notifyEmployeeIds?: string[]) =>
+  meetingNotesCall(
+    `${encodeURIComponent(id)}/notes/send`,
+    { method: 'POST', ...(notifyEmployeeIds ? { body: JSON.stringify({ notifyEmployeeIds }) } : {}) },
+    'ส่งบันทึกไม่สำเร็จ',
+  );
 
 // บันทึกการประชุมแบบแยกตามผู้เขียน (sql/077)
 export interface MeetingNoteEntry {
@@ -505,7 +509,7 @@ export async function fetchMeetingNoteEntries(meetingId: string): Promise<Meetin
 
 export async function createMeetingNoteEntry(
   meetingId: string,
-  payload: { body?: string; links: { label: string; url: string }[]; fileIds: string[]; notify?: boolean },
+  payload: { body?: string; links: { label: string; url: string }[]; fileIds: string[]; notify?: boolean; notifyEmployeeIds?: string[] },
 ): Promise<{ entry: MeetingNoteEntry; sentTo: number }> {
   let res: Response;
   try {

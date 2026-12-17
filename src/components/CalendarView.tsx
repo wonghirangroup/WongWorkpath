@@ -46,7 +46,7 @@ const dueText = (iso: string, today: string) => { const n = dayDiff(iso, today);
 const UPCOMING_STACKED_CAP = 5; // one column (narrow screens): the list isn't beside the calendar, so just cap it
 
 export default function CalendarView() {
-  const { orgSections, meetings, projects, projectTasks, employees, currentUser, handleAddMeeting, handleUpdateMeeting, setTaskSelectedProjectId } = useAppData();
+  const { orgSections, meetings, projects, projectTasks, employees, currentUser, handleAddMeeting, handleUpdateMeeting, handleRefreshMeeting, setTaskSelectedProjectId, setTaskSelectedTab } = useAppData();
   const navigate = useNavigate();
   const me = currentUser?.id ?? '';
   const isExec = currentUser?.accountType === 'executive';
@@ -69,9 +69,17 @@ export default function CalendarView() {
     setStartRepeating(true); setScheduling(true);
     setParams((p) => { p.delete('new'); return p; }, { replace: true });
   }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fetchedMeetingRef = useRef<string | null>(null);
   useEffect(() => {
-    const m = meetingParam ? meetings.find((x) => x.id === meetingParam) : undefined;
-    if (!m) return;
+    if (!meetingParam) return;
+    const m = meetings.find((x) => x.id === meetingParam);
+    if (!m) {
+      if (fetchedMeetingRef.current !== meetingParam) {
+        fetchedMeetingRef.current = meetingParam;
+        void handleRefreshMeeting(meetingParam);
+      }
+      return;
+    }
     setMonth(m.date.slice(0, 7)); setSelDay(m.date); setViewingMeeting(m);
     setParams((p) => { p.delete('meeting'); return p; }, { replace: true });
   }, [meetingParam, meetings]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -85,7 +93,7 @@ export default function CalendarView() {
 
   const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
   const nameOf = (id?: string) => { const e = employees.find((x) => x.id === id); return e ? (e.nickname || e.name) : ''; };
-  const openProject = (id: string) => { setTaskSelectedProjectId(id); navigate('/tasks', { state: { backTo: { path: '/calendar', label: 'ปฏิทิน' } } }); };
+  const openProject = (id: string, tab?: string) => { setTaskSelectedTab(tab ?? null); setTaskSelectedProjectId(id); navigate('/tasks', { state: { backTo: { path: '/calendar', label: 'ปฏิทิน' } } }); };
 
   // Mine (executive: everyone's) — same default as before.
   const myMeetings = useMemo(() => meetings.filter((m) => m.status !== 'cancelled' && (isExec || m.createdBy === me || m.attendeeIds.includes(me))), [meetings, isExec, me]);
@@ -345,7 +353,7 @@ export default function CalendarView() {
         onCancel={(m) => { setViewingMeeting(null); setCancellingMeeting(m); }}
         projectTitle={viewingMeeting?.projectId ? projectById.get(viewingMeeting.projectId)?.title : undefined}
         taskTitle={viewingMeeting?.taskId ? projectTasks.find((t) => t.id === viewingMeeting.taskId)?.title : undefined}
-        onGoToProject={viewingMeeting?.projectId ? () => { const id = viewingMeeting.projectId!; setViewingMeeting(null); openProject(id); } : undefined}
+        onGoToProject={viewingMeeting?.projectId ? () => { const id = viewingMeeting.projectId!; setViewingMeeting(null); openProject(id, 'meetings'); } : undefined}
       />
     </div>
   );

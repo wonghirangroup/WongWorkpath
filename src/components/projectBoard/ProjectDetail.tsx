@@ -147,19 +147,25 @@ interface ProjectDetailProps {
   // mount instead of the usual "ภาพรวม" default. Any value outside DetailTab's own set is ignored.
   initialTab?: string | null;
   initialTaskId?: string | null;
+  initialMeetingId?: string | null;
+  onConsumedInitialMeeting?: () => void;
 }
 
 // แผนงาน (Gantt) tab removed (ผู้ใช้ 2569-12-09: ไม่จำเป็น) — its render below is unreachable now.
 const DETAIL_TABS: DetailTab[] = ['overview', 'tasks', 'team', 'meetings', 'phase'];
 
-export default function ProjectDetail({ row, tasks, meetings, employees, currentUserId, onAddTask, onUpdateTask, onDeleteTask, onAddMeeting, onUpdateMeeting, onCreateFolder, onUpdateProject, existingProjectTitles, customStatuses, customTypes, projects, onSelectProject, changeRequests, onRequestChange, onDecideChangeRequest, documents, onAddDocument, orgSections, isExecutive, initialTab, initialTaskId }: ProjectDetailProps) {
+export default function ProjectDetail({ row, tasks, meetings, employees, currentUserId, onAddTask, onUpdateTask, onDeleteTask, onAddMeeting, onUpdateMeeting, onCreateFolder, onUpdateProject, existingProjectTitles, customStatuses, customTypes, projects, onSelectProject, changeRequests, onRequestChange, onDecideChangeRequest, documents, onAddDocument, orgSections, isExecutive, initialTab, initialTaskId, initialMeetingId, onConsumedInitialMeeting }: ProjectDetailProps) {
   // 'add-task' is a deep-link from the Calendar's "+ เพิ่ม → เพิ่มงาน": land on the งาน tab with the
   // add-task form already open.
   const [taskView, setTaskView] = useState<'list' | 'track'>('list');
   const [tab, setTab] = useState<DetailTab>(() => (
-    initialTab === 'add-task' ? 'tasks'
+    initialMeetingId ? 'meetings'
+      : initialTab === 'add-task' ? 'tasks'
       : initialTab && (DETAIL_TABS as string[]).includes(initialTab) ? (initialTab as DetailTab) : 'overview'
   ));
+  useEffect(() => {
+    if (initialMeetingId) setTab('meetings');
+  }, [initialMeetingId]);
   const [isAddTaskOpen, setIsAddTaskOpen] = useState(initialTab === 'add-task');
   const [editingTask, setEditingTask] = useState<ProjectTaskItem | null>(null);
   // งานย่อย — which task (if any) AddTaskModal is currently creating a new subtask under.
@@ -888,6 +894,8 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
           employees={employees}
           projectTitle={row.title}
           tasks={tasks}
+          initialMeetingId={initialMeetingId}
+          onConsumedInitialMeeting={onConsumedInitialMeeting}
           onEdit={setEditingMeeting}
           onCancel={setCancellingMeeting}
           onCreate={() => openAddTask({ mode: 'meeting' })}

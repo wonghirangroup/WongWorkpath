@@ -78,11 +78,12 @@ export function notificationTarget(d: NotifDetail, ctx: { projectTasks: ProjectT
   const names = quoted(`${d.n.title} ${d.n.message}`);
   if (d.n.title.includes('วันหยุด')) return '/calendar'; // ประกาศวันหยุด / ใกล้ถึงวันหยุด
   if (d.kind === 'meeting') {
-    if (d.n.linkType === 'meeting' && d.n.linkId) {
-      return `/calendar?meeting=${encodeURIComponent(d.n.linkId)}`;
-    }
-    const m = ctx.meetings.find((x) => names.includes(x.title) && (!d.n.linkId || x.projectId === d.n.linkId));
-    return m ? `/calendar?meeting=${encodeURIComponent(m.id)}` : ctx.meetings.length ? '/calendar' : null;
+    const byLink = d.n.linkType === 'meeting' && d.n.linkId ? ctx.meetings.find((x) => x.id === d.n.linkId) : undefined;
+    const m = byLink ?? ctx.meetings.find((x) => names.includes(x.title) && (!d.n.linkId || d.n.linkType !== 'project' || x.projectId === d.n.linkId));
+    if (m?.projectId) return `/tasks?meeting=${encodeURIComponent(m.id)}`;
+    if (m) return `/calendar?meeting=${encodeURIComponent(m.id)}`;
+    if (d.n.linkType === 'meeting' && d.n.linkId) return `/calendar?meeting=${encodeURIComponent(d.n.linkId)}`;
+    return ctx.meetings.length ? '/calendar' : null;
   }
   // A task outside any project (งานเดี่ยว) has no project link — match its name.
   const loose = d.project ? [] : ctx.projectTasks.filter((t) => names.includes(t.title));

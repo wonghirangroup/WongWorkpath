@@ -65,8 +65,8 @@ export async function runMeetingReminderScan(only?: string[]): Promise<number> {
       try {
         await pool.query(
           `INSERT INTO notification (id, target_employee_id, title, message, type, category, link_type, link_id, is_read, created_at)
-           VALUES (?, ?, ?, ?, 'info', 'meeting', ?, ?, FALSE, ?)`,
-          [id, person, TITLE, message, m.project_id ? 'project' : null, m.project_id, now]);
+           VALUES (?, ?, ?, ?, 'info', 'meeting', 'meeting', ?, FALSE, ?)`,
+          [id, person, TITLE, message, m.id, now]);
         void sendLineForNotification({ id, targetEmployeeId: person, title: TITLE, message, category: 'meeting' });
         made++;
       } catch (err) {

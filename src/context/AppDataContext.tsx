@@ -176,7 +176,7 @@ interface AppDataContextValue {
   handleUpdateMeeting: (id: string, updates: MeetingUpdate, reason?: string) => Promise<void>;
   /** บันทึกการประชุม (sql/061): save the notes · send = notify everyone else in the meeting (returns how many). */
   handleSaveMeetingNotes: (id: string, notes: { notes: string; links: { label: string; url: string }[]; fileIds: string[] }) => Promise<void>;
-  handleSendMeetingNotes: (id: string) => Promise<number>;
+  handleSendMeetingNotes: (id: string, notifyEmployeeIds?: string[]) => Promise<number>;
   handleRefreshMeeting: (id: string) => Promise<Meeting | null>;
   handleAddCredential: (newItem: CredentialItem) => Promise<void>;
   handleUpdateCredential: (id: string, updates: Partial<CredentialItem>) => Promise<void>;
@@ -619,8 +619,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           category: 'meeting',
           message: `"${m.title}" วันที่ ${formatThaiDateShort(m.date)} เวลา ${m.startTime}`,
           type: 'info',
-          linkType: m.projectId ? 'project' : undefined,
-          linkId: m.projectId,
+          linkType: 'meeting',
+          linkId: m.id,
         });
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1577,19 +1577,23 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     const repeat = created.recurrence ? ` · ${describeRecurrence(created.recurrence, created.date)} ถึง ${formatThaiDateShort(created.recurrence.until)}` : '';
     handleLogAudit('CREATE_MEETING', `นัดประชุม "${created.title}" วันที่ ${formatThaiDateShort(created.date)} เวลา ${created.startTime}${repeat}`);
 
-    created.attendeeIds
-      .filter((attendeeId) => attendeeId !== currentUser?.id)
-      .forEach((attendeeId) => {
-        pushNotification({
-          targetEmployeeId: attendeeId,
-          title: 'มีนัดประชุมใหม่',
-          category: 'meeting',
-          message: `"${created.title}" ${repeat ? `เริ่ม ${formatThaiDateShort(created.date)}${repeat}` : `วันที่ ${formatThaiDateShort(created.date)}`} เวลา ${created.startTime}`,
-          type: 'info',
-          linkType: created.projectId ? 'project' : undefined,
-          linkId: created.projectId,
-        });
+    const meetingRecipients = [
+      ...new Set([
+        ...created.attendeeIds,
+        ...(created.createdBy ? [created.createdBy] : currentUser?.id ? [currentUser.id] : []),
+      ]),
+    ];
+    meetingRecipients.forEach((recipientId) => {
+      pushNotification({
+        targetEmployeeId: recipientId,
+        title: 'มีนัดประชุมใหม่',
+        category: 'meeting',
+        message: `"${created.title}" ${repeat ? `เริ่ม ${formatThaiDateShort(created.date)}${repeat}` : `วันที่ ${formatThaiDateShort(created.date)}`} เวลา ${created.startTime}`,
+        type: 'info',
+        linkType: 'meeting',
+        linkId: created.id,
       });
+    });
   };
 
   // `reason` covers both edit ("แก้ไขสถานที่/ลิงก์") and cancel — cancel's own reason already
@@ -1599,8 +1603,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     const updated = await saveMeetingNotesRemote(id, notes);
     setMeetings((prev) => prev.map((m) => (m.id === id ? updated : m)));
   };
-  const handleSendMeetingNotes = async (id: string) => {
-    const { sentTo, ...updated } = await sendMeetingNotesRemote(id);
+  const handleSendMeetingNotes = async (id: string, notifyEmployeeIds?: string[]) => {
+    const { sentTo, ...updated } = await sendMeetingNotesRemote(id, notifyEmployeeIds);
     setMeetings((prev) => prev.map((m) => (m.id === id ? updated : m)));
     return sentTo ?? 0;
   };
@@ -1625,9 +1629,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     }
 
     if (updates.status === 'cancelled') {
-      // Attendees plus whoever set the meeting up (when someone else — e.g. Super Admin — cancels it).
+      // Attendees plus whoever set the meeting up (notify organizer too).
       [...new Set([...updated.attendeeIds, ...(updated.createdBy ? [updated.createdBy] : [])])]
-        .filter((attendeeId) => attendeeId !== currentUser?.id)
         .forEach((attendeeId) => {
           pushNotification({
             targetEmployeeId: attendeeId,
@@ -1635,13 +1638,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             category: 'meeting',
             message: `"${updated.title}" ${following ? `ตั้งแต่วันที่ ${formatThaiDateShort(updated.date)} เป็นต้นไป` : `วันที่ ${formatThaiDateShort(updated.date)}`} ถูกยกเลิก: ${updated.cancellationReason || 'ไม่ได้ระบุเหตุผล'}`,
             type: 'warning',
-            linkType: updated.projectId ? 'project' : undefined,
-            linkId: updated.projectId,
+            linkType: 'meeting',
+            linkId: updated.id,
           });
         });
     } else if (before && updated.status !== 'cancelled') {
-      // ตรวจแจ้งเตือนครบ (ผู้ใช้ 15 ธ.ค.): moved / new place → everyone still in it · added → มีนัดประชุมใหม่ · taken off → told.
-      const link = updated.projectId ? { linkType: 'project' as const, linkId: updated.projectId } : {};
+      // ตรวจแจ้งเตือนครบ (ผู้ใช้ 15 ธ.ค.): moved / new place → everyone still in it (including organizer) · added → มีนัดประชุมใหม่ · taken off → told.
+      const link = { linkType: 'meeting' as const, linkId: updated.id };
       const notMe = (ids: string[]) => ids.filter((x) => x !== currentUser?.id);
       const when = `${following ? `ตั้งแต่วันที่ ${formatThaiDateShort(updated.date)}` : `วันที่ ${formatThaiDateShort(updated.date)}`} เวลา ${updated.startTime}`;
       const added = updated.attendeeIds.filter((x) => !before.attendeeIds.includes(x));
@@ -1651,7 +1654,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       const placeChanged = (before.location ?? '') !== (updated.location ?? '') || (before.meetingLink ?? '') !== (updated.meetingLink ?? '');
       if (moved || placeChanged) {
         const what = [moved && `เปลี่ยนเป็น${when}`, placeChanged && (updated.meetingLink ? 'ประชุมออนไลน์' : updated.location ? `สถานที่ ${updated.location}` : 'เปลี่ยนสถานที่')].filter(Boolean).join(' · ');
-        notMe(stayed).forEach((x) => pushNotification({ targetEmployeeId: x, title: 'นัดประชุมมีการเปลี่ยนแปลง', category: 'meeting', type: 'warning', message: `"${updated.title}" ${what}`, ...link }));
+        stayed.forEach((x) => pushNotification({ targetEmployeeId: x, title: 'นัดประชุมมีการเปลี่ยนแปลง', category: 'meeting', type: 'warning', message: `"${updated.title}" ${what}`, ...link }));
       }
       notMe(added).forEach((x) => pushNotification({ targetEmployeeId: x, title: 'มีนัดประชุมใหม่', category: 'meeting', type: 'info', message: `"${updated.title}" ${when}`, ...link }));
       notMe(removed).forEach((x) => pushNotification({ targetEmployeeId: x, title: 'คุณถูกเอาออกจากนัดประชุม', category: 'meeting', type: 'info', message: `"${updated.title}" ${when} · ไม่ต้องเข้าร่วมแล้ว`, ...link }));

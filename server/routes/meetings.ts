@@ -360,9 +360,12 @@ meetingsRouter.put('/:id/notes', async (req, res) => {
   if (links.length > 20 || fileIds.length > 20) return res.status(400).json({ message: 'แนบได้ไม่เกิน 20 รายการ' });
   if (links.some((l: { url: string }) => !URL_RE.test(l.url))) return res.status(400).json({ message: 'ลิงก์ต้องขึ้นต้นด้วย http:// หรือ https://' });
   try {
-    const [[m]] = await pool.query<MeetingRowDb[]>('SELECT id, visibility, created_by, attendee_ids, status FROM meeting WHERE id = ?', [req.params.id]);
+    const [[m]] = await pool.query<MeetingRowDb[]>('SELECT id, visibility, created_by, attendee_ids, status, notes_updated_by FROM meeting WHERE id = ?', [req.params.id]);
     if (!m || !canSeeMeeting(m, me)) return res.status(404).json({ message: 'ไม่พบการประชุมนี้' });
     if (!inMeeting(m, me) && !(await isSuperadminActor(me))) return res.status(403).json({ message: 'เขียนบันทึกได้เฉพาะคนนัดและผู้เข้าร่วม' });
+    if (m.notes_updated_by && m.notes_updated_by !== me && !(await isSuperadminActor(me))) {
+      return res.status(403).json({ message: 'แก้ไขได้เฉพาะผู้เขียนบันทึกนี้' });
+    }
     if (m.status === 'cancelled') return res.status(409).json({ message: 'การประชุมนี้ถูกยกเลิกแล้ว' });
     if (fileIds.length) {
       const [docs] = await pool.query<RowDataPacket[]>('SELECT id FROM document WHERE id IN (?)', [fileIds]);
@@ -387,7 +390,11 @@ meetingsRouter.post('/:id/notes/send', async (req, res) => {
     if (m.status === 'cancelled') return res.status(409).json({ message: 'การประชุมนี้ถูกยกเลิกแล้ว' });
     if (!m.notes && !m.notes_links && !m.notes_file_ids) return res.status(409).json({ message: 'ยังไม่มีบันทึกการประชุม' });
     const now = nowBangkokDateTime();
-    const targets = new Set([m.created_by, ...(m.attendee_ids ? JSON.parse(m.attendee_ids) as string[] : [])].filter((x): x is string => !!x && x !== me));
+    const memberPool = new Set([m.created_by, ...(m.attendee_ids ? JSON.parse(m.attendee_ids) as string[] : [])].filter((x): x is string => !!x));
+    const rawTargets = (req.body as Record<string, unknown> | undefined)?.notifyEmployeeIds;
+    const targets = Array.isArray(rawTargets)
+      ? new Set(rawTargets.filter((x: unknown): x is string => typeof x === 'string' && memberPool.has(x)))
+      : memberPool;
     for (const target of targets) {
       const nid = newId('notif');
       const message = `สรุปการประชุม "${m.title}" พร้อมแล้ว`;
@@ -524,10 +531,13 @@ meetingsRouter.post('/:id/note-entries', async (req, res) => {
       try {
         const [[actor]] = await pool.query<RowDataPacket[]>('SELECT name, nickname FROM employee WHERE id = ?', [me]);
         const actorLabel = actor?.nickname ? `${actor.name} (${actor.nickname})` : (actor?.name || me);
-        const targets = new Set(
+        const memberPool = new Set(
           [m.created_by, ...(m.attendee_ids ? JSON.parse(m.attendee_ids) as string[] : [])]
-            .filter((x): x is string => !!x && x !== me)
+            .filter((x): x is string => !!x)
         );
+        const targets = Array.isArray(b.notifyEmployeeIds)
+          ? new Set(b.notifyEmployeeIds.filter((x: unknown): x is string => typeof x === 'string' && memberPool.has(x)))
+          : memberPool;
         const message = `บันทึกการประชุม "${m.title}" เพิ่มเติมโดย ${actorLabel}`;
         for (const target of targets) {
           const nid = newId('notif');

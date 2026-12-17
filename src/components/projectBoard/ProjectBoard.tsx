@@ -79,8 +79,10 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
   // /tasks?task=<id> (e.g. from หน้าของฉัน): open that task's project, then the task's own detail page.
   // The param is consumed once so coming back to the list later doesn't reopen it.
   const openTaskParam = searchParams.get('task');
+  const openMeetingParam = searchParams.get('meeting');
   const myWorkFilter = searchParams.get('filter') as MyWorkFilter | null;
   const [initialTaskId, setInitialTaskId] = useState<string | null>(null);
+  const [initialMeetingId, setInitialMeetingId] = useState<string | null>(null);
   const [filter, setFilter] = useState<string>(() => (searchParams.get('tab') === 'my_tasks' ? MY_TASKS : 'all'));
   const [sortBy, setSortBy] = useState<SortBy>('newest');
   const [currentPage, setCurrentPage] = useState(1);
@@ -103,6 +105,7 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
     meetings,
     handleAddMeeting,
     handleUpdateMeeting,
+    handleRefreshMeeting,
     handleUpdateProject,
     handleDeleteProject,
     customProjectStatuses,
@@ -133,10 +136,33 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
     next.delete('task'); next.delete('focus');
     setSearchParams(next, { replace: true, state: location.state });
   }, [openTaskParam, projectTasks]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Forget the opened task once its project is closed (not on first render, which would wipe it before use).
+  const fetchedMeetingRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!openMeetingParam) return;
+    const meeting = meetings.find((m) => m.id === openMeetingParam);
+    if (!meeting) {
+      if (fetchedMeetingRef.current !== openMeetingParam) {
+        fetchedMeetingRef.current = openMeetingParam;
+        void handleRefreshMeeting(openMeetingParam);
+      }
+      return;
+    }
+    if (meeting.projectId) {
+      setInitialMeetingId(meeting.id);
+      setTaskSelectedTab('meetings');
+      setTaskSelectedProjectId(meeting.projectId);
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('meeting');
+    setSearchParams(next, { replace: true, state: location.state });
+  }, [openMeetingParam, meetings]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Forget the opened task/meeting once its project is closed (not on first render, which would wipe it before use).
   const prevSelectedProjectId = useRef(taskSelectedProjectId);
   useEffect(() => {
-    if (prevSelectedProjectId.current && !taskSelectedProjectId) setInitialTaskId(null);
+    if (prevSelectedProjectId.current && !taskSelectedProjectId) {
+      setInitialTaskId(null);
+      setInitialMeetingId(null);
+    }
     prevSelectedProjectId.current = taskSelectedProjectId;
   }, [taskSelectedProjectId]);
   const setSelectedProject = (row: ProjectRow | null) => setTaskSelectedProjectId(row?.id ?? null);
@@ -347,6 +373,8 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
         currentUserId={currentUserId}
         initialTab={taskSelectedTab}
         initialTaskId={initialTaskId}
+        initialMeetingId={initialMeetingId}
+        onConsumedInitialMeeting={() => setInitialMeetingId(null)}
         onAddTask={handleAddProjectTask}
         onUpdateTask={handleUpdateProjectTask}
         onDeleteTask={handleDeleteProjectTask}

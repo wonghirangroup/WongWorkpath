@@ -345,7 +345,7 @@ export default function MyHome() {
 }
 
 function EmployeeHome() {
-  const { currentUser, projects, projectTasks, meetings, notifications, employees, setTaskSelectedProjectId, handleMarkNotificationRead } = useAppData();
+  const { currentUser, projects, projectTasks, meetings, notifications, employees, setTaskSelectedProjectId, setTaskSelectedTab, handleMarkNotificationRead } = useAppData();
   const navigate = useNavigate();
   const openNotification = useOpenNotification();
   const me = currentUser?.id ?? '';
@@ -391,7 +391,7 @@ function EmployeeHome() {
 
   const backTo = { backTo: { path: '/dashboard', label: 'หน้าของฉัน' } };
   const openTask = (t: ProjectTaskItem) => openTaskPopup(t.id);
-  const openProject = (id: string) => { setTaskSelectedProjectId(id); navigate('/tasks', { state: backTo }); };
+  const openProject = (id: string, tab?: string) => { setTaskSelectedTab(tab ?? null); setTaskSelectedProjectId(id); navigate('/tasks', { state: backTo }); };
   const roleOf = (p: ProjectRow) => (p.ownerEmployeeIds.includes(me) ? 'ผู้รับผิดชอบหลัก' : p.memberDuties?.[me] || currentUser?.role || 'สมาชิก');
   const remainingOf = (p: ProjectRow) => projectTasks.filter((t) => t.projectId === p.id && isOpen(t)).length;
   const lateOf = (p: ProjectRow) => projectTasks.filter((t) => t.projectId === p.id && isOverdue(t)).length;
@@ -573,9 +573,9 @@ function EmployeeHome() {
         meeting={viewingMeeting}
         employees={employees}
         onClose={() => setViewingMeeting(null)}
-        onEdit={(m) => { setViewingMeeting(null); if (m.projectId) openProject(m.projectId); else navigate('/calendar'); }}
+        onEdit={(m) => { setViewingMeeting(null); if (m.projectId) openProject(m.projectId, 'meetings'); else navigate('/calendar'); }}
         projectTitle={viewingMeeting?.projectId ? projectById.get(viewingMeeting.projectId)?.title : undefined}
-        onGoToProject={viewingMeeting?.projectId ? () => { const id = viewingMeeting.projectId!; setViewingMeeting(null); openProject(id); } : undefined}
+        onGoToProject={viewingMeeting?.projectId ? () => { const id = viewingMeeting.projectId!; setViewingMeeting(null); openProject(id, 'meetings'); } : undefined}
       />
     </div>
   );

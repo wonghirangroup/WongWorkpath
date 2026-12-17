@@ -128,13 +128,22 @@ interface ProjectMeetingsTabProps {
   onCancel: (m: Meeting) => void;
   onCreate: () => void;
   action?: import('react').ReactNode; // นัดประชุม — top right of the first card (ผู้ใช้ 2569-12-09)
+  initialMeetingId?: string | null;
+  onConsumedInitialMeeting?: () => void;
 }
 
 // การประชุม tab (mockup 2569-11-24): upcoming meetings grouped by the task they're about (then "ประชุมทั้งโครงการ"),
 // past ones below. No summary tiles or banner — the list is the summary.
-export default function ProjectMeetingsTab({ meetings, employees, projectTitle, tasks = [], onEdit, onCancel, action }: ProjectMeetingsTabProps) {
+export default function ProjectMeetingsTab({ meetings, employees, projectTitle, tasks = [], onEdit, onCancel, action, initialMeetingId, onConsumedInitialMeeting }: ProjectMeetingsTabProps) {
   const [viewing, setViewing] = useState<Meeting | null>(null);
   const [showAllPast, setShowAllPast] = useState(false);
+  useEffect(() => {
+    if (!initialMeetingId) return;
+    const target = meetings.find((m) => m.id === initialMeetingId);
+    if (!target) return;
+    setViewing(target);
+    onConsumedInitialMeeting?.();
+  }, [initialMeetingId, meetings, onConsumedInitialMeeting]);
   const byId = new Map(employees.map((e) => [e.id, e]));
   const today = todayISO();
   const taskTitle = (id?: string | null) => (id ? tasks.find((t) => t.id === id)?.title : undefined);
