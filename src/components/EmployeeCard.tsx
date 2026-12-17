@@ -1,8 +1,6 @@
-import { useMemo } from 'react';
-import { Crown, Eye, Pencil, Trash2 } from 'lucide-react';
+import { Building2, Crown, Eye, Pencil, Trash2 } from 'lucide-react';
 import { Employee } from '../types';
 import { ACCOUNT_TYPE_LABELS } from '../lib/permissions';
-import { useAppData } from '../context/AppDataContext';
 import EmployeeAvatar from './EmployeeAvatar';
 import Tooltip from './Tooltip';
 
@@ -27,17 +25,12 @@ interface EmployeeCardProps {
   onMark?: () => void;
 }
 
-// พนักงาน card (mockup 2569-11-25, "ลดตัวหนังสือ"): avatar · name · role, then what they're on right now
-// ("● กำลังทำ: งาน" or "ว่าง") and a workload bar. Email/phone live in the detail popup.
+// พนักงาน card: clean directory card — avatar · name · role · division/department.
+// Workload metrics live in the Reports view, not on the employee directory.
 export default function EmployeeCard({ employee: emp, onView, onEdit, onDelete, marked, onMark }: EmployeeCardProps) {
-  const { projectTasks } = useAppData();
   const label = emp.nickname || emp.name;
   const off = emp.isActive === false;
-  const { open, now } = useMemo(() => {
-    const mine = projectTasks.filter((t) => t.status !== 'done' && t.assigneeEmployeeIds.includes(emp.id));
-    return { open: mine.length, now: mine.find((t) => t.status === 'in_progress') ?? mine.find((t) => t.status === 'review') };
-  }, [projectTasks, emp.id]);
-  const loadColor = open >= 4 ? '#E0566F' : open >= 3 ? '#E59A1A' : '#00A99D';
+  const orgLabel = [emp.division, emp.department].filter(Boolean).join(' · ');
   const iconBtn = 'p-1.5 rounded-lg text-ink-3 hover:text-ink hover:bg-soft cursor-pointer';
   return (
     <div
@@ -74,14 +67,12 @@ export default function EmployeeCard({ employee: emp, onView, onEdit, onDelete, 
         </div>
       </div>
 
-      <p className="mt-3 flex items-center gap-1.5 min-w-0 text-[13px]">
-        <i className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: now ? '#3D74E0' : '#A3B0C4' }} />
-        {now ? <span className="truncate text-ink"><span className="text-ink-3">กำลังทำ:</span> {now.title}</span> : <span className="text-ink-3">ว่าง</span>}
-      </p>
-      <div className="mt-2 flex items-center gap-2">
-        <span className="flex-1 h-[5px] rounded-full bg-soft-2 overflow-hidden"><span className="block h-full rounded-full" style={{ width: `${Math.min(100, open * 20)}%`, backgroundColor: loadColor }} /></span>
-        <small className="text-[11.5px] text-ink-3 tabular-nums">งานค้าง {open}</small>
-      </div>
+      {orgLabel && (
+        <p className="mt-3 pt-2.5 border-t border-line flex items-center gap-1.5 min-w-0 text-[12.5px] text-ink-3">
+          <Building2 size={13} className="shrink-0" aria-hidden />
+          <span className="truncate">{orgLabel}</span>
+        </p>
+      )}
     </div>
   );
 }

@@ -1,12 +1,12 @@
 import { useState, useEffect, useMemo, useRef, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { X, Folder, ListChecks, Users2, Paperclip, Link2, Trash2, Flag, ChevronRight, ChevronLeft, Tag, Send, SquareCheck } from 'lucide-react';
+import { X, Folder, FolderKanban, HardDrive, ListChecks, Users2, Paperclip, Link2, Trash2, Flag, ChevronRight, ChevronLeft, Tag, Send, SquareCheck } from 'lucide-react';
 import { Employee, LinkedDoc, Meeting } from '../../types';
 import ThaiTimePicker, { addMinutesToTime, minutesBetween } from '../ThaiTimePicker';
 import { RepeatPicker, ReminderPicker, OnceOrRepeat, RepeatState, NO_REPEAT, ruleOf } from './MeetingRepeat';
 import { occurrenceDates } from '../../data/meetingRecurrence';
-import { ProjectRow, ProjectTaskItem, ProjectTaskStatus } from './types';
+import { ProjectRow, ProjectTaskFolder, ProjectTaskItem, ProjectTaskStatus } from './types';
 import { displayName } from '../../lib/people';
 import { EmployeeMultiSelect, Priority, formatThaiDateShort } from './CreateProjectModal';
 import { TASK_STATUS_LABEL, TASK_STATUS_COLOR } from './statusMeta';
@@ -102,6 +102,9 @@ interface AddTaskModalProps {
   initialMode?: 'task' | 'meeting';
   // Pre-fill ผู้รับผิดชอบ for a new task (ProjectDetail's ทีม tab "มอบหมายงาน").
   defaultAssigneeIds?: string[];
+  // โฟลเดอร์งานในโครงการ (sql/076): optional list of folders and pre-selected folder when opened from "+ เพิ่มงาน" inside a folder.
+  taskFolders?: ProjectTaskFolder[];
+  defaultFolderId?: string | null;
   // The project's own template (สร้างโครงการใหม่ → เทมเพลต) — new tasks start on the matching submission type.
   // งานเดี่ยว (2569-11-30): a task outside any project — no project picker, สาธารณะ/ส่วนตัว, reviewer optional.
   standalone?: boolean;
@@ -124,7 +127,7 @@ interface AddTaskModalProps {
 // branches of handleSubmit await the call and show an inline error instead of closing blind. The
 // "create a folder" option also writes to the shared document store via onCreateFolder, same as
 // CreateProjectModal's own folder step.
-export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, onUpdateTask, onCreateFolder, documents, onAddDocument, currentUserName, tasks, projectId, projectDocFolderId, projectStartDate, projectEndDate, projects, projectMemberIds, employees, currentUserId, isExecutive, editingTask, parentTask, changeRequests, onRequestChange, initialMode, defaultAssigneeIds, standalone = false, defaultPrivate = false }: AddTaskModalProps) {
+export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, onUpdateTask, onCreateFolder, documents, onAddDocument, currentUserName, tasks, projectId, projectDocFolderId, projectStartDate, projectEndDate, projects, projectMemberIds, employees, currentUserId, isExecutive, editingTask, parentTask, changeRequests, onRequestChange, initialMode, defaultAssigneeIds, taskFolders, defaultFolderId, standalone = false, defaultPrivate = false }: AddTaskModalProps) {
   const needsProjectPicker = !projectId && !standalone;
   const [isPrivate, setIsPrivate] = useState(defaultPrivate);
   const [mode, setMode] = useState<ModalMode>('task');
@@ -133,6 +136,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<Priority | null>(null);
+  const [selectedFolderId, setSelectedFolderId] = useState<string>('');
   const [blocked, setBlocked] = useState(false);
   const [blockedReason, setBlockedReason] = useState('');
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
@@ -220,10 +224,12 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
     ? changeRequests?.find((r) => r.entityType === 'project_task' && r.entityId === editingTask.id && r.status === 'pending')
     : undefined;
 
+  const defaultAssigneeKey = (defaultAssigneeIds ?? []).join(',');
   // The component instance stays mounted between opens, so without this a second "แก้ไข" click on
   // a different task would still show whatever the previous open left behind.
   useEffect(() => {
     if (!isOpen) return;
+    const sanitizeFolder = (id?: string | null) => (id && taskFolders?.some((f) => f.id === id) ? id : '');
     setCatStep(true);
     setTaskKind(null);
     setMode(initialMode === 'meeting' && !editingTask && !parentTask ? 'meeting' : 'task');
@@ -239,6 +245,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
       setStartDate(editingTask.startDateISO ?? '');
       setDueDate(editingTask.dueDateISO ?? '');
       setDueTime(editingTask.dueTime?.slice(0, 5) ?? '');
+      setSelectedFolderId(sanitizeFolder(editingTask.folderId));
     } else {
       setTitle('');
       setDescription('');
@@ -250,6 +257,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
       setStartDate('');
       setDueDate('');
       setDueTime('');
+      setSelectedFolderId(sanitizeFolder(parentTask?.folderId ?? defaultFolderId));
     }
     setPendingReminder(null);
     // ผู้ใช้ 14 ธ.ค. 2569: start unticked — a folder for every task cluttered Drive. Tick to make one.
@@ -280,7 +288,8 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
     setRelayNext([]);
     setIsPrivate(defaultPrivate);
     if (standalone) setCreateFolder(false);
-  }, [isOpen, editingTask]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, editingTask, defaultFolderId, parentTask, initialMode, defaultAssigneeKey, defaultPrivate]);
 
   // "สร้างโฟลเดอร์เอกสาร" defaults to checked (see the reset effect above) — this keeps the folder
   // name synced to the task title as it's typed, the same "only if not already set" rule the
@@ -338,10 +347,14 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   const onCatStep = showCategories && catStep && !onKindStep;
   const pickCategory = (id: string) => { applyTemplate(id); setCatStep(false); };
   // ผู้ตรวจตั้งต้น: the project's ผู้ตรวจงาน (ตั้งค่าโครงการ) → its ผู้รับผิดชอบหลัก → nobody.
-  const defaultReviewers = !isEditing && !standalone && !parentTask && mode === 'task'
+  // งานย่อย (ผู้ใช้ 16 ธ.ค. 2569): the parent's ผู้ตรวจ first, so a subtask gets a ส่งงาน button
+  // instead of silently becoming self-close. No usable parent reviewer → the project default.
+  const projectDefaultReviewers = !isEditing && !standalone && mode === 'task' && parentTask?.visibility !== 'private'
     ? defaultReviewersFor(allProjects.find((p) => p.id === effectiveProjectId), reviewerSettings, employees) : [];
+  const parentReviewers = parentTask ? (parentTask.reviewerEmployeeIds ?? []).filter((id) => !doerIds.includes(id)) : [];
+  const defaultReviewers = parentReviewers.length ? parentReviewers : projectDefaultReviewers;
   useEffect(() => {
-    if (!isOpen || reviewerTouched || isEditing || standalone || parentTask) return;
+    if (!isOpen || reviewerTouched || isEditing || standalone) return;
     setReviewerIds(defaultReviewers.filter((id) => !doerIds.includes(id)));
   }, [isOpen, reviewerTouched, effectiveProjectId, defaultReviewers.join(','), doerIds.join(',')]);
   // Nobody reviews their own work: whoever does the task is dimmed in the ผู้ตรวจ list.
@@ -491,6 +504,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
           // Derived from the process, not freely picked — see computeTaskStatus above.
           status: computeTaskStatus(editingTask?.status, assigneeIds, blocked, startDate),
           blockedReason: blocked ? blockedReason.trim() : undefined,
+          ...(!standalone && !parentTask && !editingTask?.parentTaskId ? { folderId: selectedFolderId || null } : {}),
         };
 
         if (editingTask && onUpdateTask) {
@@ -518,6 +532,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
               progress: 0,
               checklist: [],
               parentTaskId: parentTask?.id ?? null,
+              folderId: standalone ? null : (parentTask?.folderId ?? (selectedFolderId || null)),
               ...taskFields,
               isImportant: (canFlag && important && !isPrivate) || !!pickedTemplate?.autoFlag,
               ...(templateId ? { templateId } : {}),
@@ -696,9 +711,22 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                 {/* Mockup: title only — except a subtask, which names its parent. */}
                 {!isEditing && parentTask && <p className="text-[12.5px] text-ink-3 mt-0.5">งานย่อยของ “{parentTask.title}”</p>}
                 {/* In a project, say which one (ผู้ใช้ 2569-12-09) — งานเดี่ยว from สร้างใหม่ has none. */}
-                {!isEditing && !parentTask && mode === 'task' && (projectName || onCatStep || onKindStep) && (
-                  <p className="text-[12.5px] text-ink-3 mt-0.5 truncate">{[projectName, onKindStep ? 'เลือกประเภทงาน' : onCatStep && 'เลือกหมวดงาน'].filter(Boolean).join(' · ')}</p>
-                )}
+                {!isEditing && !parentTask && mode === 'task' && (() => {
+                  const targetFolder = selectedFolderId ? taskFolders?.find((f) => f.id === selectedFolderId) : undefined;
+                  const subText = [projectName, onKindStep ? 'เลือกประเภทงาน' : onCatStep && 'เลือกหมวดงาน'].filter(Boolean).join(' · ');
+                  if (!subText && !targetFolder) return null;
+                  return (
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 min-w-0">
+                      {subText && <p className="text-[12.5px] text-ink-3 truncate">{subText}</p>}
+                      {targetFolder && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-[#E8F1FF] text-[#0041B8] px-2 py-0.5 text-[11.5px] font-semibold max-w-full">
+                          <Folder size={11} className="shrink-0" />
+                          <span className="truncate">{targetFolder.name}</span>
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
                 </div>
               </div>
               <button onClick={askClose} aria-label="ปิด" className="text-slate-500 hover:text-slate-800 cursor-pointer" type="button">
@@ -902,6 +930,23 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                           </div>
                         )}
 
+                        {!standalone && !parentTask && !editingTask?.parentTaskId && (taskFolders?.length ?? 0) > 0 && (
+                          <div>
+                            <label className="flex items-center gap-1.5 text-[#272220] font-bold text-[11px] mb-1">
+                              <FolderKanban size={13} className="text-[#0066FF]" />
+                              จัดกลุ่มในโฟลเดอร์งาน (ไม่บังคับ)
+                            </label>
+                            <Dropdown<string>
+                              value={selectedFolderId}
+                              onChange={setSelectedFolderId}
+                              options={[
+                                { value: '', label: 'ไม่อยู่ในโฟลเดอร์' },
+                                ...(taskFolders ?? []).map((f) => ({ value: f.id, label: f.name })),
+                              ]}
+                            />
+                          </div>
+                        )}
+
                         {!isEditing && !standalone && (
                         <div>
                           <label className="flex items-center gap-2 cursor-pointer mb-1">
@@ -915,9 +960,9 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                               }}
                               className="rounded border-[#E5E5E5] text-[#0066FF] focus:ring-[#0066FF] cursor-pointer"
                             />
-                            <Folder size={14} className="text-[#6F6F6F]" />
+                            <HardDrive size={14} className="text-[#6F6F6F]" />
                             <span className="text-[#272220] font-bold text-[11px]">
-                              {effectiveProjectDocFolderId ? 'สร้างโฟลเดอร์เอกสารในโครงการนี้ (ไม่บังคับ)' : 'สร้างโฟลเดอร์เอกสารใน "เอกสาร Drive" (ไม่บังคับ)'}
+                              {effectiveProjectDocFolderId ? 'สร้างโฟลเดอร์เก็บไฟล์ใน Drive ของโครงการ (ไม่บังคับ)' : 'สร้างโฟลเดอร์เก็บไฟล์ใน "เอกสาร Drive" (ไม่บังคับ)'}
                             </span>
                           </label>
                           {createFolder && (
@@ -1026,7 +1071,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                           ) : undefined}
                         />
                         {reviewerMissing && <p role="alert" className="sm:col-start-2 -mt-1.5 text-[12px] font-medium text-[#B42318]">กรุณาเลือกผู้ตรวจ</p>}
-                        {defaultReviewers.length > 0 && !reviewerTouched && reviewerIds.length > 0 && <p className="sm:col-start-2 -mt-1.5 text-[12px] text-ink-3">{(reviewerSettings?.projects?.[effectiveProjectId ?? ''] ?? []).length ? 'ตามที่ตั้งไว้ในตั้งค่าโครงการ' : 'เจ้าของโครงการ'} · เปลี่ยนได้</p>}
+                        {defaultReviewers.length > 0 && !reviewerTouched && reviewerIds.length > 0 && <p className="sm:col-start-2 -mt-1.5 text-[12px] text-ink-3">{parentReviewers.length ? 'ผู้ตรวจของงานหลัก' : (reviewerSettings?.projects?.[effectiveProjectId ?? ''] ?? []).length ? 'ตามที่ตั้งไว้ในตั้งค่าโครงการ' : 'เจ้าของโครงการ'} · เปลี่ยนได้</p>}
                         {!standalone && !isEditing && reviewerIds.length === 0 && <p className="sm:col-start-2 -mt-1.5 text-[12px] text-ink-3">ไม่มีผู้ตรวจ = คนทำปิดงานเองได้</p>}
                         </>}
 

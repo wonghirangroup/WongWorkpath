@@ -14,12 +14,12 @@ const OVERDUE_RING = '#F97316';
 
 // Progress ring — reads at a glance across a grid. Fill follows the status color (orange when late);
 // at 0% only the light track shows.
-function ProgressRing({ progress, color }: { progress: number; color: string }) {
+function ProgressRing({ progress, color }: { progress: number | null; color: string }) {
   const size = 72;
   const stroke = 7;
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
-  const clamped = Math.max(0, Math.min(100, progress));
+  const clamped = progress === null ? 0 : Math.max(0, Math.min(100, progress));
   const offset = circumference * (1 - clamped / 100);
 
   return (
@@ -31,7 +31,7 @@ function ProgressRing({ progress, color }: { progress: number; color: string }) 
             cx={size / 2}
             cy={size / 2}
             r={radius}
-            stroke={color}
+            stroke={clamped === 100 ? '#0F9D58' : color}
             strokeWidth={stroke}
             fill="none"
             strokeDasharray={circumference}
@@ -43,7 +43,9 @@ function ProgressRing({ progress, color }: { progress: number; color: string }) 
         )}
       </svg>
       <div className="absolute inset-0 flex items-center justify-center">
-        <span className="text-sm font-bold text-[#272220]">{clamped}%</span>
+        <span className={`font-bold tabular-nums ${progress === null ? 'text-xs text-[#6F6F6F]' : 'text-sm text-[#272220]'}`}>
+          {progress === null ? '—' : `${clamped}%`}
+        </span>
       </div>
     </div>
   );
@@ -112,11 +114,15 @@ export default function ProjectCard({ row, employees, steps, onViewDetail }: Pro
       </div>
 
       <div className="flex items-center gap-4 border-t border-slate-100 pt-3">
-        <ProgressRing progress={row.progress ?? 0} color={overdue ? OVERDUE_RING : STATUS_DOT[row.status]} />
+        <ProgressRing progress={row.progress} color={overdue ? OVERDUE_RING : STATUS_DOT[row.status]} />
         <div className="flex-1 min-w-0 space-y-2">
           <Field icon={CalendarDays} label="กำหนดเสร็จ" value={row.endDate ?? 'ยังไม่กำหนด'} valueClassName={overdue ? 'text-[#DC2626]' : 'text-[#272220]'} />
           <Field icon={UserRound} label="ผู้รับผิดชอบ" value={ownerLabel} />
-          <Field icon={Layers} label="ขั้นตอน" value={`${steps.done} / ${steps.total}`} />
+          <Field
+            icon={Layers}
+            label="งานเสร็จ"
+            value={(row.taskTotalCount ?? steps.total) === 0 ? 'ยังไม่มีงาน' : `${row.taskDoneCount ?? steps.done} / ${row.taskTotalCount ?? steps.total} งาน`}
+          />
         </div>
       </div>
 

@@ -9,7 +9,7 @@ import {
 } from '../types';
 import { DEFAULT_ORG_DIVISIONS, OrgDivisionData } from '../data/orgStructure';
 import { describeRecurrence } from '../data/meetingRecurrence';
-import { ApiError, fetchCurrentUser, getAuthToken, clearAuthToken, setSessionExpiredHandler, fetchEmployees, createEmployee, updateEmployeeRemote, changeSelfPassword, deleteEmployeeRemote, fetchCredentials, createCredential, updateCredentialRemote, deleteCredentialRemote, fetchProjects, createProject, updateProjectRemote, deleteProjectRemote, CreateProjectPayload, fetchMeetings, createMeeting, updateMeetingRemote, fetchProjectTasks, createProjectTask, updateProjectTaskRemote, deleteProjectTaskRemote, fetchProjectCustomStatuses, createProjectCustomStatus, deleteProjectCustomStatusRemote, fetchNotifications, createNotification, markNotificationRead, markAllNotificationsRead, CreateNotificationPayload, fetchChangeRequests, createChangeRequest, decideChangeRequest, ChangeRequest, fetchDocuments, createDocument, updateDocumentRemote, deleteDocumentRemote, fetchOrgStructure, addOrgDivision, renameOrgDivision, deleteOrgDivision, addOrgSection, renameOrgSection, deleteOrgSection, fetchAuditLogs, createAuditLog, fetchProjectCustomTypes, createProjectCustomType, deleteProjectCustomTypeRemote, fetchDeadlineReminders, setDeadlineReminderRemote, submitProjectApproval, withdrawProjectApproval, approveProject, rejectProject, taskActionRemote, saveMeetingNotesRemote, MeetingUpdate, MeetingSaveResult, sendMeetingNotesRemote, TaskActionName, TaskActionBody, setDivisionHeadsRemote, handoverEmployeeRemote, projectApprovalStep, fetchProjectRequests, ProjectApprovalStep, ProjectApprovalLog, setEmployeeActiveRemote, HandoverSummary, updateProjectSettings } from '../lib/api';
+import { ApiError, fetchCurrentUser, getAuthToken, clearAuthToken, setSessionExpiredHandler, fetchEmployees, createEmployee, updateEmployeeRemote, changeSelfPassword, deleteEmployeeRemote, fetchCredentials, createCredential, updateCredentialRemote, deleteCredentialRemote, fetchProjects, createProject, updateProjectRemote, deleteProjectRemote, CreateProjectPayload, fetchMeetings, createMeeting, updateMeetingRemote, fetchProjectTasks, createProjectTask, updateProjectTaskRemote, deleteProjectTaskRemote, fetchProjectCustomStatuses, createProjectCustomStatus, deleteProjectCustomStatusRemote, fetchNotifications, createNotification, markNotificationRead, markAllNotificationsRead, CreateNotificationPayload, fetchChangeRequests, createChangeRequest, decideChangeRequest, ChangeRequest, fetchDocuments, createDocument, updateDocumentRemote, deleteDocumentRemote, fetchOrgStructure, addOrgDivision, renameOrgDivision, deleteOrgDivision, addOrgSection, renameOrgSection, deleteOrgSection, fetchAuditLogs, createAuditLog, fetchProjectCustomTypes, createProjectCustomType, deleteProjectCustomTypeRemote, fetchDeadlineReminders, setDeadlineReminderRemote, submitProjectApproval, withdrawProjectApproval, approveProject, rejectProject, taskActionRemote, saveMeetingNotesRemote, fetchMeetingById, MeetingUpdate, MeetingSaveResult, sendMeetingNotesRemote, TaskActionName, TaskActionBody, setDivisionHeadsRemote, handoverEmployeeRemote, projectApprovalStep, fetchProjectRequests, ProjectApprovalStep, ProjectApprovalLog, setEmployeeActiveRemote, HandoverSummary, updateProjectSettings } from '../lib/api';
 import { nowTimestamp, formatThaiDateShort } from '../lib/datetime';
 import {
   ReminderMap,
@@ -142,6 +142,7 @@ interface AppDataContextValue {
   /** Pull projects / tasks / meetings / … again now (the same pull the 30s auto-refresh does). */
   refreshShared: () => void;
   handleTaskCommentCountChange: (taskId: string, commentCount: number) => void;
+  handleClearTaskFolder: (folderId: string) => void;
   handleDeleteProjectTask: (id: string) => Promise<void>;
   changeRequests: ChangeRequest[];
   handleRequestChange: (
@@ -176,6 +177,7 @@ interface AppDataContextValue {
   /** บันทึกการประชุม (sql/061): save the notes · send = notify everyone else in the meeting (returns how many). */
   handleSaveMeetingNotes: (id: string, notes: { notes: string; links: { label: string; url: string }[]; fileIds: string[] }) => Promise<void>;
   handleSendMeetingNotes: (id: string) => Promise<number>;
+  handleRefreshMeeting: (id: string) => Promise<Meeting | null>;
   handleAddCredential: (newItem: CredentialItem) => Promise<void>;
   handleUpdateCredential: (id: string, updates: Partial<CredentialItem>) => Promise<void>;
   handleDeleteCredential: (id: string) => Promise<void>;
@@ -1049,7 +1051,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     const before = projectTasks.find((t) => t.id === id);
     const updated = await updateProjectTaskRemote(id, updates, currentUser?.id ?? '');
     setProjectTasks((prev) => {
-      const next = prev.map((t) => (t.id === id ? updated : t));
+      const folderChanged = updates.folderId !== undefined;
+      const next = prev.map((t) => {
+        if (t.id === id) return updated;
+        if (folderChanged && t.parentTaskId === id) return { ...t, folderId: updated.folderId ?? null };
+        return t;
+      });
       return updated.parentTaskId ? recomputeAncestorTaskStatuses(next, updated.parentTaskId) : next;
     });
 
@@ -1201,6 +1208,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const handleTaskCommentCountChange = (taskId: string, commentCount: number) => {
     setProjectTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, commentCount } : t)));
   };
+
+  // Local patch when a task folder is deleted: mirrors the server's ON DELETE SET NULL on project_task.folder_id.
+  const handleClearTaskFolder = useCallback((folderId: string) => {
+    setProjectTasks((prev) => prev.map((t) => (t.folderId === folderId ? { ...t, folderId: null } : t)));
+  }, []);
 
   const handleDeleteProjectTask = async (id: string) => {
     const before = projectTasks.find((t) => t.id === id);
@@ -1592,6 +1604,15 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     setMeetings((prev) => prev.map((m) => (m.id === id ? updated : m)));
     return sentTo ?? 0;
   };
+  const handleRefreshMeeting = useCallback(async (id: string): Promise<Meeting | null> => {
+    try {
+      const fresh = await fetchMeetingById(id);
+      setMeetings((prev) => (prev.some((m) => m.id === id) ? prev.map((m) => (m.id === id ? fresh : m)) : [fresh, ...prev]));
+      return fresh;
+    } catch {
+      return null;
+    }
+  }, []);
 
   const handleUpdateMeeting = async (id: string, updates: MeetingUpdate, reason?: string) => {
     const before = meetings.find((m) => m.id === id);
@@ -1699,9 +1720,19 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const projectsWithComputedProgress = useMemo(
     () => projects.filter((p) => !hiddenProjectIds.has(p.id)).map((p) => {
       const tasksInProject = projectTasks.filter((t) => t.projectId === p.id);
-      if (tasksInProject.length === 0) return p;
-      const doneCount = tasksInProject.filter((t) => t.status === 'done').length;
-      return { ...p, progress: Math.round((doneCount / tasksInProject.length) * 100) };
+      if (tasksInProject.length === 0) return { ...p, progress: null, taskDoneCount: 0, taskTotalCount: 0 };
+      // Count actionable (leaf) tasks only — exclude parent containers that wrap subtasks so
+      // a document with 3 subtasks counts as 3 real tasks, not 4.
+      const parentIds = new Set(tasksInProject.map((t) => t.parentTaskId).filter((id): id is string => Boolean(id)));
+      const leafTasks = tasksInProject.filter((t) => !parentIds.has(t.id));
+      if (leafTasks.length === 0) return { ...p, progress: null, taskDoneCount: 0, taskTotalCount: 0 };
+      const doneCount = leafTasks.filter((t) => t.status === 'done').length;
+      return {
+        ...p,
+        progress: Math.round((doneCount / leafTasks.length) * 100),
+        taskDoneCount: doneCount,
+        taskTotalCount: leafTasks.length,
+      };
     }),
     [projects, projectTasks, hiddenProjectIds]
   );
@@ -1746,6 +1777,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     handleDeactivateEmployee,
     handleReactivateEmployee,
     handleTaskCommentCountChange,
+    handleClearTaskFolder,
     handleDeleteProjectTask,
     changeRequests,
     handleRequestChange,
@@ -1764,6 +1796,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     handleUpdateMeeting,
     handleSaveMeetingNotes,
     handleSendMeetingNotes,
+    handleRefreshMeeting,
     handleAddCredential,
     handleUpdateCredential,
     handleDeleteCredential,

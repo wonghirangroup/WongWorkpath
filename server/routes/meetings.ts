@@ -59,6 +59,11 @@ function inMeeting(r: SeeRow, me: string | undefined): boolean {
 function canSeeMeeting(r: SeeRow, me: string | undefined): boolean {
   return r.visibility !== 'private' || inMeeting(r, me);
 }
+function isMissingTableError(err: unknown): boolean {
+  const e = err as { errno?: number; code?: string } | null;
+  return e?.errno === 1146 || e?.code === 'ER_NO_SUCH_TABLE';
+}
+
 // Drive files attached to the notes of a meeting someone can see open for them too (documents.ts GET).
 export async function meetingDocIdsVisibleTo(me: string): Promise<Set<string>> {
   const [rows] = await pool.query<RowDataPacket[]>('SELECT visibility, created_by, attendee_ids, notes_file_ids FROM meeting WHERE notes_file_ids IS NOT NULL');
@@ -66,6 +71,20 @@ export async function meetingDocIdsVisibleTo(me: string): Promise<Set<string>> {
   for (const r of rows) {
     if (!canSeeMeeting(r as unknown as SeeRow, me)) continue;
     for (const id of JSON.parse(r.notes_file_ids) as string[]) ids.add(id);
+  }
+  try {
+    const [entryRows] = await pool.query<RowDataPacket[]>(
+      `SELECT m.visibility, m.created_by, m.attendee_ids, e.file_ids
+         FROM meeting_note_entry e
+         JOIN meeting m ON m.id = e.meeting_id
+        WHERE e.file_ids IS NOT NULL`
+    );
+    for (const r of entryRows) {
+      if (!canSeeMeeting(r as unknown as SeeRow, me)) continue;
+      for (const id of JSON.parse(r.file_ids) as string[]) ids.add(id);
+    }
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
   }
   return ids;
 }
@@ -139,6 +158,20 @@ meetingsRouter.get('/', async (req, res) => {
     res.json(rows.filter((r) => canSeeMeeting(r, req.actorId)).map(toMeeting));
   } catch (err) {
     console.error('GET /api/meetings failed:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
+  }
+});
+
+meetingsRouter.get('/:id', async (req, res) => {
+  try {
+    const [[row]] = await pool.query<MeetingRowDb[]>(
+      `SELECT ${SELECT_FIELDS} FROM meeting WHERE id = ?`,
+      [req.params.id]
+    );
+    if (!row || !canSeeMeeting(row, req.actorId)) return res.status(404).json({ message: 'ไม่พบการประชุมนี้' });
+    res.json(toMeeting(row));
+  } catch (err) {
+    console.error('GET /api/meetings/:id failed:', err);
     res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
   }
 });
@@ -348,9 +381,10 @@ meetingsRouter.put('/:id/notes', async (req, res) => {
 meetingsRouter.post('/:id/notes/send', async (req, res) => {
   const me = req.actorId as string;
   try {
-    const [[m]] = await pool.query<MeetingRowDb[]>('SELECT id, title, project_id, visibility, created_by, attendee_ids, notes, notes_links, notes_file_ids FROM meeting WHERE id = ?', [req.params.id]);
+    const [[m]] = await pool.query<MeetingRowDb[]>('SELECT id, title, project_id, visibility, created_by, attendee_ids, status, notes, notes_links, notes_file_ids FROM meeting WHERE id = ?', [req.params.id]);
     if (!m || !canSeeMeeting(m, me)) return res.status(404).json({ message: 'ไม่พบการประชุมนี้' });
-    if (!inMeeting(m, me)) return res.status(403).json({ message: 'ส่งบันทึกได้เฉพาะคนนัดและผู้เข้าร่วม' });
+    if (!inMeeting(m, me) && !(await isSuperadminActor(me))) return res.status(403).json({ message: 'ส่งบันทึกได้เฉพาะคนนัดและผู้เข้าร่วม' });
+    if (m.status === 'cancelled') return res.status(409).json({ message: 'การประชุมนี้ถูกยกเลิกแล้ว' });
     if (!m.notes && !m.notes_links && !m.notes_file_ids) return res.status(409).json({ message: 'ยังไม่มีบันทึกการประชุม' });
     const now = nowBangkokDateTime();
     const targets = new Set([m.created_by, ...(m.attendee_ids ? JSON.parse(m.attendee_ids) as string[] : [])].filter((x): x is string => !!x && x !== me));
@@ -359,8 +393,8 @@ meetingsRouter.post('/:id/notes/send', async (req, res) => {
       const message = `สรุปการประชุม "${m.title}" พร้อมแล้ว`;
       await pool.query(
         `INSERT INTO notification (id, target_employee_id, title, message, type, category, link_type, link_id, is_read, created_at)
-         VALUES (?, ?, 'บันทึกการประชุม', ?, 'info', 'meeting', ?, ?, FALSE, ?)`,
-        [nid, target, message, m.project_id ? 'project' : null, m.project_id, now]);
+         VALUES (?, ?, 'บันทึกการประชุม', ?, 'info', 'meeting', 'meeting', ?, FALSE, ?)`,
+        [nid, target, message, m.id, now]);
       void sendLineForNotification({ id: nid, targetEmployeeId: target, title: 'บันทึกการประชุม', message, category: 'meeting', actorId: me });
     }
     await pool.query('UPDATE meeting SET notes_sent_at = ? WHERE id = ?', [now, m.id]);
@@ -368,6 +402,244 @@ meetingsRouter.post('/:id/notes/send', async (req, res) => {
     res.json({ ...toMeeting(row), sentTo: targets.size });
   } catch (err) {
     console.error('POST /api/meetings/:id/notes/send failed:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
+  }
+});
+
+// ── บันทึกการประชุมแบบแยกตามผู้เขียน (sql/077) — add-only, 100% compatible with legacy meeting.notes ──
+interface MeetingNoteEntryRowDb extends RowDataPacket {
+  id: string;
+  meeting_id: string;
+  author_employee_id: string;
+  body: string | null;
+  links: string | null;
+  file_ids: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+function toNoteEntry(r: MeetingNoteEntryRowDb) {
+  return {
+    id: r.id,
+    meetingId: r.meeting_id,
+    authorEmployeeId: r.author_employee_id,
+    body: r.body ?? undefined,
+    links: r.links ? JSON.parse(r.links) as { label: string; url: string }[] : [],
+    fileIds: r.file_ids ? JSON.parse(r.file_ids) as string[] : [],
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+function parseNoteEntryPayload(raw: Record<string, unknown>) {
+  const body = typeof raw.body === 'string' ? raw.body.trim() : '';
+  const links = (Array.isArray(raw.links) ? raw.links : [])
+    .map((l: unknown) => (typeof l === 'object' && l ? l as Record<string, unknown> : {}))
+    .map((l: Record<string, unknown>) => ({
+      label: typeof l.label === 'string' ? l.label.trim().slice(0, 120) : '',
+      url: typeof l.url === 'string' ? l.url.trim() : '',
+    }))
+    .filter((l) => l.url);
+  const rawFileIds: string[] = Array.isArray(raw.fileIds)
+    ? raw.fileIds.filter((x: unknown): x is string => typeof x === 'string' && x.length > 0)
+    : [];
+  if (body.length > 20000) return { error: 'บันทึกยาวเกินไป' as const };
+  if (links.length > 20 || rawFileIds.length > 20) return { error: 'แนบได้ไม่เกิน 20 รายการ' as const };
+  if (links.some((l) => !URL_RE.test(l.url))) return { error: 'ลิงก์ต้องขึ้นต้นด้วย http:// หรือ https://' as const };
+  const fileIds = [...new Set(rawFileIds)];
+  if (!body && !links.length && !fileIds.length) {
+    return { error: 'กรุณาใส่ข้อความ แนบลิงก์ หรือแนบไฟล์อย่างน้อย 1 รายการ' as const };
+  }
+  return { body, links, fileIds };
+}
+
+meetingsRouter.get('/:id/note-entries', async (req, res) => {
+  try {
+    const [[m]] = await pool.query<MeetingRowDb[]>(
+      'SELECT id, visibility, created_by, attendee_ids FROM meeting WHERE id = ?',
+      [req.params.id]
+    );
+    if (!m || !canSeeMeeting(m, req.actorId)) return res.status(404).json({ message: 'ไม่พบการประชุมนี้' });
+    const [rows] = await pool.query<MeetingNoteEntryRowDb[]>(
+      `SELECT id, meeting_id, author_employee_id, body, links, file_ids, created_at, updated_at
+         FROM meeting_note_entry
+        WHERE meeting_id = ?
+        ORDER BY created_at ASC, id ASC`,
+      [m.id]
+    );
+    res.json(rows.map(toNoteEntry));
+  } catch (err) {
+    if (isMissingTableError(err)) return res.json([]);
+    console.error('GET /api/meetings/:id/note-entries failed:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
+  }
+});
+
+meetingsRouter.post('/:id/note-entries', async (req, res) => {
+  const me = req.actorId as string;
+  const b = (req.body ?? {}) as Record<string, unknown>;
+  const parsed = parseNoteEntryPayload(b);
+  if ('error' in parsed) return res.status(400).json({ message: parsed.error });
+  const { body, links, fileIds } = parsed;
+  const notify = b.notify === true;
+
+  try {
+    const [[m]] = await pool.query<MeetingRowDb[]>(
+      'SELECT id, title, visibility, created_by, attendee_ids, status FROM meeting WHERE id = ?',
+      [req.params.id]
+    );
+    if (!m || !canSeeMeeting(m, me)) return res.status(404).json({ message: 'ไม่พบการประชุมนี้' });
+    if (!inMeeting(m, me) && !(await isSuperadminActor(me))) {
+      return res.status(403).json({ message: 'เขียนบันทึกได้เฉพาะคนนัดและผู้เข้าร่วม' });
+    }
+    if (m.status === 'cancelled') return res.status(409).json({ message: 'การประชุมนี้ถูกยกเลิกแล้ว' });
+    if (fileIds.length) {
+      const [docs] = await pool.query<RowDataPacket[]>('SELECT id FROM document WHERE id IN (?)', [fileIds]);
+      if (docs.length !== fileIds.length) return res.status(400).json({ message: 'ไม่พบไฟล์บางไฟล์' });
+    }
+
+    const id = newId('MNOTE');
+    const now = nowBangkokDateTime();
+    await pool.query(
+      `INSERT INTO meeting_note_entry (id, meeting_id, author_employee_id, body, links, file_ids, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        m.id,
+        me,
+        body || null,
+        links.length ? JSON.stringify(links) : null,
+        fileIds.length ? JSON.stringify(fileIds) : null,
+        now,
+        now,
+      ]
+    );
+    await pool.query(
+      'UPDATE meeting SET notes_updated_by = ?, notes_updated_at = ?, updated_at = ? WHERE id = ?',
+      [me, now, now, m.id]
+    );
+
+    let sentTo = 0;
+    if (notify) {
+      try {
+        const [[actor]] = await pool.query<RowDataPacket[]>('SELECT name, nickname FROM employee WHERE id = ?', [me]);
+        const actorLabel = actor?.nickname ? `${actor.name} (${actor.nickname})` : (actor?.name || me);
+        const targets = new Set(
+          [m.created_by, ...(m.attendee_ids ? JSON.parse(m.attendee_ids) as string[] : [])]
+            .filter((x): x is string => !!x && x !== me)
+        );
+        const message = `บันทึกการประชุม "${m.title}" เพิ่มเติมโดย ${actorLabel}`;
+        for (const target of targets) {
+          const nid = newId('notif');
+          await pool.query(
+            `INSERT INTO notification (id, target_employee_id, title, message, type, category, link_type, link_id, is_read, created_at)
+             VALUES (?, ?, 'บันทึกการประชุม', ?, 'info', 'meeting', 'meeting', ?, FALSE, ?)`,
+            [nid, target, message, m.id, now]
+          );
+          void sendLineForNotification({
+            id: nid,
+            targetEmployeeId: target,
+            title: 'บันทึกการประชุม',
+            message,
+            category: 'meeting',
+            actorId: me,
+          });
+        }
+        sentTo = targets.size;
+        await pool.query('UPDATE meeting SET notes_sent_at = ? WHERE id = ?', [now, m.id]);
+      } catch (notifyErr) {
+        console.error('POST /api/meetings/:id/note-entries notification failed:', notifyErr);
+      }
+    }
+
+    const [[entryRow]] = await pool.query<MeetingNoteEntryRowDb[]>(
+      'SELECT id, meeting_id, author_employee_id, body, links, file_ids, created_at, updated_at FROM meeting_note_entry WHERE id = ?',
+      [id]
+    );
+    res.status(201).json({ entry: toNoteEntry(entryRow), sentTo });
+  } catch (err) {
+    console.error('POST /api/meetings/:id/note-entries failed:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
+  }
+});
+
+meetingsRouter.patch('/:id/note-entries/:entryId', async (req, res) => {
+  const me = req.actorId as string;
+  const parsed = parseNoteEntryPayload((req.body ?? {}) as Record<string, unknown>);
+  if ('error' in parsed) return res.status(400).json({ message: parsed.error });
+  const { body, links, fileIds } = parsed;
+
+  try {
+    const [[m]] = await pool.query<MeetingRowDb[]>(
+      'SELECT id, visibility, created_by, attendee_ids, status FROM meeting WHERE id = ?',
+      [req.params.id]
+    );
+    if (!m || !canSeeMeeting(m, me)) return res.status(404).json({ message: 'ไม่พบการประชุมนี้' });
+    if (m.status === 'cancelled') return res.status(409).json({ message: 'การประชุมนี้ถูกยกเลิกแล้ว' });
+
+    const [[existing]] = await pool.query<MeetingNoteEntryRowDb[]>(
+      'SELECT id, meeting_id, author_employee_id FROM meeting_note_entry WHERE id = ? AND meeting_id = ?',
+      [req.params.entryId, m.id]
+    );
+    if (!existing) return res.status(404).json({ message: 'ไม่พบบันทึกการประชุมนี้' });
+    if (existing.author_employee_id !== me && !(await isSuperadminActor(me))) {
+      return res.status(403).json({ message: 'แก้ไขได้เฉพาะผู้เขียนบันทึกนี้' });
+    }
+    if (fileIds.length) {
+      const [docs] = await pool.query<RowDataPacket[]>('SELECT id FROM document WHERE id IN (?)', [fileIds]);
+      if (docs.length !== fileIds.length) return res.status(400).json({ message: 'ไม่พบไฟล์บางไฟล์' });
+    }
+
+    const now = nowBangkokDateTime();
+    await pool.query(
+      'UPDATE meeting_note_entry SET body = ?, links = ?, file_ids = ?, updated_at = ? WHERE id = ? AND meeting_id = ?',
+      [
+        body || null,
+        links.length ? JSON.stringify(links) : null,
+        fileIds.length ? JSON.stringify(fileIds) : null,
+        now,
+        existing.id,
+        m.id,
+      ]
+    );
+    await pool.query(
+      'UPDATE meeting SET notes_updated_by = ?, notes_updated_at = ?, updated_at = ? WHERE id = ?',
+      [me, now, now, m.id]
+    );
+
+    const [[entryRow]] = await pool.query<MeetingNoteEntryRowDb[]>(
+      'SELECT id, meeting_id, author_employee_id, body, links, file_ids, created_at, updated_at FROM meeting_note_entry WHERE id = ?',
+      [existing.id]
+    );
+    res.json({ entry: toNoteEntry(entryRow) });
+  } catch (err) {
+    console.error('PATCH /api/meetings/:id/note-entries/:entryId failed:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
+  }
+});
+
+meetingsRouter.delete('/:id/note-entries/:entryId', async (req, res) => {
+  const me = req.actorId as string;
+  try {
+    const [[m]] = await pool.query<MeetingRowDb[]>(
+      'SELECT id, visibility, created_by, attendee_ids FROM meeting WHERE id = ?',
+      [req.params.id]
+    );
+    if (!m || !canSeeMeeting(m, me)) return res.status(404).json({ message: 'ไม่พบการประชุมนี้' });
+
+    const [[existing]] = await pool.query<MeetingNoteEntryRowDb[]>(
+      'SELECT id, meeting_id, author_employee_id FROM meeting_note_entry WHERE id = ? AND meeting_id = ?',
+      [req.params.entryId, m.id]
+    );
+    if (!existing) return res.status(404).json({ message: 'ไม่พบบันทึกการประชุมนี้' });
+    if (existing.author_employee_id !== me && m.created_by !== me && !(await isSuperadminActor(me))) {
+      return res.status(403).json({ message: 'ลบได้เฉพาะผู้เขียนบันทึกหรือผู้สร้างนัด' });
+    }
+
+    await pool.query('DELETE FROM meeting_note_entry WHERE id = ? AND meeting_id = ?', [existing.id, m.id]);
+    res.json({ deleted: existing.id });
+  } catch (err) {
+    console.error('DELETE /api/meetings/:id/note-entries/:entryId failed:', err);
     res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
   }
 });
@@ -382,6 +654,9 @@ meetingsRouter.delete('/:id', async (req, res) => {
     if (!isCreator && !(await isEmployeeManagerActor(req.actorId))) {
       return res.status(403).json({ message: 'ลบการประชุมได้เฉพาะผู้สร้างนัดหรือแอดมิน' });
     }
+    await pool.query('DELETE FROM meeting_note_entry WHERE meeting_id = ?', [req.params.id]).catch((err) => {
+      if (!isMissingTableError(err)) throw err;
+    });
     await pool.query('DELETE FROM meeting WHERE id = ?', [req.params.id]);
     res.status(204).end();
   } catch (err) {

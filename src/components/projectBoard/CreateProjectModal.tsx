@@ -157,7 +157,7 @@ export function EmployeeMultiSelect({
   const toggleEveryone = () => onChange(allPicked
     ? valueIds.filter((id) => !everyoneIds.includes(id))
     : [...valueIds, ...everyoneIds.filter((id) => !valueIds.includes(id))]);
-  const filtered = employees.filter((e) => !valueIds.includes(e.id) && employeeMatches(e, query));
+  const filtered = employees.filter((e) => e.isActive !== false && e.accountType !== 'superadmin' && !valueIds.includes(e.id) && employeeMatches(e, query));
   const pickable = filtered.filter((e) => !lockedNotes?.[e.id]);
   useEffect(() => { setActiveIndex(0); }, [query, isOpen]);
 

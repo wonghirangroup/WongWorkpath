@@ -1,7 +1,9 @@
 import { isProjectDelegate } from '../../lib/ownership';
 import { ReactNode, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, Check, CheckCircle2, Download, ExternalLink, ListTree, Play, RotateCcw, Send, Undo2 } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, ChevronRight, Download, ExternalLink, ListTree, Play, RotateCcw, Send, Undo2 } from 'lucide-react';
+import { openTaskPopup } from '../../lib/taskPopup';
+import { TASK_STATUS_COLOR, TASK_STATUS_LABEL, resolveTaskDisplayStatus } from './statusMeta';
 import { useAppData } from '../../context/AppDataContext';
 import { useConfirm } from '../../context/ConfirmContext';
 import { stepConfirm, ConfirmedStep } from '../../lib/stepConfirm';
@@ -197,7 +199,6 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
   const sendBack = () => run(() => act('send_back', note.trim()), 'ส่งกลับให้แก้ไขแล้ว');
   const approve = () => asked('approve', () => act('approve'), 'อนุมัติแล้ว · งานเสร็จ');
   const start = () => asked('start', () => act('start'), 'เริ่มทำแล้ว');
-  const closeSelf = () => asked('close_self', () => act('close_self'), 'ปิดงานแล้ว');
   const withdraw = () => asked('withdraw', () => act('withdraw'), 'ดึงงานคืนแล้ว · แก้แล้วส่งใหม่ได้');
   const noReviewer = reviewers.length === 0;
   // A topic an executive handed down (not a subtask) — รับงาน / แตกงาน.
@@ -305,18 +306,41 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
     } else if (gated) {
       footLeft = 'โครงการยังไม่ได้รับอนุมัติ · ส่งงานได้หลังผู้บริหารอนุมัติ';
     } else if (noReviewer) {
-      // ไม่มีผู้ตรวจ: no form — start it if you like, or just mark it done.
-      footBtns = <>{task.status === 'todo' && <button type="button" className={BTN} disabled={busy} onClick={start}><Play size={15} /> เริ่มทำงาน</button>}<button type="button" className={BTN_PRI} disabled={busy} onClick={closeSelf}><Check size={15} /> เสร็จแล้ว</button></>;
-      footLeft = 'ไม่มีผู้ตรวจ · ปิดงานเองได้';
+      // ไม่มีผู้ตรวจ: allow attaching files/links + optional summary note before marking done.
+      body = (
+        <div className="space-y-3.5">
+          {sentBackNote}
+          <TaskSubmitForm
+            key={task.id + '-self'}
+            formId={formId}
+            task={task}
+            employees={employees}
+            documents={documents}
+            projectDocFolderId={project?.docFolderId}
+            projectMemberIds={project ? [...project.ownerEmployeeIds, ...(project.memberEmployeeIds ?? [])] : undefined}
+            currentUserId={me}
+            currentUserName={currentUser ? displayName(currentUser) : 'ผู้ใช้งานปัจจุบัน'}
+            onAddDocument={handleAddDocument}
+            allowNoReviewer
+            onSubmit={(id, u) => handleTaskAction(id, 'close_self', { note: u.submissionNote, fileIds: u.submissionFileIds }).then(() => undefined)}
+            onBusyChange={setBusy}
+            onDone={() => onNotice(toExec ? 'ส่งให้ผู้บริหารอนุมัติแล้ว' : 'ส่งงานและปิดงานแล้ว')}
+          />
+        </div>
+      );
+      footBtns = (
+        <>
+          {task.status === 'todo' && <button type="button" className={BTN} disabled={busy} onClick={start}><Play size={15} /> เริ่มทำงาน</button>}
+          <button type="submit" form={formId} className={BTN_PRI} disabled={busy}>
+            {toExec ? <Send size={15} /> : <Check size={15} />} {busy ? 'กำลังบันทึก…' : toExec ? 'ส่งให้ผู้บริหารอนุมัติ' : 'ส่งงาน / เสร็จแล้ว'}
+          </button>
+        </>
+      );
+      footLeft = toExec ? 'ไม่มีผู้ตรวจ · ส่งต่อผู้บริหารอนุมัติ' : 'ไม่มีผู้ตรวจ · แนบไฟล์และปิดงานเองได้';
     } else if (task.status === 'todo' && !revising && topicFromExec && !task.acceptedAt) {
       // หัวข้อจากผู้บริหาร: the head first says they've got it — then does it or splits it.
       footLeft = 'หัวข้อจากผู้บริหาร · กดรับงานเพื่อแจ้งว่าได้รับแล้ว';
       footBtns = <button type="button" className={BTN_PRI} disabled={busy} onClick={() => asked('accept', () => handleTaskAction(task.id, 'accept').then(() => undefined), 'รับงานแล้ว')}><Check size={15} /> รับงาน</button>;
-    } else if (task.status === 'todo' && !revising) {
-      footBtns = <>
-        {topicFromExec && onSplit && <button type="button" className={BTN} disabled={busy} onClick={onSplit}><ListTree size={15} /> แตกงาน</button>}
-        <button type="button" className={BTN_PRI} disabled={busy} onClick={start}><Play size={15} /> {topicFromExec ? 'เริ่มทำเอง' : 'เริ่มทำงาน'}</button>
-      </>;
     } else {
       const to = names(reviewers);
       body = (
@@ -340,7 +364,17 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
         </div>
       );
       footLeft = to ? <>ส่งให้ <b className="font-semibold text-ink">{to}</b>{task.isImportant ? ' → ผู้บริหาร' : ''}</> : null;
-      footBtns = <button type="submit" form={formId} className={BTN_PRI} disabled={busy}><Send size={15} /> {busy ? 'กำลังส่ง…' : revising ? 'แก้ไขและส่งใหม่' : 'ส่งงาน'}</button>;
+      footBtns = (
+        <>
+          {task.status === 'todo' && !revising && topicFromExec && onSplit && (
+            <button type="button" className={BTN} disabled={busy} onClick={onSplit}><ListTree size={15} /> แตกงาน</button>
+          )}
+          {task.status === 'todo' && !revising && (
+            <button type="button" className={BTN} disabled={busy} onClick={start}><Play size={15} /> {topicFromExec ? 'เริ่มทำเอง' : 'เริ่มทำงาน'}</button>
+          )}
+          <button type="submit" form={formId} className={BTN_PRI} disabled={busy}><Send size={15} /> {busy ? 'กำลังส่ง…' : revising ? 'แก้ไขและส่งใหม่' : 'ส่งงาน'}</button>
+        </>
+      );
     }
   } else if (current.kind === 'review') {
     body = sent || rejectBox ? <div className="space-y-3.5">{sent}{rejectBox}</div> : null;
@@ -359,6 +393,65 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
     else footLeft = <>ตอนนี้อยู่ที่ <b className="font-semibold text-ink">{actor}</b> · ขั้นนี้คุณไม่ต้องทำอะไร</>;
   }
 
+  const subtasks = projectTasks.filter((t) => t.parentTaskId === task.id);
+  if (subtasks.length > 0) {
+    const doneCount = subtasks.filter((s) => s.status === 'done').length;
+    const allDone = doneCount === subtasks.length;
+    const pct = Math.round((doneCount / subtasks.length) * 100);
+    return (
+      <div className="space-y-4">
+        <AckNote task={task} onNotice={onNotice} />
+        <section className="rounded-[14px] border border-line bg-white p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-[13.5px] font-bold text-ink">ความคืบหน้างานย่อย</h4>
+              <p className="text-[12px] text-ink-3">ติดตามและส่งงานได้จากงานย่อยแต่ละรายการด้านล่าง</p>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <span className={`text-[13px] font-semibold tabular-nums ${allDone ? 'text-[#0F9D58]' : 'text-ink'}`}>
+                {doneCount} / {subtasks.length} เสร็จแล้ว
+              </span>
+              <div className="w-24 h-2 rounded-full bg-soft-2 overflow-hidden" aria-hidden>
+                <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${pct}%`, backgroundColor: allDone ? '#0F9D58' : '#0066FF' }} />
+              </div>
+            </div>
+          </div>
+          <ul className="divide-y divide-line border-t border-line -mx-4 px-4">
+            {subtasks.map((sub) => {
+              const st = resolveTaskDisplayStatus(sub.status, sub.startDateISO);
+              const color = TASK_STATUS_COLOR[st];
+              const subDoer = sub.assigneeEmployeeIds.map((id) => employees.find((e) => e.id === id)).filter((e): e is Employee => !!e);
+              return (
+                <li key={sub.id}>
+                  <button
+                    type="button"
+                    onClick={() => openTaskPopup(sub.id)}
+                    className="w-full flex items-center justify-between gap-3 py-2.5 text-left hover:bg-soft/70 -mx-2 px-2 rounded-lg cursor-pointer transition-colors"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[13.5px] font-medium text-ink truncate">{sub.title}</span>
+                      {subDoer.length > 0 && <span className="block text-[11.5px] text-ink-3 truncate">{subDoer.map(displayName).join(', ')}</span>}
+                    </span>
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold shrink-0" style={{ backgroundColor: `${color}14`, color }}>
+                      {TASK_STATUS_LABEL[st]}
+                    </span>
+                    <ChevronRight size={15} className="text-ink-3 shrink-0" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+        {footerEl && createPortal(
+          <span className={`min-w-0 text-[13px] ${allDone ? 'text-[#15803D] font-semibold inline-flex items-center gap-1.5' : 'text-ink-3'}`}>
+            {allDone ? <><CheckCircle2 size={16} /> งานย่อยเสร็จครบทั้งหมดแล้ว ({doneCount}/{subtasks.length})</> : `ความคืบหน้านับจากงานย่อย (${doneCount}/${subtasks.length} เสร็จแล้ว)`}
+          </span>,
+          footerEl,
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <AckNote task={task} onNotice={onNotice} />
@@ -372,7 +465,7 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
       {footerEl && createPortal(
         <>
           <span className="min-w-0 text-[13px] text-ink-3 truncate">{footLeft}</span>
-          {footBtns && <span className="flex items-center gap-2 shrink-0">{footBtns}</span>}
+          {footBtns && <span className="flex flex-wrap items-center justify-end gap-2 ml-auto">{footBtns}</span>}
         </>,
         footerEl,
       )}

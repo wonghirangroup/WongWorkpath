@@ -8,7 +8,6 @@ import { ProjectRow } from './types';
 import { STATUS_DOT, STATUS_LABEL, STATUS_PILL } from './statusMeta';
 import Tooltip from '../Tooltip';
 import PeopleCell from './PeopleCell';
-import ProgressBar from '../dashboard/ProgressBar';
 import { isProjectOverdue } from './ProjectOverview';
 import { CompanyTags } from '../ui/CompanyTags';
 import RedCount from '../ui/RedCount';
@@ -87,7 +86,7 @@ export default function ProjectTable({ rows, employees, onViewDetail, canDelete,
               <th className="px-3 py-2.5 font-medium text-center">รูปแบบงาน</th>
               <th className="px-3 py-2.5 font-medium">ผู้รับผิดชอบ</th>
               <th className="px-3 py-2.5 font-medium text-center">สถานะ</th>
-              <th className="px-3 py-2.5 font-medium">ความคืบหน้า</th>
+              <th className="px-3 py-2.5 font-medium text-center">ความคืบหน้า</th>
               <th className="px-3 py-2.5 font-medium text-center">กำหนดส่ง</th>
               {actionCol && <th aria-label="จัดการ" />}
             </tr>
@@ -118,8 +117,28 @@ export default function ProjectTable({ rows, employees, onViewDetail, canDelete,
                   <td className="px-3 py-3.5 text-center"><TemplateBadge projectId={row.id} /></td>
                   <td className="px-3 py-3.5 whitespace-nowrap"><PeopleCell people={owners} size={28} /></td>
                   <td className="px-3 py-3.5 text-center"><StatusPill status={row.status} late={overdue} plain /></td>
-                  <td className="px-3 py-3.5">
-                    {row.progress === null ? <span className="text-xs text-ink-3">ยังไม่มี</span> : <ProgressBar progress={row.progress} color={overdue ? '#E0566F' : '#0041B8'} />}
+                  <td className="px-3 py-3.5 text-center">
+                    {row.progress === null || row.taskTotalCount === 0 ? (
+                      <span className="text-ink-3" title="ยังไม่มีงาน">—</span>
+                    ) : (
+                      <div
+                        className="inline-flex items-center justify-center gap-2"
+                        title={row.taskTotalCount !== undefined ? `เสร็จแล้ว ${row.taskDoneCount ?? 0} จาก ${row.taskTotalCount} งาน` : undefined}
+                      >
+                        <div className="w-16 h-1.5 rounded-full bg-soft-2 overflow-hidden shrink-0" aria-hidden>
+                          <div
+                            className="h-full rounded-full transition-[width] duration-500"
+                            style={{
+                              width: `${row.progress}%`,
+                              backgroundColor: row.progress === 100 ? '#0F9D58' : overdue ? '#E0566F' : '#0041B8',
+                            }}
+                          />
+                        </div>
+                        <span className={`text-[12px] font-semibold tabular-nums min-w-[30px] text-left ${row.progress === 100 ? 'text-[#0F9D58]' : overdue ? 'text-[#B42318]' : 'text-ink'}`}>
+                          {row.progress}%
+                        </span>
+                      </div>
+                    )}
                   </td>
                   <td className={`px-3 py-3.5 whitespace-nowrap text-center text-[12.5px] ${overdue ? 'font-semibold text-[#B42318]' : 'text-ink-2'}`}>{row.endDate ?? 'ยังไม่กำหนด'}</td>
                   {actionCol && (

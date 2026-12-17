@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  ArrowRight, Ban, CheckCircle2, Clock, Eye, MapPin, MoreHorizontal, Pencil, Users2, Video,
+  ArrowRight, Ban, CheckCircle2, Clock, Eye, MapPin, MoreHorizontal, NotebookPen, Pencil, Users2, Video,
 } from 'lucide-react';
 import { Employee, Meeting } from '../../types';
 import { isPastMeeting } from '../../lib/datetime';
@@ -170,6 +170,22 @@ export default function ProjectMeetingsTab({ meetings, employees, projectTitle, 
       <PlaceLine meeting={m} />
     </span>
   );
+  const hasNotes = (m: Meeting) => Boolean(m.notes || m.notesLinks?.length || m.notesFileIds?.length || m.notesUpdatedAt);
+  const notePreview = (m: Meeting) => {
+    if (!hasNotes(m)) return null;
+    const raw = (m.notes ?? '').replace(/\s+/g, ' ').trim();
+    const attachCount = (m.notesLinks?.length ?? 0) + (m.notesFileIds?.length ?? 0);
+    const author = m.notesUpdatedBy ? byId.get(m.notesUpdatedBy) : undefined;
+    const snippet = raw || (attachCount > 0 ? `มีไฟล์/ลิงก์แนบ ${attachCount} รายการ` : 'มีบันทึกการประชุม');
+    return (
+      <span className="mt-1 flex items-center gap-1.5 text-[12px] text-ink-2 min-w-0">
+        <NotebookPen size={12} className="text-brand shrink-0" />
+        <span className="truncate">{snippet}</span>
+        {attachCount > 0 && raw && <span className="shrink-0 text-[11px] text-ink-3">· แนบ {attachCount}</span>}
+        {author && <span className="shrink-0 text-[11.5px] text-ink-3">· โดย {displayName(author)}</span>}
+      </span>
+    );
+  };
   const box = 'bg-white rounded-2xl border border-line shadow-card overflow-hidden';
   const head = 'flex items-center justify-between gap-3 px-[18px] pt-4 pb-2';
 
@@ -192,6 +208,7 @@ export default function ProjectMeetingsTab({ meetings, employees, projectTitle, 
                   <button type="button" onClick={() => setViewing(m)} className="min-w-0 flex-1 text-left cursor-pointer group">
                     <span className="block text-[14px] font-semibold text-ink truncate group-hover:text-brand-ink">{m.title}</span>
                     {meta(m)}
+                    {notePreview(m)}
                   </button>
                   <JoinButton meeting={m} />
                   <RowMenu meeting={m} onEdit={() => onEdit(m)} onCancel={() => onCancel(m)} onView={() => setViewing(m)} />
@@ -215,15 +232,28 @@ export default function ProjectMeetingsTab({ meetings, employees, projectTitle, 
           <ul className="divide-y divide-line border-t border-line">
             {(showAllPast ? past : past.slice(0, 5)).map((m) => {
               const cancelled = m.status === 'cancelled';
+              const noted = !cancelled && hasNotes(m);
               return (
                 <li key={m.id}>
-                  <button type="button" onClick={() => setViewing(m)} className="w-full flex items-center gap-3 px-[18px] py-2.5 text-left hover:bg-soft cursor-pointer">
+                  <button type="button" onClick={() => setViewing(m)} className="w-full flex items-center gap-3 px-[18px] py-3 text-left hover:bg-soft cursor-pointer transition-colors">
                     {dateBlock(m, false)}
                     <span className="min-w-0 flex-1">
-                      <span className={`block text-[14px] truncate ${cancelled ? 'line-through text-ink-3' : 'text-ink'}`}>{m.title}</span>
+                      <span className={`block text-[14px] font-medium truncate ${cancelled ? 'line-through text-ink-3' : 'text-ink'}`}>{m.title}</span>
                       {meta(m)}
+                      {noted && notePreview(m)}
                     </span>
-                    {cancelled ? <span className="shrink-0 text-[11.5px] font-semibold px-2 py-0.5 rounded-full bg-[#FBEFF1] text-[#9E3A4B]">ยกเลิก</span> : <CheckCircle2 size={16} className="text-[#00A99D] shrink-0" />}
+                    {cancelled ? (
+                      <span className="shrink-0 text-[11.5px] font-semibold px-2 py-0.5 rounded-full bg-[#FBEFF1] text-[#9E3A4B]">ยกเลิก</span>
+                    ) : noted ? (
+                      <span className="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-brand/25 bg-brand-soft/60 text-[12px] font-semibold text-brand-ink">
+                        <NotebookPen size={13} /> ดูบันทึก
+                      </span>
+                    ) : (
+                      <span className="shrink-0 inline-flex items-center gap-1.5 text-[12px] text-ink-3">
+                        <CheckCircle2 size={15} className="text-[#00A99D]" />
+                        <span className="hidden sm:inline">จดบันทึก</span>
+                      </span>
+                    )}
                   </button>
                 </li>
               );

@@ -5,11 +5,11 @@ import { TabFade } from '../Motion';
 import { useNavigate } from 'react-router-dom';
 import { Settings2, SlidersHorizontal, FolderInput, FolderOpen, CheckCircle2, RotateCcw, Clock, Lock, X, ListChecks, Users2, Plus, Pencil, ArrowRight, BarChart3, Building2, CalendarDays, Flag, Gauge, LayoutGrid, Target, User as UserIcon, UserPlus, Wallet, type LucideIcon } from 'lucide-react';
 import { Employee, Meeting, LinkedDoc } from '../../types';
-import { ProjectRow, ProjectTaskItem, ProjectTaskStatus, CustomProjectStatus, CustomProjectType } from './types';
+import { ProjectRow, ProjectTaskFolder, ProjectTaskItem, ProjectTaskStatus, CustomProjectStatus, CustomProjectType } from './types';
 import { STATUS_DOT, TASK_STATUS_LABEL, TASK_STATUS_COLOR, TASK_SUMMARY_ORDER, TASK_STATUS_ICON, resolveTaskDisplayStatus } from './statusMeta';
 import { displayName } from '../../lib/people';
 import { isPastMeeting } from '../../lib/datetime';
-import { ChangeRequest } from '../../lib/api';
+import { ChangeRequest, createProjectFolder, deleteProjectFolder, fetchProjectFolders, renameProjectFolder } from '../../lib/api';
 import { isOwner, resolveValidIds, isProjectDelegate } from '../../lib/ownership';
 import EmployeeAvatar from '../EmployeeAvatar';
 import Dropdown from '../Dropdown';
@@ -170,7 +170,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
   // the modal itself decides between saving directly and filing a change request.
   const [isAddOwnerOpen, setIsAddOwnerOpen] = useState(false);
   const [taskFilter, setTaskFilter] = useState<TaskFilter>('all');
-  const { handleProjectApproval, setDocCurrentFolderId, currentUser, projectTasks: allTasks } = useAppData();
+  const { handleProjectApproval, setDocCurrentFolderId, currentUser, projectTasks: allTasks, handleClearTaskFolder } = useAppData();
   // red งานค้าง on the งาน / การประชุม tabs — same rules as the sidebar badge (ผู้ใช้ 2569-12-15)
   const tabPending = useMemo<Partial<Record<DetailTab, number>>>(() => {
     const me = currentUser?.id ?? '';
@@ -247,9 +247,33 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
     return () => observer.disconnect();
   }, [isWorkspaceExpanded]);
 
-  // "สร้างการประชุม" opens the modal on its meeting tab; ทีม's "มอบหมายงาน" pre-fills the assignee.
-  const [addPreset, setAddPreset] = useState<{ mode?: 'task' | 'meeting'; assignee?: string }>({});
-  const openAddTask = (preset: { mode?: 'task' | 'meeting'; assignee?: string } = {}) => { setEditingTask(null); setAddingSubtaskFor(null); setAddPreset(preset); setIsAddTaskOpen(true); };
+  // "สร้างการประชุม" opens the modal on its meeting tab; ทีม's "มอบหมายงาน" pre-fills the assignee;
+  // "+ เพิ่มงาน" inside a task folder pre-fills folderId.
+  const [addPreset, setAddPreset] = useState<{ mode?: 'task' | 'meeting'; assignee?: string; folderId?: string }>({});
+  const openAddTask = (preset: { mode?: 'task' | 'meeting'; assignee?: string; folderId?: string } = {}) => { setEditingTask(null); setAddingSubtaskFor(null); setAddPreset(preset); setIsAddTaskOpen(true); };
+  // โฟลเดอร์งานในโครงการ (sql/076)
+  const [taskFolders, setTaskFolders] = useState<ProjectTaskFolder[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    fetchProjectFolders(row.id)
+      .then((list) => { if (!cancelled) setTaskFolders(list); })
+      .catch(() => { if (!cancelled) setTaskFolders([]); });
+    return () => { cancelled = true; };
+  }, [row.id]);
+  const handleCreateTaskFolder = async (name: string) => {
+    const created = await createProjectFolder(row.id, name);
+    setTaskFolders((prev) => [...prev, created]);
+    return created;
+  };
+  const handleRenameTaskFolder = async (folderId: string, name: string) => {
+    const updated = await renameProjectFolder(row.id, folderId, name);
+    setTaskFolders((prev) => prev.map((f) => (f.id === folderId ? updated : f)));
+  };
+  const handleDeleteTaskFolder = async (folderId: string) => {
+    await deleteProjectFolder(row.id, folderId);
+    setTaskFolders((prev) => prev.filter((f) => f.id !== folderId));
+    handleClearTaskFolder(folderId);
+  };
   // Arrived from "สร้างใหม่ → งาน" (lib/createIntent.ts): open the add-task form once.
   useEffect(() => { if (consumeAddTask(row.id)) openAddTask({ mode: 'task' }); }, [row.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const openEditTask = (task: ProjectTaskItem) => { setEditingTask(task); setAddingSubtaskFor(null); setAddPreset({}); setIsAddTaskOpen(true); };
@@ -289,8 +313,10 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
   const closeTaskModal = () => { setIsAddTaskOpen(false); setEditingTask(null); setAddingSubtaskFor(null); };
 
   const counts = useMemo(() => {
-    const base = { total: tasks.length, todo: 0, done: 0, in_progress: 0, review: 0, blocked: 0 };
-    tasks.forEach((t) => {
+    const parentIds = new Set(tasks.map((t) => t.parentTaskId).filter((id): id is string => Boolean(id)));
+    const leafTasks = tasks.filter((t) => !parentIds.has(t.id));
+    const base = { total: leafTasks.length, todo: 0, done: 0, in_progress: 0, review: 0, blocked: 0 };
+    leafTasks.forEach((t) => {
       const status = resolveTaskDisplayStatus(t.status, t.startDateISO);
       if (status === 'todo') base.todo += 1;
       else if (status === 'done') base.done += 1;
@@ -375,6 +401,8 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
     <AddTaskModal
       initialMode={addPreset.mode}
       defaultAssigneeIds={addPreset.assignee ? [addPreset.assignee] : undefined}
+      taskFolders={taskFolders}
+      defaultFolderId={addPreset.folderId ?? null}
       isOpen={isAddTaskOpen}
       onClose={closeTaskModal}
       onSave={onAddTask}
@@ -413,8 +441,17 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, [manageOpen]);
-  const ringC = 2 * Math.PI * 40;
   const doneCount = counts.done ?? 0;
+  const taskById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
+  const completedFolders = useMemo(() => {
+    if (taskFolders.length === 0) return 0;
+    const effectiveFolderOf = (t: ProjectTaskItem) =>
+      (t.parentTaskId && taskById.has(t.parentTaskId) ? taskById.get(t.parentTaskId)!.folderId : t.folderId);
+    return taskFolders.filter((f) => {
+      const folderTasks = tasks.filter((t) => effectiveFolderOf(t) === f.id);
+      return folderTasks.length > 0 && folderTasks.every((t) => t.status === 'done');
+    }).length;
+  }, [taskFolders, tasks, taskById]);
 
   return (
     <div className="space-y-4">
@@ -449,7 +486,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
             <div><dt>ระยะเวลา</dt><dd className="mt-0.5 font-semibold text-ink">{row.startDate ?? '—'} – {row.endDate ?? '—'}</dd></div>
             <div><dt>เหลือเวลา</dt><dd className={`mt-0.5 font-semibold ${(row.daysUntilDue ?? 0) < 0 ? 'text-[#B42318]' : 'text-ink'}`}>{row.status === 'completed' ? 'ปิดโครงการแล้ว' : row.daysUntilDue == null ? '—' : row.daysUntilDue < 0 ? `เลย ${-row.daysUntilDue} วัน` : `อีก ${row.daysUntilDue} วัน`}</dd></div>
             {row.budget !== null && <div><dt>งบประมาณ</dt><dd className="mt-0.5 font-semibold text-ink">{formatBudget(row.budget)}</dd></div>}
-            <div className="sm:hidden"><dt>งานเสร็จ</dt><dd className="mt-0.5 font-semibold text-ink tabular-nums">{doneCount}/{counts.total}</dd></div>
+            <div className="md:hidden"><dt>งานเสร็จ</dt><dd className="mt-0.5 font-semibold text-ink tabular-nums">{doneCount}/{counts.total}</dd></div>
             <div><dt>ทีม</dt><dd className="mt-1">{projectMembers.length > 0 ? <AvatarStack people={projectMembers} /> : <span className="text-ink-3">ยังไม่มี</span>}</dd></div>
           </dl>
           {handoffNotice && (
@@ -473,7 +510,6 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
                 เพิ่มงาน
               </button>
             )}
-            <span className="max-sm:hidden text-[12.5px] text-ink-3 tabular-nums">งานเสร็จ {doneCount}/{counts.total}</span>
             {/* req 2569-12-03 ข้อ 3: ไป Drive โฟลเดอร์ของโครงการนี้เลย (เฉพาะเมื่อมีโฟลเดอร์และคนนี้เห็นได้) */}
             {/* 2569-12-08 (ผู้ใช้): shown on every project — no folder yet = the owner/ผู้บริหาร/superadmin's click makes one named after the project. */}
             {(() => {
@@ -495,7 +531,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
               };
               return (
                 <button type="button" onClick={open} disabled={off || makingFolder} title={hint}
-                  className="sm:ml-auto inline-flex items-center justify-center gap-1.5 h-10 px-4 max-sm:px-2 rounded-[10px] border border-line-2 bg-white text-ink text-[13.5px] font-semibold hover:bg-soft cursor-pointer disabled:cursor-not-allowed disabled:text-ink-3 disabled:hover:bg-white">
+                  className="inline-flex items-center justify-center gap-1.5 h-10 px-4 max-sm:px-2 rounded-[10px] border border-line-2 bg-white text-ink text-[13.5px] font-semibold hover:bg-soft cursor-pointer disabled:cursor-not-allowed disabled:text-ink-3 disabled:hover:bg-white">
                   <FolderOpen size={15} className="shrink-0" /> {makingFolder ? <span>กำลังสร้าง…</span> : <><span className="max-sm:hidden">เอกสารโครงการ</span><span className="sm:hidden">เอกสาร</span></>}
                 </button>
               );
@@ -506,7 +542,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
                 <Settings2 size={15} className="shrink-0" /> <span className="max-sm:hidden">จัดการโครงการ</span><span className="sm:hidden">จัดการ</span>
               </button>
               {manageOpen && (
-                <div role="menu" className="absolute right-0 top-full mt-2 z-40 w-60 rounded-xl border border-line bg-white shadow-[0_16px_40px_-16px_rgba(11,27,54,.35)] p-1.5">
+                <div role="menu" className="absolute max-sm:right-0 sm:left-0 top-full mt-2 z-40 w-60 rounded-xl border border-line bg-white shadow-[0_16px_40px_-16px_rgba(11,27,54,.35)] p-1.5">
                   {[
                     // ผู้บริหาร (ผู้ใช้ 9 ธ.ค.): ลบ/ตั้งค่าได้ แต่แก้ข้อมูลโครงการ/สมาชิก เฉพาะโครงการที่ตัวเองเป็นผู้รับผิดชอบหลัก
                     ...(isExecutive && !row.ownerEmployeeIds.includes(currentUserId) ? [] : [
@@ -540,13 +576,33 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
             </div>
           )}
         </div>
-        <div className="hidden md:flex flex-col items-center gap-1.5 pr-2">
-          <span className="relative w-[92px] h-[92px]" role="progressbar" aria-valuenow={overallProgress} aria-valuemin={0} aria-valuemax={100} aria-label="ความคืบหน้าโครงการ">
-            <svg viewBox="0 0 92 92" className="w-full h-full -rotate-90"><circle cx="46" cy="46" r="40" fill="none" stroke="var(--color-soft-2)" strokeWidth="7" />
-              <circle cx="46" cy="46" r="40" fill="none" stroke="#0041B8" strokeWidth="7" strokeLinecap="round" strokeDasharray={ringC} strokeDashoffset={ringC - (ringC * overallProgress) / 100} className="sz-ring transition-[stroke-dashoffset] duration-700" style={{ '--c': ringC } as React.CSSProperties} /></svg>
-            <span className="absolute inset-0 grid place-items-center text-[19px] font-semibold tabular-nums text-ink">{overallProgress}%</span>
-          </span>
-          <span className="text-[12px] text-ink-3">ความคืบหน้า</span>
+        <div
+          className="hidden md:flex flex-col items-end justify-start md:self-start md:pt-0.5 gap-1.5 min-w-[168px] pr-1"
+          role="progressbar"
+          aria-valuenow={doneCount}
+          aria-valuemin={0}
+          aria-valuemax={counts.total}
+          aria-label={`งานเสร็จแล้ว ${doneCount} จาก ${counts.total} งาน`}
+        >
+          <span className="text-[12px] text-ink-3">งานเสร็จแล้ว</span>
+          <div className="flex items-baseline gap-1 tabular-nums leading-none">
+            <span className="text-[28px] font-bold text-ink">{doneCount}</span>
+            <span className="text-[14px] font-medium text-ink-3">/ {counts.total} งาน</span>
+          </div>
+          <div className="w-full h-2 rounded-full bg-soft-2 overflow-hidden mt-0.5">
+            <div
+              className="h-full rounded-full transition-[width] duration-500"
+              style={{
+                width: `${counts.total > 0 ? Math.round((doneCount / counts.total) * 100) : 0}%`,
+                backgroundColor: counts.total > 0 && doneCount === counts.total ? '#0F9D58' : '#0066FF',
+              }}
+            />
+          </div>
+          {taskFolders.length > 0 && (
+            <span className="text-[11.5px] text-ink-3 tabular-nums">
+              โฟลเดอร์ที่เสร็จครบ {completedFolders} / {taskFolders.length}
+            </span>
+          )}
         </div>
       </section>
 
@@ -758,42 +814,54 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
         </>
       )}
 
-      {tab === 'tasks' && (
-        <div className="space-y-3">
-        {/* งาน = รายการ | ติดตามสถานะ (mockup 2569-11-25: บอร์ด + รายการงาน merged; tracking is view-only) */}
-        <div className="inline-flex p-1 rounded-[10px] bg-soft-2" role="tablist" aria-label="มุมมองงาน">
-          {([['list', 'รายการ'], ['track', 'ติดตามสถานะ']] as const).map(([k, l]) => (
-            <button key={k} type="button" role="tab" aria-selected={taskView === k} onClick={() => setTaskView(k)}
-              className={`relative h-7 px-3 rounded-lg text-[12.5px] font-semibold cursor-pointer ${taskView === k ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
-              {taskView === k && <motion.span layoutId="task-view" className="absolute inset-0 rounded-lg bg-white shadow-[0_1px_2px_rgba(16,24,40,.12)]" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
-              <span className="relative">{l}</span>
-            </button>
-          ))}
-        </div>
-        {taskView === 'track' ? <ProjectTracker tasks={tasks} employees={employees} onOpen={openTask} /> : (
-        <ProjectTasksPanel
-          tasks={tasks}
-          employees={employees}
-          currentUserId={currentUserId}
-          isExecutive={isExecutive}
-          projectGated={projectGated}
-          changeRequests={changeRequests}
-          statusFilter={taskFilter}
-          onStatusFilterChange={setTaskFilter}
-          onView={openTask}
-          onEdit={openEditTask}
-          canEdit={(t) => isSuper || t.creatorEmployeeId === currentUserId || t.assigneeEmployeeIds.includes(currentUserId)
-            || t.fromExecutiveId === currentUserId || isOwner(resolveValidIds(row.ownerEmployeeIds ?? [], employees), currentUserId)}
-          onAddSubtask={openAddSubtask}
-          onSubmit={openTask}
-          onReview={openTask}
-          onDelete={onDeleteTask}
-          onRequestDelete={setDeleteReasonTarget}
-          onRequestChange={onRequestChange}
-        />
-        )}
-        </div>
-      )}
+      {tab === 'tasks' && (() => {
+        const viewToggle = (
+          <div className="inline-flex p-1 rounded-[10px] bg-soft-2" role="tablist" aria-label="มุมมองงาน">
+            {([['list', 'รายการ'], ['track', 'ติดตามสถานะ']] as const).map(([k, l]) => (
+              <button key={k} type="button" role="tab" aria-selected={taskView === k} onClick={() => setTaskView(k)}
+                className={`relative h-8 px-3.5 rounded-lg text-[13px] font-semibold cursor-pointer ${taskView === k ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
+                {taskView === k && <motion.span layoutId="task-view" className="absolute inset-0 rounded-lg bg-white shadow-[0_1px_2px_rgba(16,24,40,.12)]" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
+                <span className="relative">{l}</span>
+              </button>
+            ))}
+          </div>
+        );
+        return taskView === 'track' ? (
+          <div className="space-y-3">
+            {viewToggle}
+            <ProjectTracker tasks={tasks} employees={employees} onOpen={openTask} />
+          </div>
+        ) : (
+          <ProjectTasksPanel
+            key={row.id}
+            viewToggle={viewToggle}
+            tasks={tasks}
+            folders={taskFolders}
+            employees={employees}
+            currentUserId={currentUserId}
+            isExecutive={isExecutive}
+            projectGated={projectGated}
+            changeRequests={changeRequests}
+            statusFilter={taskFilter}
+            onStatusFilterChange={setTaskFilter}
+            onView={openTask}
+            onEdit={openEditTask}
+            canEdit={(t) => isSuper || t.creatorEmployeeId === currentUserId || t.assigneeEmployeeIds.includes(currentUserId)
+              || t.fromExecutiveId === currentUserId || isOwner(resolveValidIds(row.ownerEmployeeIds ?? [], employees), currentUserId)}
+            onAddSubtask={openAddSubtask}
+            onAddTaskInFolder={(folderId) => openAddTask({ mode: 'task', folderId })}
+            onCreateFolder={handleCreateTaskFolder}
+            onRenameFolder={handleRenameTaskFolder}
+            onDeleteFolder={handleDeleteTaskFolder}
+            onMoveTaskToFolder={(taskId, folderId) => onUpdateTask(taskId, { folderId })}
+            onSubmit={openTask}
+            onReview={openTask}
+            onDelete={onDeleteTask}
+            onRequestDelete={setDeleteReasonTarget}
+            onRequestChange={onRequestChange}
+          />
+        );
+      })()}
 
       {tab === 'phase' && <ProjectPhaseTab row={row} tasks={tasks} />}
 

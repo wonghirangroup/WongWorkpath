@@ -54,7 +54,9 @@ export interface ProjectRow {
   memberEmployeeIds?: string[]; // "ผู้รับผิดชอบร่วม" — additional team members beyond the owners
   memberDuties?: Record<string, string>; // keyed by employeeId — "หน้าที่ในโครงการนี้" per member, set alongside memberEmployeeIds
   docFolderId?: string | null; // Doc Vault folder created for this project (its own "create folder" step) — tasks with their own "create folder" checkbox nest inside this one instead of the Drive root
-  progress: number | null; // 0-100; null renders as "ยังไม่มี"
+  progress: number | null; // 0-100; null renders as "ยังไม่มีงาน"
+  taskDoneCount?: number; // leaf (actionable) done tasks in this project
+  taskTotalCount?: number; // total leaf (actionable) tasks in this project
   startDate: string | null; // pre-formatted Thai date string, or null
   endDate: string | null;
   startDateISO?: string | null; // raw yyyy-mm-dd, for feeding an <input type="date"> when editing
@@ -124,6 +126,8 @@ export interface ProjectTaskItem {
   // project-tasks.ts) — anyone can edit/delete a subtask directly, no change_request involved.
   // Deleting the parent cascades to delete its subtasks (ON DELETE CASCADE at the DB level).
   parentTaskId?: string | null;
+  // โฟลเดอร์งานในโครงการ (server migration 076): null/undefined = งานที่ไม่อยู่ในโฟลเดอร์
+  folderId?: string | null;
   // How many of this task's comments the CURRENT viewer hasn't opened yet — not the thread's total
   // size (see server's unread_comment_count subquery, scoped to whoever's token made the request).
   // Opening the thread (or posting into it) marks it read server-side, and TaskDetailModal then
@@ -161,4 +165,13 @@ export interface ProjectTaskItem {
   phaseNo?: number;
   // Create only: ฝ่าย names to hand the task on to after the doer's own (the server builds relayLegs).
   relayDivisions?: string[];
+}
+
+export interface ProjectTaskFolder {
+  id: string;
+  projectId: string;
+  name: string;
+  sortOrder: number;
+  createdBy?: string;
+  createdAt: string;
 }

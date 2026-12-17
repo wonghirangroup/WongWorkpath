@@ -180,6 +180,6 @@ export interface Notification {
   // trigger (task assignment/review, meeting scheduled/cancelled) is always viewed by opening its
   // parent project's detail page — there's no standalone task or meeting view — so linkId is
   // always a project id and 'project' is the only linkType there is today.
-  linkType?: 'project';
+  linkType?: 'project' | 'meeting';
   linkId?: string;
 }

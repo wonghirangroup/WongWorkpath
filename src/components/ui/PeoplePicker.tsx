@@ -32,8 +32,8 @@ const avatar = (e: Employee, size: number) =>
   e.avatar ? <img src={e.avatar} alt="" className="rounded-full object-cover shrink-0" style={{ width: size, height: size }} /> : <EmployeeAvatar name={e.name} sizePx={size} />;
 
 export default function PeoplePicker({ id, label, people: allPeople, value, onChange, multiple, placeholder, emptyChip, meId, disabled = {}, tags = {}, sub, meta, open: openProp, onOpenChange, invalid, headerExtra }: PeoplePickerProps) {
-  // Switched-off accounts (ปิดใช้งาน) can't be picked for anything new; someone already chosen stays visible.
-  const people = allPeople.filter((p) => p.isActive !== false || value.includes(p.id));
+  // Switched-off accounts (ปิดใช้งาน) and Super Admin accounts can't be picked for work; anyone already chosen stays visible.
+  const people = allPeople.filter((p) => (p.isActive !== false && p.accountType !== 'superadmin') || value.includes(p.id));
   const [openState, setOpenState] = useState(false);
   const open = openProp ?? openState;
   const setOpen = (v: boolean) => { setOpenState(v); onOpenChange?.(v); };

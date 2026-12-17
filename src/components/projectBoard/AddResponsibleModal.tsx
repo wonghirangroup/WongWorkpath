@@ -134,7 +134,7 @@ export default function AddResponsibleModal({
   const depts = useMemo(() => [...new Set(employees.filter((e) => e.isActive !== false && e.department).map((e) => e.department as string))].sort((a, b) => a.localeCompare(b, 'th')), [employees]);
   const team = teamIds.map((id) => byId.get(id)!).filter(matches)
     .sort((a, b) => Number(initial[b.id] === 'owner') - Number(initial[a.id] === 'owner'));
-  const others = employees.filter((e) => !initial[e.id] && e.isActive !== false && matches(e))
+  const others = employees.filter((e) => !initial[e.id] && e.isActive !== false && e.accountType !== 'superadmin' && matches(e))
     .sort((a, b) => Number(!!roles[b.id]) - Number(!!roles[a.id]) || displayName(a).localeCompare(displayName(b), 'th'));
 
   const reasonTrim = reason.trim();

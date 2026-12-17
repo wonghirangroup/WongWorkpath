@@ -25,17 +25,19 @@ export interface TaskSubmitFormProps {
   onSubmit: (taskId: string, updates: Partial<ProjectTaskItem>) => Promise<void>;
   onDone: () => void;
   onBusyChange?: (busy: boolean) => void;
+  // When true (tasks/subtasks with no reviewer closing themselves), hides the reviewer picker and submits without requiring one.
+  allowNoReviewer?: boolean;
 }
 
 // The "ส่งงาน" form inside the task popup (mockup 2569-11-30). The reviewer was picked when the task was
 // made, so it isn't asked again — only an old task without one shows the picker. A note and files/links
-// (each becomes a Drive item tagged with this task). Moves the task to 'review'.
+// (each becomes a Drive item tagged with this task). Moves the task to 'review' (or 'done' when allowNoReviewer).
 export default function TaskSubmitForm({
   formId, task, employees, documents, projectDocFolderId, projectMemberIds, currentUserId, currentUserName,
-  onAddDocument, onSubmit, onDone, onBusyChange,
+  onAddDocument, onSubmit, onDone, onBusyChange, allowNoReviewer = false,
 }: TaskSubmitFormProps) {
   const confirm = useConfirm();
-  const needsReviewer = (task.reviewerEmployeeIds ?? []).length === 0;
+  const needsReviewer = !allowNoReviewer && (task.reviewerEmployeeIds ?? []).length === 0;
   const [reviewerIds, setReviewerIds] = useState<string[]>(task.reviewerEmployeeIds ?? []);
   const [reviewerMissing, setReviewerMissing] = useState(false);
   const [note, setNote] = useState('');
@@ -79,8 +81,8 @@ export default function TaskSubmitForm({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (isSubmitting) return;
-    if (reviewerIds.length === 0) { setReviewerMissing(true); return; }
-    const ask = stepConfirm('submit', task.title);
+    if (!allowNoReviewer && reviewerIds.length === 0) { setReviewerMissing(true); return; }
+    const ask = stepConfirm(allowNoReviewer ? 'close_self' : 'submit', task.title);
     const items = pickedFiles.length + pickedLinks.length + keptIds.length;
     if (!(await confirm({ ...ask, message: `${ask.message}${items ? ` พร้อมไฟล์/ลิงก์ ${items} รายการ` : ' (ไม่มีไฟล์แนบ)'}` }))) return;
     setFormError('');
@@ -111,7 +113,7 @@ export default function TaskSubmitForm({
         newFileIds.push(created.id);
       }
       await onSubmit(task.id, {
-        status: 'review',
+        status: allowNoReviewer ? 'done' : 'review',
         reviewerEmployeeIds: reviewerIds,
         submissionNote: note.trim() || undefined,
         submissionFileIds: [...keptIds, ...newFileIds],
@@ -158,7 +160,7 @@ export default function TaskSubmitForm({
       {reviewerMissing && <p role="alert" className="-mt-2 text-[12px] font-medium text-[#B42318]">กรุณาเลือกผู้ตรวจ</p>}
 
       <div>
-        <label htmlFor={`${formId}-note`} className={label}>บันทึกถึงผู้ตรวจ <span className="font-normal text-ink-3">· ไม่บังคับ</span></label>
+        <label htmlFor={`${formId}-note`} className={label}>{allowNoReviewer ? 'บันทึกการส่งงาน / สรุปผล' : 'บันทึกถึงผู้ตรวจ'} <span className="font-normal text-ink-3">· ไม่บังคับ</span></label>
         <textarea id={`${formId}-note`} rows={3} placeholder="สรุปสิ่งที่ทำ" value={note} onChange={(e) => setNote(e.target.value)}
           className="w-full p-3 text-[13.5px] border border-line-2 rounded-[10px] placeholder:text-[#767676] focus:outline-none focus:border-brand" />
       </div>

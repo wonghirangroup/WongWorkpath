@@ -315,10 +315,27 @@ export default function TaskPopup() {
             </p>
             <h2 className="mt-0.5 text-[19px] font-bold text-ink leading-snug break-words">{task.title}</h2>
             <p className="mt-1.5 flex flex-wrap items-center gap-2 text-[13px]">
-              <span className="inline-flex items-center gap-1.5 h-6 px-2 rounded-full text-[12px] font-semibold" style={{ backgroundColor: pill.bg, color: pill.fg }}>
-                <i className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: pill.dot }} />{pill.l}
-              </span>
-              {task.ackStatus === 'no' ? <span className="text-ink-3">รอหัวหน้าเปลี่ยนเป็นอนุมัติ</span> : !flow.finished && !selfWork && <span className={flow.canAct ? 'font-semibold text-brand-ink' : 'text-ink-3'}>{flow.waiting}</span>}
+              {subtasks.length > 0 ? (() => {
+                const subDone = subtasks.filter((s) => s.status === 'done').length;
+                const allSubDone = subDone === subtasks.length;
+                const subTone = allSubDone ? TONE.done : TONE.work;
+                return (
+                  <>
+                    <span className="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-[12px] font-semibold" style={{ backgroundColor: subTone.bg, color: subTone.fg }}>
+                      <i className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: subTone.dot }} />
+                      {allSubDone ? 'เสร็จครบแล้ว' : 'เอกสารหลัก'}
+                    </span>
+                    <span className="text-ink-3 tabular-nums">งานย่อยเสร็จแล้ว {subDone}/{subtasks.length} งาน</span>
+                  </>
+                );
+              })() : (
+                <>
+                  <span className="inline-flex items-center gap-1.5 h-6 px-2 rounded-full text-[12px] font-semibold" style={{ backgroundColor: pill.bg, color: pill.fg }}>
+                    <i className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: pill.dot }} />{pill.l}
+                  </span>
+                  {task.ackStatus === 'no' ? <span className="text-ink-3">รอหัวหน้าเปลี่ยนเป็นอนุมัติ</span> : !flow.finished && !selfWork && <span className={flow.canAct ? 'font-semibold text-brand-ink' : 'text-ink-3'}>{flow.waiting}</span>}
+                </>
+              )}
             </p>
           </div>
           <div className="flex items-center gap-0.5 shrink-0">
@@ -546,22 +563,6 @@ export default function TaskPopup() {
                 </section>
               )}
 
-              {subtasks.length > 0 && (
-                <section className={box}>
-                  <h4 className={`${h4} inline-flex items-center gap-1.5`}><ListTree size={15} className="text-ink-3" />งานย่อย <span className="tabular-nums font-normal text-ink-3">{subtasks.filter((s) => s.status === 'done').length}/{subtasks.length}</span></h4>
-                  <ul className="space-y-0.5">
-                    {subtasks.map((s) => (
-                      <li key={s.id}>
-                        <button type="button" onClick={() => openTaskPopup(s.id)} className="w-full flex items-center gap-2 rounded-lg px-1.5 py-1.5 text-left text-[13px] hover:bg-soft cursor-pointer">
-                          <i className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: TASK_STATUS_COLOR[resolveTaskDisplayStatus(s.status, s.startDateISO)] }} />
-                          <span className="truncate text-ink">{s.title}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-
               {!selfWork && (
                 <section className={box}>
                   <h4 className={h4}>ประวัติงาน</h4>
@@ -573,7 +574,7 @@ export default function TaskPopup() {
         </div>
 
         {/* Always-visible bottom bar — the next step's button(s) land here (TaskWorkflowView). */}
-        <div ref={setFooterEl} className="shrink-0 flex items-center justify-between gap-3 min-h-[60px] px-5 sm:px-6 py-3 border-t border-line bg-white" />
+        <div ref={setFooterEl} className="shrink-0 flex flex-wrap items-center justify-between gap-2 sm:gap-3 min-h-[60px] px-5 sm:px-6 py-3 border-t border-line bg-white" />
       </>
     );
   })();

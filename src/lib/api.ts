@@ -472,10 +472,92 @@ async function meetingNotesCall(path: string, init: RequestInit, fallback: strin
   if (!res.ok) throw new ApiError(data.message ?? fallback, res.status);
   return data;
 }
+export const fetchMeetingById = (id: string) =>
+  meetingNotesCall(`${encodeURIComponent(id)}`, {}, 'โหลดข้อมูลการประชุมไม่สำเร็จ');
 export const saveMeetingNotesRemote = (id: string, notes: { notes: string; links: { label: string; url: string }[]; fileIds: string[] }) =>
   meetingNotesCall(`${encodeURIComponent(id)}/notes`, { method: 'PUT', body: JSON.stringify(notes) }, 'บันทึกการประชุมไม่สำเร็จ');
 export const sendMeetingNotesRemote = (id: string) =>
   meetingNotesCall(`${encodeURIComponent(id)}/notes/send`, { method: 'POST' }, 'ส่งบันทึกไม่สำเร็จ');
+
+// บันทึกการประชุมแบบแยกตามผู้เขียน (sql/077)
+export interface MeetingNoteEntry {
+  id: string;
+  meetingId: string;
+  authorEmployeeId: string;
+  body?: string;
+  links: { label: string; url: string }[];
+  fileIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function fetchMeetingNoteEntries(meetingId: string): Promise<MeetingNoteEntry[]> {
+  let res: Response;
+  try {
+    res = await authFetch(`${API_BASE_URL}/api/meetings/${encodeURIComponent(meetingId)}/note-entries`);
+  } catch {
+    throw new ApiError('ไม่สามารถเชื่อมต่อระบบได้ กรุณาลองใหม่อีกครั้ง', 0);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.message ?? 'โหลดบันทึกการประชุมไม่สำเร็จ', res.status);
+  return data as MeetingNoteEntry[];
+}
+
+export async function createMeetingNoteEntry(
+  meetingId: string,
+  payload: { body?: string; links: { label: string; url: string }[]; fileIds: string[]; notify?: boolean },
+): Promise<{ entry: MeetingNoteEntry; sentTo: number }> {
+  let res: Response;
+  try {
+    res = await authFetch(`${API_BASE_URL}/api/meetings/${encodeURIComponent(meetingId)}/note-entries`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new ApiError('ไม่สามารถเชื่อมต่อระบบได้ กรุณาลองใหม่อีกครั้ง', 0);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.message ?? 'เพิ่มบันทึกการประชุมไม่สำเร็จ', res.status);
+  return data as { entry: MeetingNoteEntry; sentTo: number };
+}
+
+export async function updateMeetingNoteEntry(
+  meetingId: string,
+  entryId: string,
+  payload: { body?: string; links: { label: string; url: string }[]; fileIds: string[] },
+): Promise<{ entry: MeetingNoteEntry }> {
+  let res: Response;
+  try {
+    res = await authFetch(`${API_BASE_URL}/api/meetings/${encodeURIComponent(meetingId)}/note-entries/${encodeURIComponent(entryId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new ApiError('ไม่สามารถเชื่อมต่อระบบได้ กรุณาลองใหม่อีกครั้ง', 0);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.message ?? 'แก้ไขบันทึกการประชุมไม่สำเร็จ', res.status);
+  return data as { entry: MeetingNoteEntry };
+}
+
+export async function deleteMeetingNoteEntry(
+  meetingId: string,
+  entryId: string,
+): Promise<{ deleted: string }> {
+  let res: Response;
+  try {
+    res = await authFetch(`${API_BASE_URL}/api/meetings/${encodeURIComponent(meetingId)}/note-entries/${encodeURIComponent(entryId)}`, {
+      method: 'DELETE',
+    });
+  } catch {
+    throw new ApiError('ไม่สามารถเชื่อมต่อระบบได้ กรุณาลองใหม่อีกครั้ง', 0);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.message ?? 'ลบบันทึกการประชุมไม่สำเร็จ', res.status);
+  return data as { deleted: string };
+}
 
 export async function fetchProjectTasks(): Promise<ProjectTaskItem[]> {
   const res = await authFetch(`${API_BASE_URL}/api/project-tasks`);
@@ -1078,6 +1160,17 @@ export const addProjectRequirement = (projectId: string, content: { title: strin
   phaseCall<ProjectRequirement>(`${encodeURIComponent(projectId)}/requirements`, { method: 'POST', body: JSON.stringify(content) }, 'เพิ่ม requirement ไม่สำเร็จ');
 export const deleteProjectRequirement = (projectId: string, reqId: string) =>
   phaseCall<void>(`${encodeURIComponent(projectId)}/requirements/${encodeURIComponent(reqId)}`, { method: 'DELETE' }, 'ลบ requirement ไม่สำเร็จ');
+
+// ─── โฟลเดอร์งานในโครงการ (sql/076) ──
+export interface ProjectTaskFolderRemote { id: string; projectId: string; name: string; sortOrder: number; createdBy?: string; createdAt: string }
+export const fetchProjectFolders = (projectId: string) =>
+  phaseCall<ProjectTaskFolderRemote[]>(`${encodeURIComponent(projectId)}/folders`, {}, 'โหลดโฟลเดอร์ไม่สำเร็จ');
+export const createProjectFolder = (projectId: string, name: string) =>
+  phaseCall<ProjectTaskFolderRemote>(`${encodeURIComponent(projectId)}/folders`, { method: 'POST', body: JSON.stringify({ name }) }, 'สร้างโฟลเดอร์ไม่สำเร็จ');
+export const renameProjectFolder = (projectId: string, folderId: string, name: string) =>
+  phaseCall<ProjectTaskFolderRemote>(`${encodeURIComponent(projectId)}/folders/${encodeURIComponent(folderId)}`, { method: 'PATCH', body: JSON.stringify({ name }) }, 'เปลี่ยนชื่อโฟลเดอร์ไม่สำเร็จ');
+export const deleteProjectFolder = (projectId: string, folderId: string) =>
+  phaseCall<{ deleted: string }>(`${encodeURIComponent(projectId)}/folders/${encodeURIComponent(folderId)}`, { method: 'DELETE' }, 'ลบโฟลเดอร์ไม่สำเร็จ');
 
 // คำขอในงาน (sql/057): ขอเลื่อนกำหนดส่ง / ขอคืนงาน — answered by whoever manages the task.
 export interface TaskRequest { id: string; kind: 'extension' | 'give_back'; requesterId: string; newDueDate?: string; reason: string; status: 'pending' | 'approved' | 'rejected' | 'withdrawn'; decidedBy?: string; decidedAt?: string; decisionNote?: string; createdAt: string }

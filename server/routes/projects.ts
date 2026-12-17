@@ -415,8 +415,9 @@ export async function deleteProjectCascade(projectId: string): Promise<void> {
       `UPDATE credential SET scope = 'ส่วนตัว', project_id = NULL, team = NULL, updated_at = ? WHERE scope = 'โครงการ' AND project_id = ?`,
       [nowBangkokDateTime(), projectId]
     );
-    // Approval history (sql/056) — tolerated while that table doesn't exist yet.
+    // Approval history (sql/056) and task folders (sql/076) — tolerated while those tables don't exist yet.
     await conn.query('DELETE FROM project_approval_log WHERE project_id = ?', [projectId]).catch((err) => { if ((err as { code?: string }).code !== 'ER_NO_SUCH_TABLE') throw err; });
+    await conn.query('DELETE FROM project_task_folder WHERE project_id = ?', [projectId]).catch((err) => { if ((err as { errno?: number; code?: string }).errno !== 1146 && (err as { code?: string }).code !== 'ER_NO_SUCH_TABLE') throw err; });
     await conn.query('DELETE FROM project WHERE id = ?', [projectId]);
   });
 }

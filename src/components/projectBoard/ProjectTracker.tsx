@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { Check, RotateCcw } from 'lucide-react';
+import { CalendarDays, Check, ChevronDown, ChevronRight, FileText, RotateCcw } from 'lucide-react';
 import { Employee } from '../../types';
 import { ProjectTaskItem } from './types';
 import { daysUntil, isOverdue, needsRevision } from '../../lib/myWork';
@@ -97,6 +97,12 @@ interface Props {
 
 export default function ProjectTracker({ tasks, employees, onOpen }: Props) {
   const [by, setBy] = useState<'task' | 'person'>('task');
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const toggleGroup = (id: string) => setCollapsed((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
   const keys = useTaskKeys();
   const { projects, employees: allEmployees } = useAppData();
   const offFor = useOffDaysFor(allEmployees);
@@ -124,23 +130,40 @@ export default function ProjectTracker({ tasks, employees, onOpen }: Props) {
     }
     return m;
   }, [timing, tasks, projects, offFor]);
-  const top = tasks.filter((t) => !t.parentTaskId);
+  const taskById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
+  const childrenOf = useMemo(() => {
+    const map = new Map<string, ProjectTaskItem[]>();
+    tasks.forEach((t) => {
+      if (t.parentTaskId && taskById.has(t.parentTaskId)) {
+        map.set(t.parentTaskId, [...(map.get(t.parentTaskId) ?? []), t]);
+      }
+    });
+    return map;
+  }, [tasks, taskById]);
+  const top = tasks.filter((t) => !t.parentTaskId || !taskById.has(t.parentTaskId));
   // Open work first (needs fixing → overdue → nearest due), finished last.
-  const rows = [...top].sort((a, b) =>
+  const sortOrder = (a: ProjectTaskItem, b: ProjectTaskItem) =>
     Number(a.status === 'done') - Number(b.status === 'done')
     || Number(needsRevision(b)) - Number(needsRevision(a))
-    || (a.dueDateISO ?? '9999').localeCompare(b.dueDateISO ?? '9999'));
+    || (a.dueDateISO ?? '9999').localeCompare(b.dueDateISO ?? '9999');
+  const rows = [...top].sort(sortOrder);
+  // "ตามคน": show actionable tasks (subtasks + standalone project tasks), not parent containers that wrap subtasks.
   const people = useMemo(() => {
     const m = new Map<string, ProjectTaskItem[]>();
-    tasks.filter((t) => t.status !== 'done').forEach((t) => t.assigneeEmployeeIds.forEach((id) => m.set(id, [...(m.get(id) ?? []), t])));
+    tasks.filter((t) => t.status !== 'done' && (childrenOf.get(t.id)?.length ?? 0) === 0).forEach((t) => t.assigneeEmployeeIds.forEach((id) => m.set(id, [...(m.get(id) ?? []), t])));
     return [...m.entries()].map(([id, list]) => ({ e: byId.get(id), list })).filter((x): x is { e: Employee; list: ProjectTaskItem[] } => !!x.e)
       .sort((a, b) => b.list.length - a.list.length);
-  }, [tasks, byId]);
+  }, [tasks, byId, childrenOf]);
   const due = (t: ProjectTaskItem) => {
-    if (!t.dueDateISO) return <span className="text-ink-3">—</span>;
+    if (!t.dueDateISO) return null;
     const d = daysUntil(t.dueDateISO);
     const late = t.status !== 'done' && isOverdue(t);
-    return <span className={late ? 'text-[#B42318] font-semibold' : 'text-ink-2'}>{late ? `เลย ${-d} วัน` : t.dueDate}</span>;
+    return (
+      <span className={`inline-flex items-center gap-1 ${late ? 'text-[#B42318] font-semibold' : 'text-ink-2'}`}>
+        <CalendarDays size={13} className={late ? '' : 'text-ink-3'} />
+        {late ? `เลย ${-d} วัน` : t.dueDate}
+      </span>
+    );
   };
 
   return (
@@ -162,7 +185,69 @@ export default function ProjectTracker({ tasks, employees, onOpen }: Props) {
         rows.length === 0 ? <p className="px-5 py-10 text-center text-[13px] text-ink-3">ยังไม่มีงานในโครงการนี้</p> : (
           <ul className="divide-y divide-line">
             {rows.map((t) => {
+              const kids = [...(childrenOf.get(t.id) ?? [])].sort(sortOrder);
               const a = byId.get(t.assigneeEmployeeIds[0] ?? '');
+              if (kids.length > 0) {
+                const doneKids = kids.filter((k) => k.status === 'done').length;
+                const complete = doneKids === kids.length;
+                const pct = Math.round((doneKids / kids.length) * 100);
+                const isOpen = !collapsed.has(t.id);
+                return (
+                  <li key={t.id}>
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup(t.id)}
+                      aria-expanded={isOpen}
+                      className="w-full grid grid-cols-1 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.6fr)_120px_96px] items-center gap-x-4 gap-y-2 px-4 py-3 text-left bg-[#F8FAFD] hover:bg-[#EFF4FB] cursor-pointer transition-colors"
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        {isOpen ? <ChevronDown size={15} className="text-ink-3 shrink-0" /> : <ChevronRight size={15} className="text-ink-3 shrink-0" />}
+                        <FileText size={15} className={complete ? 'text-[#0F9D58] shrink-0' : 'text-brand shrink-0'} />
+                        <span className="min-w-0">
+                          <b className="block text-[13.5px] font-semibold text-ink truncate">{t.title}</b>
+                          <small className="block text-[11.5px] text-ink-3 tabular-nums">{keys.get(t.id)}</small>
+                        </span>
+                      </span>
+                      <span className="flex items-center gap-3 min-w-0 w-full max-w-sm mx-auto">
+                        <span className="flex-1 h-2 rounded-full bg-slate-200/90 overflow-hidden" aria-hidden>
+                          <span className="block h-full rounded-full transition-[width] duration-500" style={{ width: `${pct}%`, backgroundColor: complete ? '#0F9D58' : '#0066FF' }} />
+                        </span>
+                        <span className={`text-[12.5px] font-semibold tabular-nums shrink-0 ${complete ? 'text-[#0F9D58]' : 'text-ink-2'}`}>
+                          {complete ? `✓ เสร็จครบ ${doneKids}/${kids.length}` : `${doneKids} / ${kids.length} เสร็จแล้ว`}
+                        </span>
+                      </span>
+                      <span className="flex items-center gap-2 min-w-0 text-[12.5px]">
+                        {a ? <><Avatar e={a} /><span className="truncate text-ink">{displayName(a)}</span></> : null}
+                      </span>
+                      <span className="text-[12.5px] md:text-right tabular-nums">{due(t)}</span>
+                    </button>
+                    {isOpen && (
+                      <ul className="divide-y divide-line/70 bg-white">
+                        {kids.map((child) => {
+                          const ca = byId.get(child.assigneeEmployeeIds[0] ?? '');
+                          return (
+                            <li key={child.id}>
+                              <button type="button" onClick={() => onOpen(child)}
+                                className="w-full grid grid-cols-1 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.6fr)_120px_96px] items-center gap-x-4 gap-y-2 pl-9 pr-4 py-3 text-left hover:bg-soft cursor-pointer">
+                                <span className="flex items-center gap-2.5 min-w-0">
+                                  <span aria-hidden className="w-0.5 h-6 rounded-full bg-slate-200 shrink-0" />
+                                  <span className="min-w-0">
+                                    <b className="block text-[13px] font-medium text-ink truncate">{child.title}</b>
+                                    <small className="block text-[11px] text-ink-3 tabular-nums">{keys.get(child.id)}</small>
+                                  </span>
+                                </span>
+                                <Track t={child} s={stintOf.get(child.id)} />
+                                <span className="flex items-center gap-2 min-w-0 text-[12.5px]">{ca ? <><Avatar e={ca} /><span className="truncate text-ink">{displayName(ca)}</span></> : <span className="text-ink-3">ยังไม่มีคนทำ</span>}</span>
+                                <span className="text-[12.5px] md:text-right tabular-nums">{due(child)}</span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </li>
+                );
+              }
               return (
                 <li key={t.id}>
                   <button type="button" onClick={() => onOpen(t)}
