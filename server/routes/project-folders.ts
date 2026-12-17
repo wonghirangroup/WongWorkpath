@@ -151,6 +151,9 @@ projectFoldersRouter.patch('/:id/folders/:folderId', async (req, res) => {
       [req.params.folderId, req.params.id]
     );
     if (!existing) return res.status(404).json({ message: 'ไม่พบโฟลเดอร์นี้' });
+    if (existing.created_by !== me && !p.owners.includes(me) && !(await canOverrideActor(me))) {
+      return res.status(403).json({ message: 'แก้ไขได้เฉพาะคนสร้างโฟลเดอร์หรือเจ้าของโครงการ' });
+    }
 
     const [[dup]] = await pool.query<RowDataPacket[]>(
       'SELECT id FROM project_task_folder WHERE project_id = ? AND id <> ? AND LOWER(TRIM(name)) = LOWER(?) LIMIT 1',

@@ -240,6 +240,7 @@ export default function TaskPopup() {
     // แก้ไขงาน / ลบงาน (ผู้ใช้ 9 ธ.ค.: คนอื่นไม่ควรเห็นปุ่มแก้ไขงานที่ไม่ใช่ของตัวเอง): whoever made it, does it, owns the
     // project or handed it down, and Super Admin (executives only when they're one of those). Everyone else just reads (and comments).
     const canEditTask = isCreator || isAssignee || isProjectOwner || isSuper || task.fromExecutiveId === me;
+    const canDeleteTask = isCreator || isProjectOwner || isSuper || task.fromExecutiveId === me;
     const projectActions = actions && actions.projectId === task.projectId ? actions : null;
     const fromExec = byId.get(task.creatorEmployeeId ?? '')?.accountType === 'executive';
     const templateName = task.templateId ? reviewTemplates?.find((x) => x.id === task.templateId)?.name : undefined;
@@ -267,7 +268,7 @@ export default function TaskPopup() {
       // handed it down — not every executive (ผู้ใช้ 9 ธ.ค.).
       ...(done && (isReviewer || task.fromExecutiveId === me) ? [{ key: 'reopen', label: 'เปิดงานใหม่', Icon: RotateCcw, onClick: () => setReopening(true) }] : []),
       ...(worked && (managesEdit || isSuper) ? [{ key: 'del', label: 'ลบงาน', Icon: Trash2, danger: true, onClick: () => openForm('cancel') }] : []),
-      ...(!worked && projectActions && canEditTask ? [{ key: 'del', label: 'ลบงาน', Icon: Trash2, onClick: () => projectActions.onDelete(task), danger: true }] : []),
+      ...(!worked && projectActions && canDeleteTask ? [{ key: 'del', label: 'ลบงาน', Icon: Trash2, onClick: () => projectActions.onDelete(task), danger: true }] : []),
       ...(!worked && standalone && (isCreator || isSuper) ? [{ key: 'del', label: 'ลบงาน', Icon: Trash2, danger: true, onClick: () => { void (async () => {
         if (!(await confirm({ title: 'ลบงานนี้?', message: `"${task.title}" จะถูกลบถาวร`, confirmLabel: 'ลบงาน', tone: 'danger' }))) return;
         try { await handleDeleteProjectTask(task.id); closeTaskPopup(); } catch (err) { if (err instanceof ApiError && err.status === 409) openForm('cancel'); else setFormError(err instanceof ApiError ? err.message : 'ลบไม่สำเร็จ'); }

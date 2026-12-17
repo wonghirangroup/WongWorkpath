@@ -859,6 +859,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
             onCreateFolder={handleCreateTaskFolder}
             onRenameFolder={handleRenameTaskFolder}
             onDeleteFolder={handleDeleteTaskFolder}
+            canManageFolder={(f) => isSuper || f.createdBy === currentUserId || isOwner(resolveValidIds(row.ownerEmployeeIds ?? [], employees), currentUserId)}
             onMoveTaskToFolder={(taskId, folderId) => onUpdateTask(taskId, { folderId })}
             onSubmit={openTask}
             onReview={openTask}

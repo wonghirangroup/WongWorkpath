@@ -69,6 +69,7 @@ interface ProjectTasksPanelProps {
   onCreateFolder?: (name: string) => Promise<ProjectTaskFolder>;
   onRenameFolder?: (folderId: string, name: string) => Promise<void>;
   onDeleteFolder?: (folderId: string) => Promise<void>;
+  canManageFolder?: (folder: ProjectTaskFolder) => boolean;
   onMoveTaskToFolder?: (taskId: string, folderId: string | null) => Promise<void>;
   onSubmit: (t: ProjectTaskItem) => void;
   onReview: (t: ProjectTaskItem) => void;
@@ -84,7 +85,7 @@ interface ProjectTasksPanelProps {
 export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
   const {
     viewToggle, tasks, folders = [], employees, currentUserId, statusFilter, onStatusFilterChange,
-    onView, onEdit, canEdit, onAddSubtask, onAddTaskInFolder, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveTaskToFolder,
+    onView, onEdit, canEdit, onAddSubtask, onAddTaskInFolder, onCreateFolder, onRenameFolder, onDeleteFolder, canManageFolder, onMoveTaskToFolder,
   } = props;
   const confirm = useConfirm();
   const [search, setSearch] = useState('');
@@ -796,7 +797,7 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
                                 <Plus size={17} />
                               </button>
                             )}
-                            {(onRenameFolder || onDeleteFolder) && (
+                            {(onRenameFolder || onDeleteFolder) && (!canManageFolder || canManageFolder(folder)) && (
                               <div className="relative shrink-0" data-folder-popover>
                                 <button
                                   type="button"
@@ -928,7 +929,7 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
                                       {folder.name}
                                     </button>
                                   )}
-                                  {!isRenaming && (onRenameFolder || onDeleteFolder) && (
+                                  {!isRenaming && (onRenameFolder || onDeleteFolder) && (!canManageFolder || canManageFolder(folder)) && (
                                     <div className="flex items-center gap-0.5 opacity-100 lg:opacity-0 lg:group-hover/folder:opacity-100 lg:focus-within:opacity-100 transition-opacity shrink-0">
                                       {onRenameFolder && (
                                         <button
