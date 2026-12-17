@@ -117,6 +117,8 @@ export default function MyWorkPanel({ search, scope, presetFilter }: MyWorkPanel
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectTasks, search, projectById, keys, chip, preset, personId, urgency, me, isExecutive]);
   useEffect(() => setPage(1), [chip, search, personId, urgency, preset]);
+  const showFilters = chip !== 'mine';
+  useEffect(() => { if (chip === 'mine') { setPersonId(''); setUrgency(''); } }, [chip]);
   const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const rows = list.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
@@ -145,15 +147,20 @@ export default function MyWorkPanel({ search, scope, presetFilter }: MyWorkPanel
           </button>
         ))}
       </div>
-      <div className="flex flex-wrap items-center gap-2 px-3.5 py-3 max-sm:grid max-sm:grid-cols-2">
-        <select aria-label="ผู้รับผิดชอบ" value={personId} onChange={(e) => setPersonId(e.target.value)} className={`${selectCls} max-sm:w-full max-sm:min-w-0 max-sm:pl-2 max-sm:pr-5 max-sm:text-[12px]`}>
-          <option value="">ทุกคน</option>
-          {employees.map((e) => <option key={e.id} value={e.id}>{displayName(e)}</option>)}
-        </select>
-        <select aria-label="ความเร่งด่วน" value={urgency} onChange={(e) => setUrgency(e.target.value)} className={`${selectCls} max-sm:w-full max-sm:min-w-0 max-sm:pl-2 max-sm:pr-5 max-sm:text-[12px]`}>
-          <option value="">ทุกความเร่งด่วน</option>
-          {['สูง', 'กลาง', 'ต่ำ'].map((u) => <option key={u} value={u}>{u}</option>)}
-        </select>
+      {/* งานของฉัน (ผู้ใช้ 17 ธ.ค. 2569): only my own work → no ทุกคน / ความเร่งด่วน filters. */}
+      <div className={`flex flex-wrap items-center gap-2 px-3.5 py-3 ${showFilters ? 'max-sm:grid max-sm:grid-cols-2' : ''} ${!showFilters && !preset ? 'max-sm:hidden' : ''}`}>
+        {showFilters && (
+          <>
+            <select aria-label="ผู้รับผิดชอบ" value={personId} onChange={(e) => setPersonId(e.target.value)} className={`${selectCls} max-sm:w-full max-sm:min-w-0 max-sm:pl-2 max-sm:pr-5 max-sm:text-[12px]`}>
+              <option value="">ทุกคน</option>
+              {employees.map((e) => <option key={e.id} value={e.id}>{displayName(e)}</option>)}
+            </select>
+            <select aria-label="ความเร่งด่วน" value={urgency} onChange={(e) => setUrgency(e.target.value)} className={`${selectCls} max-sm:w-full max-sm:min-w-0 max-sm:pl-2 max-sm:pr-5 max-sm:text-[12px]`}>
+              <option value="">ทุกความเร่งด่วน</option>
+              {['สูง', 'กลาง', 'ต่ำ'].map((u) => <option key={u} value={u}>{u}</option>)}
+            </select>
+          </>
+        )}
         {preset && (
           <button type="button" onClick={() => setPreset(null)} className="max-sm:col-span-3 max-sm:justify-self-start h-8 px-3 rounded-full bg-soft-2 text-[12px] font-semibold text-ink cursor-pointer">ตัวกรองจากหน้าของฉัน ✕</button>
         )}
