@@ -225,7 +225,7 @@ function NoteComposerForm({
   const [linkUrl, setLinkUrl] = useState('');
   const [linkLabel, setLinkLabel] = useState('');
   const [notifyMode, setNotifyMode] = useState<NotifyMode>('none');
-  const [selectedNotifyIds, setSelectedNotifyIds] = useState<string[]>(() => meetingMembers.map((m) => m.id));
+  const [selectedNotifyIds, setSelectedNotifyIds] = useState<string[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const files = fileIds.map((id) => documents.find((d) => d.id === id)).filter((d): d is LinkedDoc => !!d);
@@ -355,11 +355,18 @@ function NoteComposerForm({
       </div>
 
       {allowNotify && meetingMembers.length > 0 && (
-        <div className="rounded-[10px] border border-line bg-white p-2.5 space-y-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-ink-2 mr-1">
-              <Bell size={12} className="text-ink-3" /> แจ้งเตือน:
+        <div className="rounded-[12px] border border-line bg-white p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-ink-2">
+              <Bell size={13} className="text-ink-3" /> ส่งแจ้งเตือน
             </span>
+            {notifyMode === 'custom' && (
+              <span className="text-[11.5px] text-ink-3 tabular-nums">
+                เลือกแล้ว {selectedNotifyIds.length} คน
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-[10px] bg-soft">
             {([
               ['none', 'ไม่ส่ง'],
               ['all', `ทุกคน (${meetingMembers.length})`],
@@ -371,10 +378,10 @@ function NoteComposerForm({
                   key={mode}
                   type="button"
                   onClick={() => setNotifyMode(mode)}
-                  className={`h-7 px-2.5 rounded-full text-[12px] font-medium cursor-pointer transition-colors ${
+                  className={`h-8 px-1.5 rounded-[8px] text-[12px] font-semibold whitespace-nowrap truncate cursor-pointer transition-all ${
                     active
-                      ? 'bg-brand text-white'
-                      : 'bg-soft text-ink-2 hover:bg-slate-200/70'
+                      ? 'bg-white text-brand-ink shadow-sm'
+                      : 'text-ink-2 hover:text-ink'
                   }`}
                 >
                   {label}
@@ -383,26 +390,31 @@ function NoteComposerForm({
             })}
           </div>
           {notifyMode === 'custom' && (
-            <div className="flex flex-wrap gap-1.5 pt-1 border-t border-line">
-              {meetingMembers.map((m) => {
-                const picked = selectedNotifyIds.includes(m.id);
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => toggleNotifyMember(m.id)}
-                    className={`inline-flex items-center gap-1.5 h-7 pl-1 pr-2.5 rounded-full border text-[12px] cursor-pointer transition-colors ${
-                      picked
-                        ? 'border-brand/40 bg-brand-soft text-brand-ink font-semibold'
-                        : 'border-line-2 bg-white text-ink-3 hover:bg-soft'
-                    }`}
-                  >
-                    <Person e={m.employee} size={18} />
-                    <span>{displayName(m.employee)}</span>
-                    {m.isOrganizer && <span className="text-[10.5px] opacity-75">(ผู้นัด)</span>}
-                  </button>
-                );
-              })}
+            <div className="pt-1.5 border-t border-line space-y-1.5">
+              <div className="flex flex-wrap gap-1.5">
+                {meetingMembers.map((m) => {
+                  const picked = selectedNotifyIds.includes(m.id);
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => toggleNotifyMember(m.id)}
+                      className={`inline-flex items-center gap-1.5 h-7 pl-1 pr-2.5 rounded-full border text-[12px] cursor-pointer transition-colors ${
+                        picked
+                          ? 'border-brand/50 bg-brand-soft text-brand-ink font-semibold'
+                          : 'border-line-2 bg-white text-ink-2 hover:bg-soft'
+                      }`}
+                    >
+                      <Person e={m.employee} size={18} />
+                      <span>{displayName(m.employee)}</span>
+                      {m.isOrganizer && <span className="text-[10.5px] text-ink-3">(ผู้นัด)</span>}
+                    </button>
+                  );
+                })}
+              </div>
+              {selectedNotifyIds.length === 0 && (
+                <p className="text-[11.5px] text-ink-3">แตะชื่อผู้เข้าร่วมที่ต้องการส่งแจ้งเตือน</p>
+              )}
             </div>
           )}
         </div>
