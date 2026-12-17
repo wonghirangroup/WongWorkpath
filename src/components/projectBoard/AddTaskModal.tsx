@@ -108,6 +108,7 @@ interface AddTaskModalProps {
   // The project's own template (สร้างโครงการใหม่ → เทมเพลต) — new tasks start on the matching submission type.
   // งานเดี่ยว (2569-11-30): a task outside any project — no project picker, สาธารณะ/ส่วนตัว, reviewer optional.
   standalone?: boolean;
+  delegateMode?: boolean;
   defaultPrivate?: boolean;
   // Only meaningful in edit mode — an unowned task (or one the current user is an assignee of)
   // still saves directly; anyone else's edit files a change_request instead. Optional since the
@@ -127,7 +128,7 @@ interface AddTaskModalProps {
 // branches of handleSubmit await the call and show an inline error instead of closing blind. The
 // "create a folder" option also writes to the shared document store via onCreateFolder, same as
 // CreateProjectModal's own folder step.
-export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, onUpdateTask, onCreateFolder, documents, onAddDocument, currentUserName, tasks, projectId, projectDocFolderId, projectStartDate, projectEndDate, projects, projectMemberIds, employees, currentUserId, isExecutive, editingTask, parentTask, changeRequests, onRequestChange, initialMode, defaultAssigneeIds, taskFolders, defaultFolderId, standalone = false, defaultPrivate = false }: AddTaskModalProps) {
+export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, onUpdateTask, onCreateFolder, documents, onAddDocument, currentUserName, tasks, projectId, projectDocFolderId, projectStartDate, projectEndDate, projects, projectMemberIds, employees, currentUserId, isExecutive, editingTask, parentTask, changeRequests, onRequestChange, initialMode, defaultAssigneeIds, taskFolders, defaultFolderId, standalone = false, delegateMode = false, defaultPrivate = false }: AddTaskModalProps) {
   const needsProjectPicker = !projectId && !standalone;
   const [isPrivate, setIsPrivate] = useState(defaultPrivate);
   const [mode, setMode] = useState<ModalMode>('task');
@@ -231,7 +232,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
     if (!isOpen) return;
     const sanitizeFolder = (id?: string | null) => (id && taskFolders?.some((f) => f.id === id) ? id : '');
     setCatStep(true);
-    setTaskKind(null);
+    setTaskKind(delegateMode ? 'submit' : null);
     setMode(initialMode === 'meeting' && !editingTask && !parentTask ? 'meeting' : 'task');
     setPickedProjectId('');
     if (editingTask) {
@@ -253,7 +254,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
       setBlocked(false);
       setBlockedReason('');
       setAssigneeIds(defaultAssigneeIds ?? []);
-      setReviewerIds([]);
+      setReviewerIds(delegateMode ? [currentUserId] : []);
       setStartDate('');
       setDueDate('');
       setDueTime('');
@@ -289,7 +290,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
     setIsPrivate(defaultPrivate);
     if (standalone) setCreateFolder(false);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, editingTask, defaultFolderId, parentTask, initialMode, defaultAssigneeKey, defaultPrivate]);
+  }, [isOpen, editingTask, defaultFolderId, parentTask, initialMode, defaultAssigneeKey, defaultPrivate, delegateMode, currentUserId]);
 
   // "สร้างโฟลเดอร์เอกสาร" defaults to checked (see the reset effect above) — this keeps the folder
   // name synced to the task title as it's typed, the same "only if not already set" rule the
@@ -334,7 +335,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   };
   // หมวดงานใช้ได้ทุกฝ่าย (ผู้ใช้ 9 ธ.ค.)
   const tplChoices = allTemplates ?? [];
-  const kindChoice = standalone && !isEditing && mode === 'task' && !parentTask;
+  const kindChoice = standalone && !isEditing && mode === 'task' && !parentTask && !delegateMode;
   const plainTodo = kindChoice && taskKind === 'plain';
   const onKindStep = kindChoice && taskKind === null;
   const pickKind = (k: 'submit' | 'plain') => {
@@ -428,7 +429,8 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   const reasonValid = canEditDirectly || reason.trim() !== '';
   const blockedReasonValid = !blocked || blockedReason.trim() !== '';
 
-  const isFormValid = (standalone || effectiveProjectId !== '') && !pendingRequest && reasonValid && blockedReasonValid && (mode !== 'meeting'
+  const delegateAssigneeValid = !delegateMode || isEditing || assigneeIds.length > 0;
+  const isFormValid = (standalone || effectiveProjectId !== '') && !pendingRequest && reasonValid && blockedReasonValid && delegateAssigneeValid && (mode !== 'meeting'
     ? titleValid && taskDateOrderValid && taskStartInRange && taskDueInRange
     : titleValid && meetingDate.trim() !== '' && meetingStartTime.trim() !== '' && meetingTimeOrderValid && meetingDateInRange && meetingRepeatValid);
 
@@ -703,7 +705,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                     : parentTask
                     ? 'เพิ่มงานย่อย'
                     : standalone
-                    ? (isPrivate ? 'จดงานส่วนตัว' : 'สร้างงาน')
+                    ? (delegateMode ? 'มอบหมายงานใหม่' : isPrivate ? 'จดงานส่วนตัว' : 'สร้างงาน')
                     : mode === 'task'
                     ? 'เพิ่มงานใหม่'
                     : 'นัดประชุมใหม่'}
@@ -713,7 +715,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                 {/* In a project, say which one (ผู้ใช้ 2569-12-09) — งานเดี่ยว from สร้างใหม่ has none. */}
                 {!isEditing && !parentTask && mode === 'task' && (() => {
                   const targetFolder = selectedFolderId ? taskFolders?.find((f) => f.id === selectedFolderId) : undefined;
-                  const subText = [projectName, onKindStep ? 'เลือกประเภทงาน' : onCatStep && 'เลือกหมวดงาน'].filter(Boolean).join(' · ');
+                  const subText = [projectName, delegateMode ? 'มอบงานให้เพื่อนร่วมทีมหรือแผนกอื่น' : onKindStep ? 'เลือกประเภทงาน' : onCatStep && 'เลือกหมวดงาน'].filter(Boolean).join(' · ');
                   if (!subText && !targetFolder) return null;
                   return (
                     <div className="mt-0.5 flex flex-wrap items-center gap-1.5 min-w-0">
@@ -760,8 +762,8 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
 
             {onKindStep ? (
               <div className="flex flex-col flex-1 min-h-0">
-                <div className="flex-1 min-h-0 overflow-y-auto px-6 pt-3 pb-5">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-w-3xl" role="radiogroup" aria-label="ประเภทงาน">
+                <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 w-full" role="radiogroup" aria-label="ประเภทงาน">
                     {([
                       ['submit', Send, 'ต้องส่งงาน', 'มีคนทำ ผู้ตรวจ และกำหนดส่ง · ทำเสร็จแล้วกดส่งให้ตรวจ'],
                       ['plain', SquareCheck, 'จดไว้ทำเอง', 'งานของฉันเอง ไม่ต้องส่ง ไม่มีผู้ตรวจ · วันที่ไม่บังคับ · เสร็จแล้วติ๊กเสร็จได้เลย'],
@@ -1040,14 +1042,14 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                         {!plainTodo && <>
                         <PeoplePicker
                           id="at-assignees"
-                          label={<>ผู้รับผิดชอบ{!isEditing && assigneeIds.length > 1 && <span className="font-normal text-ink-3"> · คนละ 1 งาน</span>}</>}
-                          people={[...selectableEmployees(assigneeIds)].sort((a, b) => Number(b.id === currentUserId) - Number(a.id === currentUserId))}
+                          label={<>{delegateMode ? <>ผู้รับมอบหมาย <span className="text-[#0066FF]">*</span></> : 'ผู้รับผิดชอบ'}{!isEditing && assigneeIds.length > 1 && <span className="font-normal text-ink-3"> · คนละ 1 งาน</span>}</>}
+                          people={[...selectableEmployees(assigneeIds)].filter((e) => !delegateMode || e.id !== currentUserId).sort((a, b) => Number(b.id === currentUserId) - Number(a.id === currentUserId))}
                           value={assigneeIds}
                           onChange={setAssigneeIds}
                           multiple
                           meId={currentUserId}
-                          emptyChip={!isEditing && meCanDo ? creator : undefined}
-                          placeholder="เลือกคนทำ"
+                          emptyChip={!isEditing && meCanDo && !delegateMode ? creator : undefined}
+                          placeholder={delegateMode ? 'เลือกผู้รับมอบหมาย' : 'เลือกคนทำ'}
                         />
                         <PeoplePicker
                           id="at-reviewer"
@@ -1429,7 +1431,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                     : isEditing
                     ? 'บันทึกการแก้ไข'
                     : mode === 'task'
-                    ? 'เพิ่มงาน'
+                    ? (delegateMode ? 'มอบหมายงาน' : 'เพิ่มงาน')
                     : 'นัดประชุม'}
                 </button>
               </div>

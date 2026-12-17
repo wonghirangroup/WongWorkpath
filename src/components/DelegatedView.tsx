@@ -193,7 +193,7 @@ export default function DelegatedView() {
                 className={`h-8 inline-flex items-center justify-center gap-1.5 rounded-lg text-[13px] font-semibold transition-colors ${received === v ? 'bg-white text-brand-ink shadow-[0_1px_3px_rgba(11,27,54,.12)]' : 'text-ink-2 hover:text-ink cursor-pointer'}`}>{l}{v && <RedCount n={receivedPending} label={`ยังไม่เริ่ม ${receivedPending} งาน`} />}</button>
             ))}
           </div>
-          {!received && <button type="button" aria-label="มอบหมายงานใหม่" className={`${BTN_PRI} max-sm:w-10 max-sm:px-0 max-sm:justify-center shrink-0`} onClick={() => openStandaloneTask()}><Send size={15} /> <span className="max-sm:hidden">มอบหมายงานใหม่</span></button>}
+          {!received && <button type="button" aria-label="มอบหมายงานใหม่" className={`${BTN_PRI} max-sm:w-10 max-sm:px-0 max-sm:justify-center shrink-0`} onClick={() => openStandaloneTask({ delegate: true })}><Send size={15} /> <span className="max-sm:hidden">มอบหมายงานใหม่</span></button>}
         </div>
 
         <div className="flex gap-1 px-3.5 border-b border-line max-sm:hidden" role="tablist">
