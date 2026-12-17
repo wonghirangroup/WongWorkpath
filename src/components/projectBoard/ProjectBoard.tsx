@@ -471,11 +471,11 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
                 return (
                   <li key={t.id}>
                     <button type="button" onClick={() => openTaskPopup(t.id)} className="w-full flex items-center gap-3 px-[18px] py-3 text-left hover:bg-soft cursor-pointer">
-                      <span className={`w-4 h-4 rounded-[5px] border-[1.5px] shrink-0 ${done ? 'bg-[#00A99D] border-[#00A99D]' : 'border-line-2'}`} aria-hidden />
                       <span className="min-w-0 flex-1">
                         <span className={`block text-[14px] truncate ${done ? 'line-through text-ink-3' : 'text-ink font-semibold'}`}>{t.title}</span>
                         <small className="block text-[12px] text-ink-3">{t.dueDate ? `ส่งภายใน ${t.dueDate}` : 'ไม่มีกำหนดส่ง'}{t.assigneeEmployeeIds.some((id) => id !== currentUserId) ? ' · มีคนทำร่วม' : ''}</small>
                       </span>
+                      {done && <span className="shrink-0 text-[11.5px] font-semibold px-2 py-0.5 rounded-full bg-[#ECFDF3] text-[#0F9D58]">เสร็จแล้ว</span>}
                     </button>
                   </li>
                 );
