@@ -1178,14 +1178,11 @@ export default function DocVault({
         </div>
 
         <div className="min-w-0">
-          <p className="text-[10.5px] font-semibold uppercase tracking-wide text-ink-3">
-            {linkedProj ? 'โฟลเดอร์โครงการ' : isShared ? 'โฟลเดอร์แชร์ร่วมกัน' : 'โฟลเดอร์ของฉัน'}
-          </p>
-          <b className="block text-[14.5px] font-bold text-ink truncate group-hover:text-[#0066FF] transition-colors mt-0.5">
+          <b className="block text-[14.5px] font-bold text-ink truncate group-hover:text-[#0066FF] transition-colors">
             {folder.name}
           </b>
           <small className="block text-[12px] text-ink-3 mt-0.5">
-            {total > 0 ? `${total} รายการ` : 'โฟลเดอร์ว่าง'}
+            {total > 0 ? `${total} รายการ` : 'ว่าง'}
           </small>
         </div>
       </div>
@@ -1251,26 +1248,17 @@ export default function DocVault({
         </div>
       )}
 
-      {/* Top action bar: direct buttons (สร้างโฟลเดอร์ · แนบลิงก์ · อัปโหลดไฟล์) */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[13.5px] text-ink-3">
-          {currentFolder
-            ? currentProject
-              ? `เอกสารของโครงการ ${currentProject.title}`
-              : `โฟลเดอร์ ${currentFolder.name}`
-            : 'รวมโฟลเดอร์และไฟล์ทั้งหมดไว้ในหน้าเดียว ทั้งงานในโครงการและงานนอกโครงการ'}
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => openAddMode('folder')} className={BTN}>
-            <FolderPlus size={16} /> สร้างโฟลเดอร์
-          </button>
-          <button type="button" onClick={() => openAddMode('link')} className={BTN}>
-            <Link2 size={16} /> แนบลิงก์
-          </button>
-          <button type="button" onClick={() => openAddMode('file')} className={BTN_PRI}>
-            <Upload size={16} /> อัปโหลดไฟล์
-          </button>
-        </div>
+      {/* Top action bar: clean right-aligned action buttons without redundant description text */}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <button type="button" onClick={() => openAddMode('folder')} className={BTN}>
+          <FolderPlus size={16} /> สร้างโฟลเดอร์
+        </button>
+        <button type="button" onClick={() => openAddMode('link')} className={BTN}>
+          <Link2 size={16} /> แนบลิงก์
+        </button>
+        <button type="button" onClick={() => openAddMode('file')} className={BTN_PRI}>
+          <Upload size={16} /> อัปโหลดไฟล์
+        </button>
       </div>
 
       <section className={`${CARD} overflow-hidden`} onContextMenu={openBgContextMenu}>

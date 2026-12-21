@@ -1,6 +1,6 @@
-import { Fragment, Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ChevronRight, Folder, Home } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
 import Header from './Header';
 import Sidebar, { NAV_ITEMS } from './Sidebar';
@@ -43,8 +43,6 @@ const PAGE_META: Record<string, { title: string; subtitle?: string }> = {
 
 export default function AppLayout() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [breadcrumbMenuOpen, setBreadcrumbMenuOpen] = useState(false);
-  const breadcrumbMenuRef = useRef<HTMLSpanElement>(null);
   const location = useLocation();
   useClickRipple();
   const { pathname } = location;
@@ -65,9 +63,7 @@ export default function AppLayout() {
 
   const {
     projects,
-    documents,
     docCurrentFolderId,
-    setDocCurrentFolderId,
     taskSelectedProjectId,
     setTaskSelectedProjectId,
     currentUser
@@ -91,105 +87,8 @@ export default function AppLayout() {
     : undefined;
   const SelectedProjectStatusIcon = selectedProject ? STATUS_ICON[selectedProject.status] : undefined;
 
-  // On the Docs Drive page, once you've navigated into a folder, the Header's subtitle line
-  // becomes a breadcrumb ("เอกสาร Drive > Grow Store") instead of the page's normal static
-  // subtitle — the title itself ("เอกสาร Drive") always stays put. Built here (not in DocVault)
-  // since it renders inside the shared Header, above <Outlet/>.
-  const docBreadcrumbTrail: typeof documents = [];
-  if (activeId === 'docs' && docCurrentFolderId) {
-    let walkId: string | null = docCurrentFolderId;
-    while (walkId) {
-      const folder = documents.find((d) => d.id === walkId);
-      if (!folder) break;
-      docBreadcrumbTrail.unshift(folder);
-      walkId = folder.parentId;
-    }
-  }
-
-  // Once nested 3+ folders deep, the full trail is collapsed to "••• > secondToLast > last".
-  // Clicking "•••" opens a small dropdown with exactly 2 fixed stops: the root, and the single
-  // hidden folder immediately before the two segments shown — not every intermediate folder.
-  const isCollapsible = docBreadcrumbTrail.length > 2;
-  const shownTrail = isCollapsible ? docBreadcrumbTrail.slice(-2) : docBreadcrumbTrail;
-  const lastHiddenFolder = isCollapsible ? docBreadcrumbTrail[docBreadcrumbTrail.length - 3] : undefined;
-
-  useEffect(() => {
-    setBreadcrumbMenuOpen(false);
-  }, [docCurrentFolderId]);
-
-  useEffect(() => {
-    if (!breadcrumbMenuOpen) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (breadcrumbMenuRef.current && !breadcrumbMenuRef.current.contains(e.target as Node)) {
-        setBreadcrumbMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [breadcrumbMenuOpen]);
-
-  const headerSubtitle = docBreadcrumbTrail.length > 0 ? (
-    <span className="flex items-center gap-2 min-w-0">
-      {isCollapsible ? (
-        <span className="relative shrink-0" ref={breadcrumbMenuRef}>
-          <Tooltip content="แสดงเส้นทางที่ซ่อนอยู่">
-            <button
-              onClick={() => setBreadcrumbMenuOpen((prev) => !prev)}
-              className="text-[#515151] hover:text-[#0066FF] cursor-pointer font-bold tracking-wider"
-            >
-              •••
-            </button>
-          </Tooltip>
-          {breadcrumbMenuOpen && (
-            <div className="absolute left-0 top-full mt-2 w-56 bg-white border border-slate-200 rounded-xl shadow-xl py-1.5 text-sm z-50">
-              <button
-                onClick={() => { setDocCurrentFolderId(null); setBreadcrumbMenuOpen(false); }}
-                className="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-[#272220] hover:bg-blue-50 cursor-pointer"
-              >
-                <Home size={15} className="text-[#515151] shrink-0" />
-                <span className="truncate">เอกสาร Drive</span>
-              </button>
-              {lastHiddenFolder && (
-                <button
-                  onClick={() => { setDocCurrentFolderId(lastHiddenFolder.id); setBreadcrumbMenuOpen(false); }}
-                  className="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-[#272220] hover:bg-blue-50 cursor-pointer"
-                >
-                  <Folder size={15} className="text-[#515151] shrink-0" />
-                  <span className="truncate">{lastHiddenFolder.name}</span>
-                </button>
-              )}
-            </div>
-          )}
-        </span>
-      ) : (
-        <button
-          onClick={() => setDocCurrentFolderId(null)}
-          className="text-[#515151] hover:text-[#0066FF] cursor-pointer shrink-0"
-        >
-          เอกสาร Drive
-        </button>
-      )}
-      {shownTrail.map((folder, idx) => (
-        <Fragment key={folder.id}>
-          <ChevronRight size={16} className="text-slate-500 shrink-0" />
-          {idx === shownTrail.length - 1 ? (
-            <span className="font-bold text-[#000000] truncate">{folder.name}</span>
-          ) : (
-            <button
-              onClick={() => setDocCurrentFolderId(folder.id)}
-              className="text-[#515151] hover:text-[#0066FF] cursor-pointer truncate shrink-0"
-            >
-              {folder.name}
-            </button>
-          )}
-        </Fragment>
-      ))}
-    </span>
-  ) : selectedProject ? (
-    // Redesign (แบบที่ 2): code + status sit on the title row itself (see headerTitle below), so a
-    // project's detail page has no subtitle line — the content starts that much higher.
-    undefined
-  ) : undefined; // page descriptions removed (mockup: titles only, no explanatory subtitle)
+  // Breadcrumb navigation for Drive lives inside DocVault's card header bar so it isn't duplicated here.
+  const headerSubtitle = undefined;
 
   // Project name + status + code moved up here from ProjectDetail's own page body — that way
   // they stay visible in the Header even after ProjectDetail's own toolbar/tabs become sticky
