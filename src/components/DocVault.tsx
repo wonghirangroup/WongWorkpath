@@ -12,6 +12,7 @@ import { isResponsibleForProject } from '../lib/ownership';
 import { canSeeAllProjects } from '../lib/permissions';
 import { ProjectRow, ProjectTaskItem } from './projectBoard/types';
 import {
+  ArrowLeft,
   ArrowUpRight,
   Check,
   CheckSquare,
@@ -1276,7 +1277,15 @@ export default function DocVault({
         {/* Header bar: Filter tabs (or Breadcrumbs when inside a folder) + Search & Sort */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 border-b border-line">
           {currentFolder ? (
-            <div className="flex flex-wrap items-center gap-1.5 py-3 text-[13px] text-ink-3 min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 py-2.5 text-[13px] text-ink-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => goToFolder(currentFolder.parentId ?? null)}
+                className="mr-1 inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-line-2 bg-white hover:bg-soft text-[12.5px] font-semibold text-ink cursor-pointer transition-colors shrink-0"
+              >
+                <ArrowLeft size={14} />
+                <span>ย้อนกลับ</span>
+              </button>
               <button
                 type="button"
                 onClick={() => goToFolder(null)}
