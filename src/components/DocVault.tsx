@@ -288,6 +288,9 @@ export default function DocVault({
   }, [employees]);
 
   const isProjectRootFolder = (doc: LinkedDoc) => doc.kind === 'folder' && projectByFolderId.has(doc.id);
+  // Legacy per-task folders auto-created by old AddTaskModal ("สร้างโฟลเดอร์เอกสาร"): flattened in the UI so
+  // their files appear directly inside the project folder with the "ที่มา / งาน" column showing the task name.
+  const isAutoTaskFolder = (doc: LinkedDoc) => doc.kind === 'folder' && Boolean(doc.taskId);
   const canWrite = (doc: LinkedDoc) =>
     !isProjectRootFolder(doc) && (doc.creatorEmployeeId === currentUserId || Boolean(doc.projectId && isSuperadmin));
 
@@ -312,6 +315,17 @@ export default function DocVault({
 
   useEffect(() => {
     setFilesPage(1);
+    // If anything deep-links to a legacy auto-created task folder, step up to its real parent folder.
+    if (currentFolder && isAutoTaskFolder(currentFolder)) {
+      let ancestor = currentFolder.parentId ? docsById.get(currentFolder.parentId) : undefined;
+      const seen = new Set<string>([currentFolder.id]);
+      while (ancestor && isAutoTaskFolder(ancestor) && !seen.has(ancestor.id)) {
+        seen.add(ancestor.id);
+        ancestor = ancestor.parentId ? docsById.get(ancestor.parentId) : undefined;
+      }
+      setCurrentFolderId(ancestor?.id ?? null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentFolderId, driveFilter]);
 
   const goToFolder = (folderId: string | null) => {
@@ -917,7 +931,7 @@ export default function DocVault({
       if (visited.has(cur.id)) continue;
       visited.add(cur.id);
       if (cur.kind === 'folder') {
-        folders += 1;
+        if (!isAutoTaskFolder(cur)) folders += 1;
         const kids = childrenByParent.get(cur.id);
         if (kids) queue.push(...kids);
       } else {
@@ -927,12 +941,41 @@ export default function DocVault({
     if (extraOrphanProjectId) {
       for (const d of documents) {
         if (!d.parentId && d.projectId === extraOrphanProjectId && d.id !== folderId) {
-          if (d.kind === 'folder') folders += 1;
-          else files += 1;
+          if (d.kind === 'folder') {
+            if (!isAutoTaskFolder(d)) folders += 1;
+          } else {
+            files += 1;
+          }
         }
       }
     }
     return { files, folders };
+  };
+
+  // Collect direct items of a folder, transparently flattening any legacy auto-created task subfolders (`doc.taskId`)
+  // so files attached to old tasks surface straight in the project's table without redundant per-task folder boxes.
+  const collectFolderViewItems = (folderId: string, orphanProjectId?: string): LinkedDoc[] => {
+    const out: LinkedDoc[] = [];
+    const visited = new Set<string>([folderId]);
+    const seed = [...(childrenByParent.get(folderId) ?? [])];
+    if (orphanProjectId) {
+      for (const d of documents) {
+        if (!d.parentId && d.projectId === orphanProjectId && d.id !== folderId) seed.push(d);
+      }
+    }
+    const queue = seed;
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      if (visited.has(cur.id)) continue;
+      visited.add(cur.id);
+      if (isAutoTaskFolder(cur)) {
+        const kids = childrenByParent.get(cur.id);
+        if (kids) queue.push(...kids);
+      } else {
+        out.push(cur);
+      }
+    }
+    return out;
   };
 
   const sortDocs = (list: LinkedDoc[]) =>
@@ -983,10 +1026,11 @@ export default function DocVault({
       const pool = currentFolder
         ? documents.filter(
             (d) =>
-              isInsideSubtree(d, currentFolder.id) ||
-              (isProjectRootFolder(currentFolder) && !d.parentId && d.projectId === currentProject?.id && d.id !== currentFolder.id),
+              !isAutoTaskFolder(d) &&
+              (isInsideSubtree(d, currentFolder.id) ||
+                (isProjectRootFolder(currentFolder) && !d.parentId && d.projectId === currentProject?.id && d.id !== currentFolder.id)),
           )
-        : documents.filter(matchesFilter);
+        : documents.filter((d) => !isAutoTaskFolder(d) && matchesFilter(d));
       const matched = sortDocs(pool.filter((d) => d.name.toLowerCase().includes(q)));
       return {
         shownFolders: matched.filter((d) => d.kind === 'folder'),
@@ -995,12 +1039,9 @@ export default function DocVault({
     }
 
     if (currentFolder) {
-      const direct = documents.filter((d) => d.parentId === currentFolder.id);
-      const legacyOrphans =
-        isProjectRootFolder(currentFolder) && currentProject
-          ? documents.filter((d) => !d.parentId && d.projectId === currentProject.id && d.id !== currentFolder.id)
-          : [];
-      const combined = sortDocs([...direct, ...legacyOrphans]);
+      const combined = sortDocs(
+        collectFolderViewItems(currentFolder.id, isProjectRootFolder(currentFolder) ? currentProject?.id : undefined),
+      );
       return {
         shownFolders: combined.filter((d) => d.kind === 'folder'),
         shownFiles: combined.filter((d) => d.kind !== 'folder'),
@@ -1019,7 +1060,7 @@ export default function DocVault({
     // files already inside a folder stay neatly inside their folder!
     const rootFolders = sortDocs(
       documents.filter((d) => {
-        if (d.kind !== 'folder' || d.parentId) return false;
+        if (d.kind !== 'folder' || d.parentId || isAutoTaskFolder(d)) return false;
         if (!matchesFilter(d)) return false;
         // Hide empty auto-created project root folders so 0-file projects don't clutter Drive!
         const linkedProj = projectByFolderId.get(d.id);
@@ -1067,38 +1108,95 @@ export default function DocVault({
 
   const describeContext = (doc: LinkedDoc): { label: string; folderId?: string; isProject?: boolean } => {
     const own = getOwnership(doc);
-    const parent = doc.parentId ? docsById.get(doc.parentId) : undefined;
+    let realParent = doc.parentId ? docsById.get(doc.parentId) : undefined;
+    const seen = new Set<string>();
+    while (realParent && isAutoTaskFolder(realParent) && !seen.has(realParent.id)) {
+      seen.add(realParent.id);
+      realParent = realParent.parentId ? docsById.get(realParent.parentId) : undefined;
+    }
 
     if (currentFolder) {
-      if (isSearching && parent && parent.id !== currentFolder.id) {
-        return { label: parent.name, folderId: parent.id };
+      if (isSearching && realParent && realParent.id !== currentFolder.id) {
+        return { label: realParent.name, folderId: realParent.id };
       }
       if (own.task) return { label: `งาน: ${own.task.title}` };
-      return { label: currentProject ? currentProject.title : 'ในโฟลเดอร์นี้' };
+      return { label: 'เอกสารทั่วไปในโครงการ' };
     }
 
     if (own.project) {
-      const targetFolderId = parent?.id ?? own.project.docFolderId ?? undefined;
-      const suffix = own.task ? ` · ${own.task.title}` : parent && parent.id !== own.project.docFolderId ? ` / ${parent.name}` : '';
+      const targetFolderId = realParent?.id ?? own.project.docFolderId ?? undefined;
+      const suffix = own.task ? ` · ${own.task.title}` : realParent && realParent.id !== own.project.docFolderId ? ` / ${realParent.name}` : '';
       return { label: `${own.project.title}${suffix}`, folderId: targetFolderId, isProject: true };
     }
     if (doc.scope !== 'ส่วนตัว' && doc.taskId) {
       const t = taskById.get(doc.taskId);
       return { label: t ? `งานเดี่ยว: ${t.title}` : 'งานเดี่ยว' };
     }
-    if (parent) {
-      return { label: parent.name, folderId: parent.id };
+    if (realParent) {
+      return { label: realParent.name, folderId: realParent.id };
     }
     return { label: 'ส่วนตัว / ทั่วไป' };
   };
 
-  // Image-2-inspired Folder Card: shared avatars on top + folder title + item count!
+  // Inside an open folder, render manually created subfolders as compact single-row Google-Drive pills (no repeated team avatars).
+  // At Drive Home, render rich folder cards with team avatars so shared projects stand out clearly.
   const renderFolderCard = (folder: LinkedDoc, i: number) => {
     const linkedProj = projectByFolderId.get(folder.id);
     const counts = countFolderContents(folder.id, linkedProj?.id);
     const total = counts.files + counts.folders;
     const picked = selectionModeOn && selectedIds.has(folder.id);
     const writable = canWrite(folder);
+
+    if (currentFolder) {
+      return (
+        <div
+          key={folder.id}
+          data-markable-id={folder.id}
+          draggable={writable}
+          onDragStart={(e) => handleDragStart(e, folder)}
+          onDragEnd={handleDragEnd}
+          onDragOver={(e) => handleFolderDragOver(e, folder)}
+          onDragLeave={() => handleFolderDragLeave(folder)}
+          onDrop={(e) => void handleFolderDrop(e, folder)}
+          onClick={() => (selectionModeOn && writable ? toggleSelected(folder.id) : goToFolder(folder.id))}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => { if (e.key === 'Enter') goToFolder(folder.id); }}
+          style={{ animationDelay: `${Math.min(i, 8) * 25}ms` }}
+          className={`group relative flex items-center gap-2.5 px-3 py-2.5 rounded-xl border cursor-pointer select-none transition-all animate-[rise_.25s_both] ${
+            picked
+              ? 'border-brand bg-brand-soft shadow-[inset_0_0_0_1px_var(--color-brand)]'
+              : 'border-slate-200/80 bg-[#F8FAFC] hover:bg-white hover:border-[#0066FF]/40'
+          } ${draggedDocId === folder.id ? 'opacity-40' : ''} ${
+            dragOverFolderId === folder.id ? 'outline outline-2 outline-brand -outline-offset-2 bg-brand-soft/40' : ''
+          }`}
+        >
+          {selectionModeOn && writable && (
+            <input
+              type="checkbox"
+              checked={selectedIds.has(folder.id)}
+              onChange={() => toggleSelected(folder.id)}
+              onClick={(e) => e.stopPropagation()}
+              aria-label={`เลือก ${folder.name}`}
+              className="w-4 h-4 accent-[#0066FF] cursor-pointer shrink-0"
+            />
+          )}
+          <Folder size={18} className="text-[#0066FF] shrink-0" />
+          <span className="min-w-0 flex-1">
+            <b className="block text-[13.5px] font-semibold text-ink truncate group-hover:text-[#0066FF]">{folder.name}</b>
+          </span>
+          <span className="text-[11.5px] text-ink-3 tabular-nums shrink-0">{total > 0 ? `${total}` : 'ว่าง'}</span>
+          <span className="-mr-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+            <DocCardMenu
+              onOpenFolder={() => goToFolder(folder.id)}
+              onEdit={writable ? () => openEdit(folder) : undefined}
+              onDelete={writable ? () => askDelete(folder) : undefined}
+            />
+          </span>
+        </div>
+      );
+    }
+
     const people = accessPeople(folder);
     const isShared = Boolean(linkedProj || folder.scope === 'โครงการ' || people.length > 1);
 

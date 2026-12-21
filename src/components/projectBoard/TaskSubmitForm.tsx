@@ -88,9 +88,8 @@ export default function TaskSubmitForm({
     setFormError('');
     setIsSubmitting(true);
     try {
-      // Files land in the task's own folder when it has one, else the project's root Drive folder.
-      const taskFolder = documents.find((d) => d.kind === 'folder' && d.taskId === task.id);
-      const parentId = taskFolder?.id ?? projectDocFolderId ?? null;
+      // Files land directly in the project's root Drive folder (tagged with taskId so Drive shows which task they came from).
+      const parentId = projectDocFolderId ?? null;
       const date = nowTimestamp();
       // Scoped 'โครงการ' so the reviewer and the rest of the project team can open them.
       const newFileIds: string[] = [];
