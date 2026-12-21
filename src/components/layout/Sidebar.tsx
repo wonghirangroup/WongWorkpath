@@ -204,8 +204,6 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
 
           <div className="flex-1" />
 
-          <InstallAppButton collapsed={isCollapsed} />
-
           {canCreate && (
             <Tooltip content={isCollapsed ? 'สร้างใหม่' : undefined} placement="right">
               <button
@@ -289,7 +287,6 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
             </div>
             <nav className="relative flex flex-col gap-1">{visibleNavItems.map((item) => navLink(item, true))}</nav>
             <div className="flex-1" />
-            <InstallAppButton onDone={onCloseMobileMenu} />
             {canCreate && (
               <button
                 type="button"
@@ -305,6 +302,8 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
             >
               <LogOut size={18} /> ออกจากระบบ
             </button>
+            {/* Last, away from the work menus — you only ever need it once (ผู้ใช้ 21 ธ.ค. 2569). */}
+            <InstallAppButton onDone={onCloseMobileMenu} />
           </motion.div>
         </motion.div>
       )}

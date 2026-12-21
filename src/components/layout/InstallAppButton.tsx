@@ -1,17 +1,20 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Download, Share, SquarePlus, X, Compass } from 'lucide-react';
+import { Download, Share, SquarePlus, X, Compass, ChevronRight } from 'lucide-react';
 import { useInstallApp } from '../../lib/installApp';
 import { useEscapeToClose } from '../../lib/useEscapeToClose';
 import Tooltip from '../Tooltip';
 
-// Sidebar row "ติดตั้งแอป" — only when this browser can actually install (see lib/installApp.ts).
+// "ติดตั้งแอป" — only when this browser can actually install (see lib/installApp.ts).
 // Chrome/Edge open their own dialog; iPhone and LINE get a short how-to instead.
-export default function InstallAppButton({ collapsed = false, onDone }: { collapsed?: boolean; onDone?: () => void }) {
+// ผู้ใช้ 21 ธ.ค. 2569: desktop = a row in the profile menu (variant "menu") · phone = the bottom of the menu drawer.
+export default function InstallAppButton({ collapsed = false, onDone, variant = 'side' }: { collapsed?: boolean; onDone?: () => void; variant?: 'side' | 'menu' }) {
   const { mode, promptInstall } = useInstallApp();
   const [help, setHelp] = useState(false);
-  useEscapeToClose(help, () => setHelp(false));
+  // The how-to box lives inside this component, so whatever holds it (the profile menu) closes only after it.
+  const closeHelp = () => { setHelp(false); onDone?.(); };
+  useEscapeToClose(help, closeHelp);
   if (!mode) return null;
 
   const click = () => {
@@ -21,6 +24,14 @@ export default function InstallAppButton({ collapsed = false, onDone }: { collap
 
   return (
     <>
+      {variant === 'menu' ? (
+        <button type="button" role="menuitem" onClick={click} id="btn-install-app"
+          className="w-full flex items-center gap-3.5 px-3 h-13 rounded-xl text-[15px] font-semibold text-[#272220] hover:bg-slate-50 cursor-pointer">
+          <Download size={20} className="text-[#515151] shrink-0" />
+          <span className="flex-1 text-left">ติดตั้งแอป</span>
+          <ChevronRight size={18} className="text-slate-500" />
+        </button>
+      ) : (
       <Tooltip content={collapsed ? 'ติดตั้งแอป' : undefined} placement="right">
         <button
           type="button"
@@ -33,19 +44,20 @@ export default function InstallAppButton({ collapsed = false, onDone }: { collap
           <span className={`truncate transition-opacity duration-200 ${collapsed ? 'opacity-0' : 'opacity-100'}`}>ติดตั้งแอป</span>
         </button>
       </Tooltip>
+      )}
 
       {createPortal(
         <AnimatePresence>
           {help && (
             <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-4">
-              <motion.div className="absolute inset-0 bg-black/15 backdrop-blur-sm" onClick={() => setHelp(false)}
+              <motion.div className="absolute inset-0 bg-black/15 backdrop-blur-sm" onClick={closeHelp}
                 initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} />
               <motion.div role="dialog" aria-modal="true" aria-label="ติดตั้งแอป"
                 initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }} transition={{ duration: 0.2 }}
                 className="relative bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5">
                 <div className="flex justify-between items-center pb-3 mb-3 border-b border-line">
                   <h3 className="text-sm font-semibold text-ink">ติดตั้งแอป SYNCZAG</h3>
-                  <button type="button" onClick={() => setHelp(false)} className="text-ink-3 hover:text-ink cursor-pointer" aria-label="ปิด"><X size={18} /></button>
+                  <button type="button" onClick={closeHelp} className="text-ink-3 hover:text-ink cursor-pointer" aria-label="ปิด"><X size={18} /></button>
                 </div>
                 {mode === 'line' ? (
                   <ol className="space-y-3 text-[13px] text-ink-2">

@@ -1336,3 +1336,8 @@ export const createRoutine = (r: RoutineInput) => apiCall<Routine & { made: numb
 export const updateRoutine = (id: string, r: RoutineInput) => apiCall<Routine & { made: number }>('PUT', `/routines/${encodeURIComponent(id)}`, r, 'แก้งานประจำไม่สำเร็จ');
 export const setRoutineActive = (id: string, active: boolean) => apiCall<Routine>('PATCH', `/routines/${encodeURIComponent(id)}/active`, { active }, 'บันทึกไม่สำเร็จ');
 export const deleteRoutine = (id: string) => apiCall<unknown>('DELETE', `/routines/${encodeURIComponent(id)}`, undefined, 'ลบงานประจำไม่สำเร็จ');
+
+// ลบโครงการเอง (ผู้ใช้ 21 ธ.ค. 2569): what deleting this project takes with it — shown in the confirm box.
+export interface ProjectDeleteImpact { tasks: number; files: number; otherTasks: number; otherFiles: number; otherPeople: number }
+export const fetchProjectDeleteImpact = (projectId: string) =>
+  apiCall<ProjectDeleteImpact>('GET', `/projects/${encodeURIComponent(projectId)}/delete-impact`, undefined, 'โหลดข้อมูลโครงการไม่สำเร็จ');

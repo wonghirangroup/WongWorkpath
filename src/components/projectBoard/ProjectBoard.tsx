@@ -13,7 +13,7 @@ import MyWorkPanel, { myAssignedTasks } from './MyWorkPanel';
 import { useAppData } from '../../context/AppDataContext';
 import { Employee } from '../../types';
 import { canDeleteProject, canSeeAllProjects } from '../../lib/permissions';
-import { ApiError } from '../../lib/api';
+import { ApiError, fetchProjectDeleteImpact, type ProjectDeleteImpact } from '../../lib/api';
 import { isOwner, isResponsibleForProject, resolveValidIds } from '../../lib/ownership';
 import { buildCsv, downloadCsv } from '../../lib/csv';
 import { useEscapeToClose } from '../../lib/useEscapeToClose';
@@ -21,7 +21,8 @@ import { ProjectRow } from './types';
 import { STATUS_LABEL, PROJECT_PRIORITY_META, PROJECT_TYPE_META, TASK_STATUS_LABEL } from './statusMeta';
 import { displayName } from '../../lib/people';
 import ProjectOverview, { OVERVIEW_ITEMS, OverviewKey, matchesOverview } from './ProjectOverview';
-import ProjectFilterMenu, { OTHER_FILTERS, SortBy } from './ProjectFilterMenu';
+import { OTHER_FILTERS, SORT_OPTIONS, SortBy } from './ProjectFilterMenu';
+import Dropdown from '../Dropdown';
 import ProjectTable from './ProjectTable';
 import ProjectCard from './ProjectCard';
 import RedCount from '../ui/RedCount';
@@ -43,6 +44,11 @@ const TAB_LABEL: Record<OverviewKey, string> = {
   draft: STATUS_LABEL.draft,
 };
 const OVERVIEW_KEYS = new Set<string>(OVERVIEW_ITEMS.map((i) => i.key));
+// ผู้ใช้ 21 ธ.ค. 2569: the main status tabs are always there, in the same order, whatever ของฉัน/ทั้งหมด or the
+// search shows (a tab that pops in and out confuses people) — a 0 is just a quiet count. Only the rare statuses
+// (พักไว้/ยกเลิก/ไอเดีย/custom) get a tab, at the end, and only while some project the user can see has one.
+const FIXED_TABS: { key: string; label: string; alert?: boolean }[] = TAB_KEYS.map((key) => ({ key, label: TAB_LABEL[key], alert: key === 'overdue' }));
+const RARE_TABS: { key: string; label: string }[] = OTHER_FILTERS.filter((o) => o.value !== 'near_deadline').map((o) => ({ key: o.value, label: o.label }));
 const MY_TASKS = 'my_tasks';
 // งานส่วนตัว (mockup 2569-11-30): a tab, not a sidebar menu. Needs a backend for tasks outside a project
 // (docs/handoff/task-lifecycle-backend.md §4) — until then the tab says so.
@@ -92,6 +98,14 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
   useEscapeToClose(Boolean(deleteTarget), () => setDeleteTarget(null));
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [deleteImpact, setDeleteImpact] = useState<ProjectDeleteImpact | null>(null);
+  useEffect(() => {
+    setDeleteImpact(null);
+    if (!deleteTarget) return;
+    let live = true;
+    fetchProjectDeleteImpact(deleteTarget.id).then((r) => { if (live) setDeleteImpact(r); }).catch(() => { /* the box still works without the counts */ });
+    return () => { live = false; };
+  }, [deleteTarget?.id]);
   const [deleteReason, setDeleteReason] = useState('');
   // Lives in AppDataContext (not local state) so the Header can render the current project's
   // title as a breadcrumb subtitle — same pattern as the Docs page's docCurrentFolderId.
@@ -182,7 +196,10 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
   // else editing an owned project — the two checks are independent (see the plan's design decision 3).
   const deleteTargetProject = deleteTarget ? projects.find((p) => p.id === deleteTarget.id) : undefined;
   const isSuper = useAppData().currentUser?.accountType === 'superadmin';
-  const deleteCanDirectly = !deleteTargetProject || isExecutive || isSuper || isOwner(resolveValidIds(deleteTargetProject.ownerEmployeeIds, employees), currentUserId);
+  // ผู้ใช้ 21 ธ.ค. 2569: whoever created the project deletes it right away (the server tells the executives + team
+  // when other people's work goes with it).
+  const deleteByCreator = !!deleteTargetProject && deleteTargetProject.createdByEmployeeId === currentUserId && (deleteTargetProject.ownerEmployeeIds.length === 0 || deleteTargetProject.ownerEmployeeIds.includes(currentUserId)) && !canDelete;
+  const deleteCanDirectly = !deleteTargetProject || isExecutive || isSuper || deleteByCreator || isOwner(resolveValidIds(deleteTargetProject.ownerEmployeeIds, employees), currentUserId);
   const deletePendingRequest = deleteTarget
     ? changeRequests.find((r) => r.entityType === 'project' && r.entityId === deleteTarget.id && r.status === 'pending')
     : undefined;
@@ -399,13 +416,13 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
     );
   }
 
-  // A filter picked from the "ตัวกรอง" menu (พัก/ยกเลิก/ไอเดีย/custom/ใกล้ครบกำหนด) has no tab of its
-  // own — it shows as an extra removable tab at the end so it's never an invisible filter.
-  const extraFilterLabel = TAB_KEYS.includes(filter as OverviewKey) || isMyTasks
-    ? null
-    : filter === 'near_deadline'
-      ? 'ใกล้ครบกำหนด'
-      : STATUS_LABEL[filter];
+  const statusTabs: { key: string; label: string; alert?: boolean }[] = [
+    ...FIXED_TABS,
+    ...[...RARE_TABS, ...customProjectStatuses.map((c) => ({ key: c.id, label: c.label }))]
+      .filter((t) => projects.some((p) => matchesFilter(p, t.key)) || filter === t.key),
+  ];
+  // Export CSV is a reporting tool — ผู้บริหาร / แอดมิน only (ผู้ใช้ 21 ธ.ค. 2569).
+  const canExport = ['executive', 'admin', 'superadmin'].includes(currentUser?.accountType ?? '');
 
   return (
     <div className="space-y-4">
@@ -490,23 +507,17 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
         <section className="bg-white rounded-2xl border border-line shadow-card overflow-hidden">
           {/* Status tabs (underline) */}
           <div role="tablist" aria-label="กรองตามสถานะ" className="hidden sm:flex items-center gap-1 px-3.5 border-b border-line overflow-x-auto scrollbar-none">
-            {TAB_KEYS.map((key) => {
+            {statusTabs.map(({ key, label, alert }) => {
               const active = filter === key;
+              const n = tabCounts[key] ?? 0;
               return (
                 <button key={key} type="button" role="tab" aria-selected={active} onClick={() => changeFilter(key)}
                   className={`relative px-3 py-3 text-[13px] font-medium whitespace-nowrap cursor-pointer transition-colors ${active ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
-                  {TAB_LABEL[key]} <span className="ml-1 rounded-full bg-soft-2 px-1.5 text-[11px] tabular-nums">{tabCounts[key] ?? 0}</span>
+                  {label} <span className={`ml-1 rounded-full px-1.5 text-[11px] tabular-nums ${alert && n > 0 ? 'bg-[#FDECEC] text-[#C92A2A]' : 'bg-soft-2'}`}>{n}</span>
                   {active && <motion.span layoutId="board-tab" className="absolute left-2.5 right-2.5 -bottom-px h-0.5 rounded bg-brand" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
                 </button>
               );
             })}
-            {extraFilterLabel && (
-              <span role="tab" aria-selected="true" className="relative inline-flex items-center gap-1 px-3 py-3 text-[13px] font-medium text-ink whitespace-nowrap">
-                {extraFilterLabel} <span className="ml-1 rounded-full bg-soft-2 px-1.5 text-[11px] tabular-nums">{tabCounts[filter] ?? 0}</span>
-                <button type="button" onClick={() => changeFilter('all')} aria-label="ล้างตัวกรองนี้" className="p-0.5 rounded hover:bg-soft cursor-pointer"><X size={13} /></button>
-                <span className="absolute left-2.5 right-2.5 -bottom-px h-0.5 rounded bg-brand" />
-              </span>
-            )}
           </div>
 
           {/* Toolbar */}
@@ -517,20 +528,19 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
               onChange={(e) => changeFilter(e.target.value)}
               className="sm:hidden min-w-0 flex-1 h-9 pl-2.5 pr-1 rounded-[10px] border border-line-2 bg-white text-[13px] font-semibold text-ink focus:outline-none"
             >
-              {TAB_KEYS.map((key) => <option key={key} value={key}>{TAB_LABEL[key]} ({tabCounts[key] ?? 0})</option>)}
-              {extraFilterLabel && <option value={filter}>{extraFilterLabel} ({tabCounts[filter] ?? 0})</option>}
+              {statusTabs.map(({ key, label }) => <option key={key} value={key}>{label} ({tabCounts[key] ?? 0})</option>)}
             </select>
-            <ProjectFilterMenu
-              sortBy={sortBy}
-              onSortChange={(v) => { setSortBy(v); setCurrentPage(1); }}
-              filter={filter}
-              onFilterChange={changeFilter}
-              otherCounts={tabCounts}
-              customStatuses={customProjectStatuses}
-            />
-            <button type="button" onClick={handleExportCsv} className="inline-flex items-center gap-1.5 h-9 px-3 rounded-[10px] border border-line-2 bg-white text-[13px] font-semibold text-ink hover:bg-soft cursor-pointer">
+            <div className="w-[150px] max-sm:w-auto max-sm:flex-1 shrink-0 [&_[role=combobox]]:h-9 [&_[role=combobox]]:rounded-[10px] [&_[role=combobox]]:border-line-2">
+              <Dropdown<SortBy>
+                value={sortBy}
+                onChange={(v) => { setSortBy(v); setCurrentPage(1); }}
+                size="compact"
+                options={SORT_OPTIONS.map((o) => ({ value: o.value, label: `เรียง: ${o.label}` }))}
+              />
+            </div>
+            {canExport && <button type="button" onClick={handleExportCsv} className="inline-flex items-center gap-1.5 h-9 px-3 rounded-[10px] border border-line-2 bg-white text-[13px] font-semibold text-ink hover:bg-soft cursor-pointer">
               <Download size={15} /> Export<span className="hidden sm:inline"> CSV</span>
-            </button>
+            </button>}
             <div className="ml-auto flex items-center gap-1.5">
               <div className="inline-flex p-1 rounded-[10px] bg-soft-2">
                 {(['all', 'mine'] as const).map((value) => (
@@ -634,6 +644,17 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
                         ? <>ยืนยันการลบโครงการ <span className="font-bold text-slate-800">"{deleteTarget?.title}"</span> ออกจากระบบถาวร — ไม่สามารถกู้คืนได้</>
                         : <>โครงการ <span className="font-bold text-slate-800">"{deleteTarget?.title}"</span> มีผู้รับผิดชอบหลักแล้ว ต้องขออนุมัติก่อนจึงจะลบได้</>}
                     </p>
+                    {deleteCanDirectly && deleteImpact && (deleteImpact.tasks > 0 || deleteImpact.files > 0) && (
+                      <p className="text-xs text-slate-600">
+                        จะลบไปด้วย: {[deleteImpact.tasks ? `งาน ${deleteImpact.tasks} งาน` : '', deleteImpact.files ? `ไฟล์ ${deleteImpact.files} ไฟล์` : ''].filter(Boolean).join(' และ ')}
+                      </p>
+                    )}
+                    {deleteCanDirectly && deleteImpact && deleteImpact.otherTasks + deleteImpact.otherFiles > 0 && (
+                      <p className="text-xs text-[#B42318] bg-[#FEF3F2] border border-[#FECDCA] rounded-lg px-3 py-2">
+                        มี{[deleteImpact.otherTasks ? `งาน ${deleteImpact.otherTasks} งาน` : '', deleteImpact.otherFiles ? `ไฟล์ ${deleteImpact.otherFiles} ไฟล์` : ''].filter(Boolean).join(' และ ')}ของคนอื่น ({deleteImpact.otherPeople} คน) จะถูกลบด้วย
+                        {deleteByCreator && ' · ผู้บริหารและคนในทีมจะได้รับแจ้งเตือน'}
+                      </p>
+                    )}
 
                     {!deleteCanDirectly && (
                       <textarea

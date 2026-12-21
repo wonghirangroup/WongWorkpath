@@ -12,6 +12,7 @@ import { BrandMark, Wordmark } from '../brand/Brand';
 import { formatRelativeTimeTh } from '../../lib/datetime';
 import { KIND_VISUAL, buildDetail, dayGroup, fileSize, fileTag, richParts } from '../../lib/notificationDetail';
 import { useOpenNotification } from '../../lib/useOpenNotification';
+import InstallAppButton from './InstallAppButton';
 
 // Intl's 'short' weekday for th-TH falls back to the full name (e.g. "พุธ"), not the
 // period-abbreviated form ("พ.") used elsewhere in the app, so it's mapped by hand here.
@@ -220,6 +221,10 @@ export default function Header({ title, subtitle, isMobileMenuOpen, onToggleMobi
                 </div>
               </div>
               <div className="px-2 py-1.5">
+                {/* ติดตั้งแอป lives here on a computer (ผู้ใช้ 21 ธ.ค. 2569) — phones keep it in the menu drawer. */}
+                <div className="hidden lg:block">
+                  <InstallAppButton variant="menu" onDone={() => setShowUserMenu(false)} />
+                </div>
                 <button
                   role="menuitem"
                   onClick={() => { setShowUserMenu(false); navigate('/settings'); }}

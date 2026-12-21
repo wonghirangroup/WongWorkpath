@@ -6,6 +6,7 @@ import { customStatusIds } from './project-custom-statuses.ts';
 import { customTypeIds } from './project-custom-types.ts';
 import { isOwner, isExecutiveActor, isSuperadminActor, isProjectDeleterActor, resolveValidOwnerIds, canOverrideActor, hasExecutiveOwner, isProjectDelegate, parseDelegatePerms, DELEGATE_PERMS } from '../lib/ownership.ts';
 import { newId } from '../lib/ids.ts';
+import { sendLineForNotification } from '../lib/line.ts';
 import { notifyProjectRole } from '../lib/projectRoleNotify.ts';
 import { projectStatusChangeError } from '../lib/projectApproval.ts';
 import { sanitizeCompanyIds } from './companies.ts';
@@ -478,13 +479,78 @@ projectsRouter.put('/:id/settings', async (req, res) => {
   }
 });
 
+// ลบโครงการเอง (ผู้ใช้ 21 ธ.ค. 2569): what a delete takes with it, and whose — "others" = a task someone else
+// created or works on, a file someone else uploaded.
+async function projectDeleteImpact(projectId: string, me: string) {
+  const [tasks] = await pool.query<RowDataPacket[]>('SELECT creator_employee_id, assignee_employee_ids FROM project_task WHERE project_id = ?', [projectId]);
+  const [docs] = await pool.query<RowDataPacket[]>("SELECT creator_employee_id FROM document WHERE project_id = ? AND kind <> 'folder'", [projectId]);
+  const others = new Set<string>();
+  let otherTasks = 0;
+  for (const t of tasks) {
+    let a: string[] = [];
+    try { a = t.assignee_employee_ids ? JSON.parse(String(t.assignee_employee_ids)) : []; } catch { /* none */ }
+    const people = [t.creator_employee_id, ...a].filter((x): x is string => typeof x === 'string' && !!x && x !== me);
+    if (people.length) { otherTasks++; people.forEach((p) => others.add(p)); }
+  }
+  let otherFiles = 0;
+  for (const d of docs) if (d.creator_employee_id && d.creator_employee_id !== me) { otherFiles++; others.add(d.creator_employee_id); }
+  return { tasks: tasks.length, files: docs.length, otherTasks, otherFiles, otherPeople: [...others] };
+}
+/** The person who created the project may delete it themselves (no executive needed) — only while they're still
+ * one of its ผู้รับผิดชอบหลัก (a creator later moved to plain member can't), or nobody is. */
+async function isProjectCreator(projectId: string, me: string | undefined): Promise<boolean> {
+  if (!me) return false;
+  const [[p]] = await pool.query<RowDataPacket[]>('SELECT created_by, owner_employee_ids FROM project WHERE id = ?', [projectId]);
+  if (!p || p.created_by !== me) return false;
+  let owners: string[] = [];
+  try { const v = p.owner_employee_ids ? JSON.parse(String(p.owner_employee_ids)) : []; owners = Array.isArray(v) ? v : []; } catch { /* none */ }
+  return owners.length === 0 || owners.includes(me);
+}
+
+projectsRouter.get('/:id/delete-impact', async (req, res) => {
+  try {
+    const me = req.actorId as string;
+    if (!(await isProjectDeleterActor(me)) && !(await isProjectCreator(req.params.id, me))) return res.status(403).json({ message: 'ไม่มีสิทธิ์ลบโครงการนี้' });
+    const { otherPeople, ...counts } = await projectDeleteImpact(req.params.id, me);
+    res.json({ ...counts, otherPeople: otherPeople.length });
+  } catch (err) {
+    console.error('GET /api/projects/:id/delete-impact failed:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
+  }
+});
+
 projectsRouter.delete('/:id', async (req, res) => {
   try {
     const deleteActorId = req.actorId;
-    // Role first: only admin / Super Admin / ผู้บริหาร may delete a project at all (the UI offers the
-    // button to nobody else). Ownership then decides whether it happens right away or needs approval.
+    // The creator deletes their own project right away (ผู้ใช้ 21 ธ.ค. 2569). If other people's work goes with
+    // it, the executives and everyone involved are told. Otherwise only admin / Super Admin / ผู้บริหาร may.
     if (!(await isProjectDeleterActor(deleteActorId))) {
-      return res.status(403).json({ message: 'ไม่มีสิทธิ์ลบโครงการ (เฉพาะ Admin / Super Admin / ผู้บริหาร)' });
+      if (!(await isProjectCreator(req.params.id, deleteActorId))) {
+        return res.status(403).json({ message: 'ลบได้เฉพาะคนที่สร้างโครงการ (หรือ Admin / ผู้บริหาร)' });
+      }
+      const me = deleteActorId as string;
+      const [[p]] = await pool.query<RowDataPacket[]>('SELECT title, owner_employee_ids, member_employee_ids FROM project WHERE id = ?', [req.params.id]);
+      const impact = await projectDeleteImpact(req.params.id, me);
+      await deleteProjectCascade(req.params.id);
+      if (impact.otherTasks + impact.otherFiles > 0) {
+        const ids = (v: unknown): string[] => { try { const x = v ? JSON.parse(String(v)) : []; return Array.isArray(x) ? x : []; } catch { return []; } };
+        const [execs] = await pool.query<RowDataPacket[]>(`SELECT e.id FROM employee e LEFT JOIN login l ON l.employee_id = e.id WHERE e.account_type = 'executive' AND COALESCE(l.is_active, 1) = 1`);
+        const [[who]] = await pool.query<RowDataPacket[]>('SELECT name, nickname FROM employee WHERE id = ?', [me]);
+        const whoName = who ? (who.nickname ? `${who.name} (${who.nickname})` : who.name) : 'ผู้สร้างโครงการ';
+        const parts = [impact.tasks ? `งาน ${impact.tasks} งาน` : '', impact.files ? `ไฟล์ ${impact.files} ไฟล์` : ''].filter(Boolean).join(' และ ');
+        const message = `โครงการ "${p?.title ?? ''}" ถูกลบโดย ${whoName}${parts ? ` · ${parts}ในโครงการถูกลบไปด้วย` : ''}`;
+        const targets = new Set([...execs.map((e) => e.id as string), ...ids(p?.owner_employee_ids), ...ids(p?.member_employee_ids), ...impact.otherPeople]);
+        targets.delete(me);
+        const now = nowBangkokDateTime();
+        for (const target of targets) {
+          const nid = newId('notif');
+          await pool.query(
+            `INSERT INTO notification (id, target_employee_id, title, message, type, category, is_read, created_at) VALUES (?, ?, 'โครงการถูกลบ', ?, 'warning', 'assignment', FALSE, ?)`,
+            [nid, target, message, now]);
+          void sendLineForNotification({ id: nid, targetEmployeeId: target, title: 'โครงการถูกลบ', message, category: 'assignment', actorId: me });
+        }
+      }
+      return res.status(204).end();
     }
     const [[existing]] = await pool.query<RowDataPacket[]>('SELECT owner_employee_ids FROM project WHERE id = ?', [req.params.id]);
     if (!existing) return res.status(404).json({ message: 'ไม่พบโครงการนี้' });

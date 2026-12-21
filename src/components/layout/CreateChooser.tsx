@@ -23,7 +23,10 @@ export default function CreateChooser({ open, onClose, onProject }: { open: bool
       className="group w-full flex items-center gap-3.5 rounded-2xl border border-line bg-white px-4 py-3.5 text-left cursor-pointer hover:border-brand/50 hover:bg-soft transition-colors">
       <span className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: tint }}><Icon size={20} className="text-brand-ink" /></span>
       <span className="min-w-0 flex-1">
-        <b className="block text-[15px] font-semibold text-ink">{th} <small className="font-normal text-[12px] text-ink-3">{en}</small></b>
+        {/* ผู้ใช้ 21 ธ.ค. 2569: Thai name | English name — close together, a thin divider between. */}
+        {en
+          ? <span className="flex items-center"><b className="text-[15px] font-semibold text-ink">{th}</b><small className="ml-2 border-l border-line pl-2 text-[12px] leading-4 text-ink-3">{en}</small></span>
+          : <b className="block text-[15px] font-semibold text-ink">{th}</b>}
         <span className="block text-[12.5px] text-ink-3">{line}</span>
       </span>
       <ChevronRight size={18} className="text-ink-3 transition-transform group-hover:translate-x-0.5" />

@@ -45,7 +45,9 @@ export default function ProjectTable({ rows, employees, onViewDetail, canDelete,
   // ผู้แทนผู้บริหาร (sql/068) gets the settings gear on their projects too — read-only unless they hold 'edit'.
   // ตั้งค่าโครงการ: executives, the project's ผู้แทน, and its main owners (ผู้ตรวจงาน only).
   const canSettings = (r: ProjectRow) => isExec || isProjectDelegate(r, currentUser?.id) || (!!currentUser?.id && r.ownerEmployeeIds.includes(currentUser.id));
-  const actionCol = canDelete || rows.some(canSettings);
+  // The person who created a project may delete it too while still its ผู้รับผิดชอบหลัก (ผู้ใช้ 21 ธ.ค. 2569), besides admin / ผู้บริหาร.
+  const canDel = (r: ProjectRow) => canDelete || (!!currentUser?.id && r.createdByEmployeeId === currentUser.id && (r.ownerEmployeeIds.length === 0 || r.ownerEmployeeIds.includes(currentUser.id)));
+  const actionCol = rows.some(canDel) || rows.some(canSettings);
   const [settingsFor, setSettingsFor] = useState<ProjectRow | null>(null);
   return (
     <>
@@ -152,7 +154,7 @@ export default function ProjectTable({ rows, employees, onViewDetail, canDelete,
                           </button>
                         </Tooltip>
                       )}
-                      {canDelete && <Tooltip content="ลบโครงการ">
+                      {canDel(row) && <Tooltip content="ลบโครงการ">
                         <button
                           type="button"
                           onClick={(e) => { e.stopPropagation(); onDelete(row); }}
