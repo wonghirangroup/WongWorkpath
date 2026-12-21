@@ -5,8 +5,9 @@ import { AnimatePresence, motion } from 'motion/react';
 import { CalendarClock, Check, CheckCircle2, ChevronRight, Clock, FolderInput, Flag, Globe, ListTree, MoreHorizontal, Pencil, Plus, RotateCcw, Share2, Trash2, Undo2, UserRoundCog, X } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
 import { LinkedDoc, Employee } from '../../types';
+import { attachedFilesOf } from '../../lib/docFiles';
 import { ProjectTaskItem } from './types';
-import { closeTaskPopup, openTaskPopup, useTaskPopupActions, useTaskPopupId } from '../../lib/taskPopup';
+import { closeTaskPopup, openTaskPopup, takeTaskFocus, useTaskPopupActions, useTaskPopupId } from '../../lib/taskPopup';
 import { useTaskKeys } from '../../lib/useTaskKeys';
 import { useEscapeToClose } from '../../lib/useEscapeToClose';
 import { useConfirm } from '../../context/ConfirmContext';
@@ -30,6 +31,7 @@ import { formatThaiDateShort } from '../../lib/datetime';
 import { AckChip } from './TaskAck';
 import { CompanyTags } from '../ui/CompanyTags';
 import MoveTaskDialog from './MoveTaskDialog';
+import TaskAttachments from './TaskAttachments';
 import { useReviewTemplates } from '../../lib/reviewTemplates';
 import { preloadTaskDetail } from '../../lib/taskDetailCache';
 import { stepConfirm } from '../../lib/stepConfirm';
@@ -39,22 +41,6 @@ import { stepConfirm } from '../../lib/stepConfirm';
 // comments; right = details, checklist, files, subtasks, history. Footer: the next step's button, always
 // pinned (TaskWorkflowView portals into it). Open it with openTaskPopup(id) from anywhere.
 
-// Files/links attached to the task itself (tagged with its id, or inside its own Drive folder) —
-// not the ones sent with a submission, which TaskWorkflowView lists with the submission.
-function attachedFilesOf(task: ProjectTaskItem, documents: LinkedDoc[]): LinkedDoc[] {
-  const submitted = new Set(task.submissionFileIds ?? []);
-  const inFolder = new Set<string>();
-  const queue = documents.filter((d) => d.kind === 'folder' && d.taskId === task.id).map((d) => d.id);
-  while (queue.length) {
-    const folderId = queue.shift() as string;
-    documents.filter((d) => d.parentId === folderId).forEach((child) => {
-      if (child.taskId && child.taskId !== task.id) return;
-      if (child.kind === 'folder') queue.push(child.id);
-      else inFolder.add(child.id);
-    });
-  }
-  return documents.filter((d) => d.kind !== 'folder' && !submitted.has(d.id) && (d.taskId === task.id || inFolder.has(d.id)));
-}
 
 // My own reminder for this task — personal, saved on the spot, no approval (CLAUDE.md §8.4).
 function TaskReminder({ task, isAssignee }: { task: ProjectTaskItem; isAssignee: boolean }) {
@@ -147,6 +133,10 @@ export default function TaskPopup() {
   const [formError, setFormError] = useState('');
   const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => { setMenuOpen(false); setReopening(false); setReason(''); setNotice(''); setFormError(''); setForm(null); setDate(''); setPickId([]); setMoveTo(''); }, [taskId]);
+  // ลบ from a project table row on a task that was worked on → open straight on the ลบงาน (เหตุผล) form.
+  useEffect(() => {
+    if (taskId && readyId === taskId && takeTaskFocus(taskId, 'delete')) { setForm('cancel'); setReason(''); setFormError(''); }
+  }, [readyId, taskId]);
   const taskVersion = taskId ? projectTasks.find((t) => t.id === taskId)?.dueDateISO + '|' + projectTasks.find((t) => t.id === taskId)?.assigneeEmployeeIds.join() : '';
   useEffect(() => {
     if (!taskId) return;
@@ -202,6 +192,7 @@ export default function TaskPopup() {
     const isSuper = currentUser?.accountType === 'superadmin';
     // Started, sent or reviewed already → deleting keeps its history (a reason is required).
     const worked = task.status !== 'todo' || Boolean(task.submissionFileIds?.length);
+    const soleMine = (task.reviewerEmployeeIds ?? []).length === 0 && task.assigneeEmployeeIds.every((a) => a === me) && (task.assigneeEmployeeIds.length > 0 || task.creatorEmployeeId === me);
     const openForm = (f: Form) => {
       setForm(f); setReason(''); setFormError(''); setDate(task.dueDateISO ?? ''); setPickId([]); setMoveTo('');
       if (f === 'split') setSplitRows([{ title: '', ids: [], important: false }, { title: '', ids: [], important: false }]);
@@ -421,7 +412,10 @@ export default function TaskPopup() {
               ext: { title: 'ขอเลื่อนกำหนดส่ง', need: 'เหตุผล', ok: !!date && !!reason.trim(), btn: 'ส่งคำขอ', go: () => run('request_extension', { date, note: reason.trim() }, 'ส่งคำขอเลื่อนแล้ว') },
               give: { title: 'ขอคืนงาน', need: 'เหตุผล', ok: !!reason.trim(), btn: 'ส่งคำขอ', go: () => run('request_give_back', { note: reason.trim() }, 'ส่งคำขอคืนงานแล้ว') },
               reassign: { title: 'เปลี่ยนคนทำ', need: '', ok: pickId.length === 1, btn: 'เปลี่ยนคนทำ', go: () => run('reassign', { to: pickId[0] }, 'เปลี่ยนคนทำแล้ว') },
-              cancel: { title: 'ลบงาน · เก็บประวัติไว้', need: 'เหตุผล', ok: !!reason.trim(), btn: 'ลบงาน', go: () => run('cancel', { note: reason.trim() }, 'ลบงานแล้ว') },
+              // Your own work (only you do it, nobody reviews) → reason optional, same as the server (ผู้ใช้ 2569-12-21).
+              cancel: soleMine
+                ? { title: 'ลบงาน · ย้ายไปถังขยะ กู้คืนได้', need: 'เหตุผล · ไม่บังคับ', ok: true, btn: 'ลบงาน', go: () => run('cancel', { note: reason.trim() || undefined }, 'ลบงานแล้ว') }
+                : { title: 'ลบงาน · เก็บประวัติไว้', need: 'เหตุผล', ok: !!reason.trim(), btn: 'ลบงาน', go: () => run('cancel', { note: reason.trim() }, 'ลบงานแล้ว') },
               decline_ext: { title: 'ไม่อนุมัติเลื่อนกำหนดส่ง', need: 'เหตุผล', ok: !!reason.trim(), btn: 'ยืนยัน', go: () => run('decide_extension', { approve: false, note: reason.trim() }, 'แจ้งผลแล้ว') },
               split: { title: 'แตกงานให้ทีม', need: '', ok: splitOk, btn: `สร้าง ${splitRows.length} งานย่อย`,
                 go: () => run('split', { items: splitRows.map((r) => ({ title: r.title.trim(), assigneeId: r.ids[0], important: r.important })) }, `สร้าง ${splitRows.length} งานย่อยแล้ว · คุณเป็นผู้ตรวจ`) },
@@ -499,11 +493,7 @@ export default function TaskPopup() {
             <div className="min-w-0 space-y-4">
               {selfWork ? (
                 <>
-                  <section className={box}>
-                    <h4 className={h4}>รายละเอียด</h4>
-                    {task.description ? <p className="text-[13.5px] text-ink whitespace-pre-line">{task.description}</p> : <p className="text-[13px] text-ink-3">ยังไม่มีรายละเอียด · กดดินสอเพื่อเขียน</p>}
-                    {files.length > 0 && <div className="mt-3 pt-3 border-t border-line space-y-1.5"><ImageThumbs docs={files} className="mb-2" />{files.filter((d) => !isImageDoc(d)).map((d) => <DocRow key={d.id} doc={d} />)}</div>}
-                  </section>
+                  <TaskAttachments task={task} files={files} className={box} canEdit={isAssignee || task.creatorEmployeeId === currentUser?.id} />
                   {footerEl && createPortal(<SelfWorkBar task={task} onNotice={setNotice} />, footerEl)}
                 </>
               ) : (

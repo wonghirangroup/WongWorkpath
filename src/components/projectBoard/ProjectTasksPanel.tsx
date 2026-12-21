@@ -64,6 +64,9 @@ interface ProjectTasksPanelProps {
   onEdit: (t: ProjectTaskItem) => void;
   // Who sees แก้ไข on a row (ผู้ใช้ 9 ธ.ค.: ไม่ควรเห็นปุ่มแก้ไขงานของคนอื่น) — default: everyone.
   canEdit?: (t: ProjectTaskItem) => boolean;
+  // ลบ on each row (ผู้ใช้ 2569-12-21: ต้องเข้าไปหา ⋯ ในงาน บางคนไม่รู้) — same rules as the popup's ลบงาน.
+  canDeleteRow?: (t: ProjectTaskItem) => boolean;
+  onDeleteRow?: (t: ProjectTaskItem) => void;
   onAddSubtask: (t: ProjectTaskItem) => void;
   onAddTaskInFolder?: (folderId: string) => void;
   onCreateFolder?: (name: string) => Promise<ProjectTaskFolder>;
@@ -85,7 +88,7 @@ interface ProjectTasksPanelProps {
 export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
   const {
     viewToggle, tasks, folders = [], employees, currentUserId, statusFilter, onStatusFilterChange,
-    onView, onEdit, canEdit, onAddSubtask, onAddTaskInFolder, onCreateFolder, onRenameFolder, onDeleteFolder, canManageFolder, onMoveTaskToFolder,
+    onView, onEdit, canEdit, canDeleteRow, onDeleteRow, onAddSubtask, onAddTaskInFolder, onCreateFolder, onRenameFolder, onDeleteFolder, canManageFolder, onMoveTaskToFolder,
   } = props;
   const confirm = useConfirm();
   const [search, setSearch] = useState('');
@@ -504,6 +507,12 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
                   <Pencil size={13} /> แก้ไข
                 </button>
               )}
+              {onDeleteRow && canDeleteRow?.(t) && (
+                <button type="button" onClick={() => onDeleteRow(t)} title="ลบงาน" aria-label={`ลบงาน ${t.title}`}
+                  className="inline-flex items-center justify-center h-8 w-8 rounded-lg border border-slate-200 bg-white text-[#6F6F6F] hover:text-[#B42318] hover:border-[#F3C5C5] hover:bg-[#FDF2F3] cursor-pointer transition-colors">
+                  <Trash2 size={14} />
+                </button>
+              )}
             </div>
           </td>
         </tr>
@@ -586,6 +595,12 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
           {(!canEdit || canEdit(t)) && (
             <button type="button" onClick={() => onEdit(t)} className="flex-1 h-9 rounded-lg border border-slate-200 bg-white text-xs font-medium text-[#6F6F6F] inline-flex items-center justify-center gap-1 cursor-pointer">
               <Pencil size={14} /> แก้ไข
+            </button>
+          )}
+          {onDeleteRow && canDeleteRow?.(t) && (
+            <button type="button" onClick={() => onDeleteRow(t)} aria-label={`ลบงาน ${t.title}`}
+              className="h-9 w-9 shrink-0 rounded-lg border border-slate-200 bg-white text-[#6F6F6F] inline-flex items-center justify-center cursor-pointer hover:text-[#B42318]">
+              <Trash2 size={14} />
             </button>
           )}
         </div>

@@ -4,6 +4,7 @@ import { pool, withTransaction } from '../db.ts';
 import { sendLineForNotification } from '../lib/line.ts';
 import { nowBangkokDateTime, formatThaiDateShort, daysUntilBangkokDate, bangkokDateTimeFrom } from '../lib/datetime.ts';
 import { newId } from '../lib/ids.ts';
+import { freeDocName } from '../lib/docNames.ts';
 import { isOwner, isExecutiveActor, resolveValidOwnerIds, isEmployeeManagerActor, canOverrideActor, isSuperadminActor, isProjectDelegate, parseDelegatePerms, type DelegatePerm } from '../lib/ownership.ts';
 import { isApprovalGated, projectStatusOf, taskStatusChangeError, TASK_BLOCKED_BY_APPROVAL_MESSAGE } from '../lib/projectApproval.ts';
 
@@ -225,12 +226,12 @@ projectTasksRouter.post('/move-requests/:rid/decide', async (req, res) => {
     const live = dup && dup.status !== 'cancelled' && dup.title.trim().toLowerCase() === t.title.trim().toLowerCase();
     if (live && choice === 'replace') await replaceTask(dup, me, t.title);
     const set = await moveFields(t, chk.p, me);
-    if (live && choice === 'copy') set.title = copyTitle(t.title);
+    if (live && choice === 'copy') set.title = await copyTitle(chk.p.id, t.title, t.id);
     set.updated_at = nowBangkokDateTime();
     await pool.query(`UPDATE project_task SET ${Object.keys(set).map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, [...Object.values(set), t.id]);
     await logTaskEvent(t.id, me, 'moved_to_project', choice === 'replace' ? 'ย้ายทับงานเดิม' : 'เก็บทั้งคู่');
     await close('approved');
-    await notifyTask([r.requester_id], me, 'ย้ายงานเข้าโครงการแล้ว', `งาน "${t.title}" เข้าโครงการ "${chk.p.title}" แล้ว · ${choice === 'replace' ? 'แทนที่งานเดิม' : 'เก็บทั้งคู่ (สำเนา)'}`, chk.p.id, 'success');
+    await notifyTask([r.requester_id], me, 'ย้ายงานเข้าโครงการแล้ว', `งาน "${t.title}" เข้าโครงการ "${chk.p.title}" แล้ว · ${choice === 'replace' ? 'แทนที่งานเดิม' : `เก็บทั้งคู่ · ชื่อใหม่ "${set.title ?? t.title}"`}`, chk.p.id, 'success');
     res.json({ ok: true });
   } catch (err) {
     console.error('POST /api/project-tasks/move-requests/:rid/decide failed:', err);
@@ -731,7 +732,18 @@ async function findDuplicate(projectId: string, title: string, excludeId: string
      WHERE project_id = ? AND parent_task_id IS NULL AND status <> 'cancelled' AND id <> ? AND LOWER(TRIM(title)) = LOWER(TRIM(?)) LIMIT 1`, [projectId, excludeId, title]);
   return d ?? null;
 }
-const copyTitle = (title: string) => `${title} (สำเนา)`;
+// เก็บทั้งคู่ → "ชื่อ (สำเนา 1)", then (สำเนา 2), … — never two tasks with the same copy name (ผู้ใช้ 2569-12-21).
+async function copyTitle(projectId: string, title: string, excludeId: string): Promise<string> {
+  const root = title.trim().replace(/\s\(สำเนา(?:\s\d+)?\)$/, '');
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT LOWER(TRIM(title)) t FROM project_task WHERE project_id = ? AND parent_task_id IS NULL AND status <> 'cancelled' AND id <> ?`, [projectId, excludeId]);
+  const used = new Set(rows.map((r) => String(r.t)));
+  for (let n = 1; n < 1000; n++) {
+    const next = `${root} (สำเนา ${n})`;
+    if (!used.has(next.toLowerCase())) return next;
+  }
+  return `${root} (สำเนา ${Date.now()})`;
+}
 // ย้ายทับ: the existing task goes to ลบแล้ว (restorable), its history kept.
 async function replaceTask(dup: RowDataPacket, me: string, newTitle: string) {
   const why = `ถูกแทนที่ด้วยงานที่ย้ายเข้ามา "${newTitle}"`;
@@ -741,9 +753,16 @@ async function replaceTask(dup: RowDataPacket, me: string, newTitle: string) {
   await logTaskEvent(dup.id, me, 'cancelled', why);
 }
 // The row changes of a move (subtasks follow · private → public waits for the head · the project's approval gate).
-async function moveFields(t: RowDataPacket, p: MoveProject, me: string): Promise<Record<string, unknown>> {
-  const set: Record<string, unknown> = { project_id: p.id, visibility: 'public', folder_id: null };
-  await pool.query('UPDATE project_task SET project_id = ?, folder_id = NULL WHERE parent_task_id = ?', [p.id, t.id]);
+async function moveFields(t: RowDataPacket, p: MoveProject, me: string, folderId: string | null = null): Promise<Record<string, unknown>> {
+  // The project's task folder (กลุ่มงาน) picked in the move dialog — only one that belongs to this project.
+  let folder: string | null = null;
+  if (folderId) {
+    const [[f]] = await pool.query<RowDataPacket[]>('SELECT id FROM project_task_folder WHERE id = ? AND project_id = ?', [folderId, p.id]);
+    folder = f ? String(f.id) : null;
+  }
+  const set: Record<string, unknown> = { project_id: p.id, visibility: 'public', folder_id: folder };
+  await pool.query('UPDATE project_task SET project_id = ?, folder_id = ? WHERE parent_task_id = ?', [p.id, folder, t.id]);
+  await moveTaskDocs(t.id, p.id);
   // งานของฉัน (no reviewer) arriving in a project (ผู้ใช้ 2569-12-09): it's work I've been doing — it lands as
   // กำลังทำ with the project's reviewers (ตั้งค่าโครงการ → its ผู้แทน → the executives), ready to send.
   let reviewersNow: string[] = [];
@@ -766,6 +785,33 @@ async function moveFields(t: RowDataPacket, p: MoveProject, me: string): Promise
     if (gate) { set.exec_ok = 'wait'; set.exec_ok_at = nowBangkokDateTime(); await notifyTask(gate, me, 'มีงานรออนุมัติก่อนเริ่ม', `งาน "${t.title}" ย้ายเข้าโครงการ รอคุณอนุมัติ`, p.id); }
   }
   return set;
+}
+// The งานเดี่ยว's files go with it (ผู้ใช้ 2569-12-21): everything tagged with the task or its subtasks that isn't in a
+// project yet (plus what sits inside those folders) becomes the project's — the team can open it, the task still lists it.
+// Top-level ones land in the project's Drive folder; a name already used there becomes "ชื่อ (1).ext".
+async function moveTaskDocs(taskId: string, projectId: string) {
+  const [subs] = await pool.query<RowDataPacket[]>('SELECT id FROM project_task WHERE parent_task_id = ?', [taskId]);
+  const taskIds = [taskId, ...subs.map((r) => String(r.id))];
+  const [tagged] = await pool.query<RowDataPacket[]>(
+    `SELECT id, kind, parent_id, name, task_id FROM document WHERE task_id IN (?) AND project_id IS NULL AND scope <> 'ส่วนตัว'`, [taskIds]);
+  if (tagged.length === 0) return;
+  const all = new Map<string, RowDataPacket>(tagged.map((r) => [String(r.id), r]));
+  let frontier = tagged.filter((r) => r.kind === 'folder').map((r) => String(r.id));
+  while (frontier.length) {
+    const [kids] = await pool.query<RowDataPacket[]>('SELECT id, kind, parent_id, name, task_id FROM document WHERE parent_id IN (?)', [frontier]);
+    frontier = [];
+    for (const k of kids) if (!all.has(String(k.id))) { all.set(String(k.id), k); if (k.kind === 'folder') frontier.push(String(k.id)); }
+  }
+  const [[proj]] = await pool.query<RowDataPacket[]>('SELECT doc_folder_id FROM project WHERE id = ?', [projectId]);
+  const root: string | null = proj?.doc_folder_id ?? null;
+  const now = nowBangkokDateTime();
+  await pool.query(`UPDATE document SET project_id = ?, scope = 'โครงการ', updated_at = ? WHERE id IN (?)`, [projectId, now, [...all.keys()]]);
+  for (const r of all.values()) {
+    if (r.parent_id && all.has(String(r.parent_id))) continue; // inside a folder that moves along
+    const name = r.kind === 'folder' ? String(r.name)
+      : await freeDocName(String(r.name), { parentId: root, projectId, taskId: r.task_id ?? null, scope: 'โครงการ', creatorId: null }, [String(r.id)]);
+    await pool.query('UPDATE document SET parent_id = ?, name = ? WHERE id = ?', [root, name, r.id]);
+  }
 }
 const NEW_IN_PROJECT = 'มีงานใหม่ในโครงการ';
 const NEW_TO_REVIEW = 'มีงานใหม่ที่คุณเป็นผู้ตรวจ';
@@ -1029,9 +1075,11 @@ export async function taskActionHandler(req: Request, res: Response) {
       }
       // ── ลบงานแบบเก็บประวัติ (H2) ──
       case 'cancel': {
-        if (!note) return res.status(400).json({ message: 'กรุณาระบุเหตุผล' });
+        // Deleting your own work (only you do it, nobody reviews) needs no reason — nobody else would read it (ผู้ใช้ 2569-12-21).
+        const soleMine = reviewers.length === 0 && assignees.every((a) => a === me) && (assignees.length > 0 || t.creator_employee_id === me);
+        if (!note && !soleMine) return res.status(400).json({ message: 'กรุณาระบุเหตุผล' });
         if (!(await managesTask(t, me, await isSuperadminActor(me), isExec))) return deny('ไม่มีสิทธิ์ลบงานนี้');
-        set.status = 'cancelled'; set.cancelled_reason = note; set.cancelled_by = me; set.cancelled_at = nowBangkokDateTime(); set.review_stage = 0;
+        set.status = 'cancelled'; set.cancelled_reason = note || 'ลบงานของตัวเอง'; set.cancelled_by = me; set.cancelled_at = nowBangkokDateTime(); set.review_stage = 0;
         await pool.query(`UPDATE task_request SET status = 'withdrawn', decided_at = ? WHERE task_id = ? AND status = 'pending'`, [nowBangkokDateTime(), t.id]);
         await notifyTask(assignees, me, 'งานถูกลบ', `งานที่คุณรับผิดชอบถูกลบ: ${note}`, t.project_id, 'warning');
         kind = 'cancelled';
@@ -1125,8 +1173,8 @@ export async function taskActionHandler(req: Request, res: Response) {
         }
         if (dup && !(isExec || dup.creator_employee_id === me)) return deny('เฉพาะคนสร้างงานเดิมหรือผู้บริหาร · ส่งคำขอแทน');
         if (dup && choice === 'replace') await replaceTask(dup, me, t.title);
-        Object.assign(set, await moveFields(t, chk.p, me));
-        if (dup && choice === 'copy') set.title = copyTitle(t.title);
+        Object.assign(set, await moveFields(t, chk.p, me, typeof body.folderId === 'string' ? body.folderId : null));
+        if (dup && choice === 'copy') set.title = await copyTitle(chk.p.id, t.title, t.id);
         kind = 'moved_to_project';
         break;
       }

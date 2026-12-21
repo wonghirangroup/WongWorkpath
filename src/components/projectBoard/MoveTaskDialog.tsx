@@ -1,18 +1,19 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Copy, Replace, X } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
-import { ApiError, type MoveDuplicate } from '../../lib/api';
+import { ApiError, fetchProjectFolders, type MoveDuplicate, type ProjectTaskFolderRemote } from '../../lib/api';
+import { attachedFilesOf } from '../../lib/docFiles';
 import { displayName } from '../../lib/people';
 import { isApprovalGated } from '../../lib/projectApproval';
 import { BTN, BTN_PRI } from '../ui/wp';
 
 // ย้ายงานเดี่ยวเข้าโครงการ (ผู้ใช้ 2569-12-08, server sql/069). Opened from the project page (pick one of my standalone
 // tasks) or from a task's ⋯ menu (pick a project). Same title already in the project →
-//   the existing task's creator / an executive: ย้ายทับ (old one → ลบแล้ว) · เก็บทั้งคู่ (+ " (สำเนา)") · ไม่ย้าย
+//   the existing task's creator / an executive: ย้ายทับ (old one → ลบแล้ว) · เก็บทั้งคู่ (+ " (สำเนา n)") · ไม่ย้าย
 //   anyone else: send them a request (request_move) — they decide from their home page.
 export default function MoveTaskDialog({ taskId, projectId, onClose, onDone }: { taskId?: string; projectId?: string; onClose: () => void; onDone?: (msg: string) => void }) {
-  const { projectTasks, projects, employees, currentUser, handleTaskAction } = useAppData();
+  const { projectTasks, projects, employees, documents, currentUser, handleTaskAction } = useAppData();
   const me = currentUser?.id ?? '';
   const isExec = currentUser?.accountType === 'executive';
   const [pickTask, setPickTask] = useState(taskId ?? '');
@@ -21,11 +22,22 @@ export default function MoveTaskDialog({ taskId, projectId, onClose, onDone }: {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // โฟลเดอร์งาน (กลุ่มงาน) in the picked project — optional (ผู้ใช้ 2569-12-21).
+  const [folders, setFolders] = useState<ProjectTaskFolderRemote[]>([]);
+  const [pickFolder, setPickFolder] = useState('');
+  useEffect(() => {
+    setFolders([]); setPickFolder('');
+    if (!pickProject) return;
+    let live = true;
+    fetchProjectFolders(pickProject).then((f) => { if (live) setFolders(f); }).catch(() => {});
+    return () => { live = false; };
+  }, [pickProject]);
 
   const myTasks = projectTasks.filter((t) => !t.projectId && !t.parentTaskId && t.creatorEmployeeId === me);
   const openProjects = projects.filter((p) => !['completed', 'cancelled'].includes(p.status)
     && (isExec || [...p.ownerEmployeeIds, ...(p.memberEmployeeIds ?? [])].includes(me)));
   const task = projectTasks.find((t) => t.id === pickTask);
+  const fileCount = task ? attachedFilesOf(task, documents).length : 0;
   const project = projects.find((p) => p.id === pickProject);
   const nameOf = (id?: string) => { const e = employees.find((x) => x.id === id); return e ? displayName(e) : 'คนสร้างงานเดิม'; };
 
@@ -36,8 +48,8 @@ export default function MoveTaskDialog({ taskId, projectId, onClose, onDone }: {
     if (!pickTask || !pickProject) return;
     setBusy(true); setError('');
     try {
-      await handleTaskAction(pickTask, 'move_to_project', { projectId: pickProject, ...(onDuplicate ? { onDuplicate } : {}) });
-      finish(onDuplicate === 'replace' ? 'ย้ายเข้าโครงการแล้ว · งานเดิมอยู่ในถังขยะ' : onDuplicate === 'copy' ? 'ย้ายเข้าโครงการแล้ว · ต่อท้ายชื่อว่า (สำเนา)' : 'ย้ายเข้าโครงการแล้ว');
+      await handleTaskAction(pickTask, 'move_to_project', { projectId: pickProject, ...(pickFolder ? { folderId: pickFolder } : {}), ...(onDuplicate ? { onDuplicate } : {}) });
+      finish(onDuplicate === 'replace' ? 'ย้ายเข้าโครงการแล้ว · งานเดิมอยู่ในถังขยะ' : onDuplicate === 'copy' ? 'ย้ายเข้าโครงการแล้ว · ต่อท้ายชื่อว่า (สำเนา 1, 2, …)' : 'ย้ายเข้าโครงการแล้ว');
     } catch (err) {
       const d = err instanceof ApiError && err.status === 409 ? (err.data?.duplicate as MoveDuplicate | undefined) : undefined;
       if (d) setDup(d); else fail(err);
@@ -86,7 +98,15 @@ export default function MoveTaskDialog({ taskId, projectId, onClose, onDone }: {
                     {openProjects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
                   </select></label>
               )}
+              {pickProject && folders.length > 0 && (
+                <label className="block"><span className="block mb-1 text-[12.5px] text-ink-3">โฟลเดอร์งาน · ไม่บังคับ</span>
+                  <select value={pickFolder} onChange={(e) => setPickFolder(e.target.value)} className={SELECT} aria-label="โฟลเดอร์งาน">
+                    <option value="">ไม่ใส่โฟลเดอร์</option>
+                    {folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                  </select></label>
+              )}
               {task?.visibility === 'private' && <p className="text-[12.5px] text-[#6F6F6F]">งานส่วนตัวจะเปลี่ยนเป็นสาธารณะ ทุกคนในโครงการเห็น</p>}
+              {fileCount > 0 && <p className="text-[12.5px] text-[#6F6F6F]">ไฟล์แนบ {fileCount} ไฟล์ย้ายไปอยู่ในเอกสารโครงการด้วย · ชื่อซ้ำจะต่อท้ายเป็น (1)</p>}
               {gatedNote && <p className="text-[12.5px] text-[#B42318]">โครงการนี้ยังไม่อนุมัติ ย้ายได้เฉพาะงานที่ยังไม่เริ่ม</p>}
             </>
           ) : dup.canDecide ? (
@@ -98,7 +118,7 @@ export default function MoveTaskDialog({ taskId, projectId, onClose, onDone }: {
               </button>
               <button type="button" className={CHOICE} disabled={busy} onClick={() => move('copy')}>
                 <Copy size={17} className="mt-0.5 shrink-0 text-ink-3" />
-                <span><b className="block text-[13.5px] font-semibold text-ink">เก็บทั้งคู่</b><span className="block text-[12.5px] text-ink-3">งานที่ย้ายเข้ามาต่อท้ายชื่อว่า (สำเนา)</span></span>
+                <span><b className="block text-[13.5px] font-semibold text-ink">เก็บทั้งคู่</b><span className="block text-[12.5px] text-ink-3">งานที่ย้ายเข้ามาต่อท้ายชื่อว่า (สำเนา 1) ถ้ามีแล้วเป็น (สำเนา 2)</span></span>
               </button>
             </>
           ) : (

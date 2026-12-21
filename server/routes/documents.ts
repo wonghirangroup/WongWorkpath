@@ -5,6 +5,7 @@ import { nowBangkokDateTime } from '../lib/datetime.ts';
 import { newId } from '../lib/ids.ts';
 import { loadActorContext, canSeeDocument, canAddToProject } from '../lib/access.ts';
 import { meetingDocIdsVisibleTo } from './meetings.ts';
+import { freeDocName } from '../lib/docNames.ts';
 
 export const documentsRouter = Router();
 
@@ -178,13 +179,17 @@ documentsRouter.post('/', async (req, res) => {
     }
 
     const id = newId('DOC');
+    // Same name already in this folder → keep both, this one becomes "ชื่อ (1).ext" (ผู้ใช้ 2569-12-21).
+    const saveName = d.kind === 'folder' ? d.name.trim() : await freeDocName(d.name, {
+      parentId: effectiveParentId, projectId: projectId || null, taskId: d.taskId || null, scope, creatorId: req.actorId ?? null,
+    });
     await pool.query(
       `INSERT INTO document
          (id, name, kind, parent_id, url, file_data_url, file_mime_type, file_size, scope, project_id,
           task_id, creator_employee_id, version, last_updated, updated_by, history, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        id, d.name.trim(), d.kind, effectiveParentId, d.url || null, d.fileDataUrl || null,
+        id, saveName, d.kind, effectiveParentId, d.url || null, d.fileDataUrl || null,
         d.fileMimeType || null, d.fileSize ?? null, scope, projectId, d.taskId || null,
         req.actorId, d.version ?? 1, d.lastUpdated || now, d.updatedBy || '',
         Array.isArray(d.history) ? JSON.stringify(d.history) : null, now, now,
@@ -245,6 +250,21 @@ documentsRouter.put('/:id', async (req, res) => {
       return res.status(403).json({ message: 'ย้ายเอกสารไปได้เฉพาะโครงการที่คุณรับผิดชอบ' });
     }
 
+    // Renamed / moved onto a name already used there → "ชื่อ (1).ext" (ผู้ใช้ 2569-12-21).
+    const placeChanged = (typeof d.name === 'string' && d.name.trim()) || 'parentId' in d || nextScope !== null;
+    if (placeChanged && existing.kind !== 'folder') {
+      const wanted = typeof d.name === 'string' && d.name.trim() ? d.name.trim() : existing.name;
+      const free = await freeDocName(wanted, {
+        parentId: 'parentId' in d ? (d.parentId || null) : existing.parent_id,
+        projectId: nextScope !== null ? nextProjectId : existing.project_id,
+        taskId: existing.task_id,
+        scope: nextScope ?? existing.scope,
+        creatorId: existing.creator_employee_id,
+      }, [existing.id]);
+      const at = fields.findIndex((x) => x === 'name = ?');
+      if (at >= 0) values[at] = free;
+      else if (free !== existing.name) { fields.unshift('name = ?'); values.unshift(free); }
+    }
     fields.push('updated_at = ?');
     values.push(nowBangkokDateTime());
     await pool.query(`UPDATE document SET ${fields.join(', ')} WHERE id = ?`, [...values, req.params.id]);

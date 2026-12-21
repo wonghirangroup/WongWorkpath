@@ -1,5 +1,6 @@
 import { Archive, File as FileIcon, FileSpreadsheet, FileText, Folder, Image as ImageIcon, Link2, Monitor } from 'lucide-react';
 import type { LinkedDoc } from '../types';
+import type { ProjectTaskItem } from '../components/projectBoard/types';
 
 // Small file helpers shared by เอกสาร Drive (DocVault) and the task / meeting forms.
 // Kept out of DocVault.tsx (2569-12-03) so opening a task popup doesn't pull the whole Drive page into the first download.
@@ -64,4 +65,21 @@ export function getItemVisual(doc: Pick<LinkedDoc, 'kind' | 'name'> & Partial<Pi
   if (isPpt) return { Icon: Monitor, color: 'text-orange-500', fill: false, isPdf: false, isImage: false };
   if (isArchive) return { Icon: Archive, color: 'text-amber-600', fill: false, isPdf: false, isImage: false };
   return { Icon: FileIcon, color: 'text-blue-500', fill: false, isPdf: false, isImage: false };
+}
+
+// Files/links attached to the task itself (tagged with its id, or inside its own Drive folder) —
+// not the ones sent with a submission, which TaskWorkflowView lists with the submission.
+export function attachedFilesOf(task: ProjectTaskItem, documents: LinkedDoc[]): LinkedDoc[] {
+  const submitted = new Set(task.submissionFileIds ?? []);
+  const inFolder = new Set<string>();
+  const queue = documents.filter((d) => d.kind === 'folder' && d.taskId === task.id).map((d) => d.id);
+  while (queue.length) {
+    const folderId = queue.shift() as string;
+    documents.filter((d) => d.parentId === folderId).forEach((child) => {
+      if (child.taskId && child.taskId !== task.id) return;
+      if (child.kind === 'folder') queue.push(child.id);
+      else inFolder.add(child.id);
+    });
+  }
+  return documents.filter((d) => d.kind !== 'folder' && !submitted.has(d.id) && (d.taskId === task.id || inFolder.has(d.id)));
 }

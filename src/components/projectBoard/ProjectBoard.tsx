@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { Download, Folder, Info, LayoutGrid, List, ListChecks, Lock, Plus, Repeat, Search, X } from 'lucide-react';
 import { RoutineList } from './Routines';
+import PrivateTaskList from './PrivateTaskList';
 import { BTN_PRI } from '../ui/wp';
 import { openStandaloneTask } from './StandaloneTaskHost';
 import { useLocation, useSearchParams } from 'react-router-dom';
@@ -473,34 +474,7 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
       {isRoutines ? (
         <RoutineList />
       ) : isPrivate ? (
-        <section className="bg-white rounded-2xl border border-line shadow-card overflow-hidden">
-          <div className="flex items-center justify-between gap-3 px-[18px] py-3.5 border-b border-line">
-            <h2 className="inline-flex items-center gap-2 whitespace-nowrap text-[15px] font-bold text-ink"><Lock size={16} className="text-ink-3" /> งานส่วนตัว <span className="text-[12.5px] font-normal text-ink-3 tabular-nums">{privateTasks.length}</span></h2>
-            <span className="flex items-center gap-2">
-              <button type="button" onClick={() => openStandaloneTask({ private: true })} className={`${BTN_PRI} whitespace-nowrap`}><Plus size={15} /> <span className="max-sm:hidden">จดงานส่วนตัว</span><span className="sm:hidden">จดงาน</span></button>
-            </span>
-          </div>
-          {privateTasks.length === 0 ? (
-            <p className="px-6 py-12 text-center text-[13px] text-ink-3">ยังไม่มีงานส่วนตัว · เห็นแค่คุณกับคนทำ</p>
-          ) : (
-            <ul className="divide-y divide-line">
-              {privateTasks.map((t) => {
-                const done = t.status === 'done';
-                return (
-                  <li key={t.id}>
-                    <button type="button" onClick={() => openTaskPopup(t.id)} className="w-full flex items-center gap-3 px-[18px] py-3 text-left hover:bg-soft cursor-pointer">
-                      <span className="min-w-0 flex-1">
-                        <span className={`block text-[14px] truncate ${done ? 'line-through text-ink-3' : 'text-ink font-semibold'}`}>{t.title}</span>
-                        <small className="block text-[12px] text-ink-3">{t.dueDate ? `ส่งภายใน ${t.dueDate}` : 'ไม่มีกำหนดส่ง'}{t.assigneeEmployeeIds.some((id) => id !== currentUserId) ? ' · มีคนทำร่วม' : ''}</small>
-                      </span>
-                      {done && <span className="shrink-0 text-[11.5px] font-semibold px-2 py-0.5 rounded-full bg-[#ECFDF3] text-[#0F9D58]">เสร็จแล้ว</span>}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
+        <PrivateTaskList tasks={privateTasks} currentUserId={currentUserId} />
       ) : isMyTasks ? (
         <MyWorkPanel search={search} scope={scope} presetFilter={myWorkFilter} onSelectProject={setTaskSelectedProjectId} />
       ) : (

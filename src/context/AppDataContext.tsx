@@ -1145,8 +1145,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       return updated;
     }
     if (action === 'move_to_project' || action === 'restore') {
-      // Its subtasks moved along — reload rather than patch each one.
+      // Its subtasks moved along — reload rather than patch each one. Its files moved into the project's Drive too.
       setProjectTasks(await fetchProjectTasks());
+      if (action === 'move_to_project' && currentUser?.id) fetchDocuments(currentUser.id).then(setDocuments).catch(() => {});
       return updated;
     }
     setProjectTasks((prev) => {

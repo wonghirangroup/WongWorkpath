@@ -31,7 +31,7 @@ import CancelMeetingModal from './CancelMeetingModal';
 import ProjectTeamTab from './ProjectTeamTab';
 import ProjectMeetingsTab from './ProjectMeetingsTab';
 import ProjectTimeline from './ProjectTimeline';
-import { openTaskPopup, setTaskPopupActions } from '../../lib/taskPopup';
+import { openTaskPopup, requestTaskFocus, setTaskPopupActions } from '../../lib/taskPopup';
 import { useConfirm } from '../../context/ConfirmContext';
 import ProjectTimelineMobile from './ProjectTimelineMobile';
 import PeopleCell from './PeopleCell';
@@ -853,6 +853,18 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
             onEdit={openEditTask}
             canEdit={(t) => isSuper || t.creatorEmployeeId === currentUserId || t.assigneeEmployeeIds.includes(currentUserId)
               || t.fromExecutiveId === currentUserId || isOwner(resolveValidIds(row.ownerEmployeeIds ?? [], employees), currentUserId)}
+            canDeleteRow={(t) => {
+              // Same as the popup's ลบงาน: creator / project owner / who handed it down / Super Admin · a worked-on task
+              // also its reviewer (not an executive reviewer). A worked-on one opens the task on the เหตุผล form.
+              const worked = t.status !== 'todo' || Boolean(t.submissionFileIds?.length);
+              return isSuper || t.creatorEmployeeId === currentUserId || t.fromExecutiveId === currentUserId
+                || isOwner(resolveValidIds(row.ownerEmployeeIds ?? [], employees), currentUserId)
+                || (worked && !isExecutive && (t.reviewerEmployeeIds ?? []).includes(currentUserId));
+            }}
+            onDeleteRow={(t) => {
+              const worked = t.status !== 'todo' || Boolean(t.submissionFileIds?.length);
+              if (worked) { requestTaskFocus(t.id, 'delete'); openTask(t); } else void deleteTaskFlow(t);
+            }}
             onAddSubtask={openAddSubtask}
             onAddTaskInFolder={(folderId) => openAddTask({ mode: 'task', folderId })}
             onCreateFolder={handleCreateTaskFolder}

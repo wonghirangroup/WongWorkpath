@@ -30,9 +30,9 @@ export function useTaskPopupActions(): TaskPopupActions | null { return useSyncE
 
 // Open a task scrolled to one part of it — the LINE card's รับทราบ button lands on the รับทราบ box (TaskAck.tsx).
 // Consumed once by that part; forgotten after 20 s if the task never opens.
-let focus: { taskId: string; part: 'ack'; until: number } | null = null;
-export function requestTaskFocus(taskId: string, part: 'ack') { focus = { taskId, part, until: Date.now() + 20_000 }; }
-export function takeTaskFocus(taskId: string, part: 'ack'): boolean {
+let focus: { taskId: string; part: 'ack' | 'delete'; until: number } | null = null;
+export function requestTaskFocus(taskId: string, part: 'ack' | 'delete') { focus = { taskId, part, until: Date.now() + 20_000 }; }
+export function takeTaskFocus(taskId: string, part: 'ack' | 'delete'): boolean {
   if (!focus || focus.taskId !== taskId || focus.part !== part || Date.now() > focus.until) return false;
   focus = null;
   return true;
