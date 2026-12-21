@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { FileText, Folder, Lock, RotateCcw, Search, Trash2, X } from 'lucide-react';
+import { CheckSquare, FileText, Folder, Lock, RotateCcw, Search, Trash2, X } from 'lucide-react';
 import { useAppData } from '../context/AppDataContext';
 import { useConfirm } from '../context/ConfirmContext';
 import { CancelledTask, fetchCancelledTasks, purgeCancelledTasks } from '../lib/api';
@@ -26,6 +26,7 @@ export default function TrashView() {
   const [q, setQ] = useState('');
   const [busyId, setBusyId] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -75,6 +76,16 @@ export default function TrashView() {
       else next.add(id);
       return next;
     });
+  };
+
+  const enterSelectAll = () => {
+    setSelectMode(true);
+    setSelectedIds(new Set(shownIds));
+  };
+
+  const exitSelectMode = () => {
+    setSelectMode(false);
+    setSelectedIds(new Set());
   };
 
   const toggleSelectAll = () => {
@@ -156,12 +167,13 @@ export default function TrashView() {
     try {
       const { deletedIds } = await purgeCancelledTasks(selectedShownIds);
       const removed = new Set(deletedIds);
-      setItems((d) => d?.filter((x) => !removed.has(x.id)) ?? null);
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        deletedIds.forEach((id) => next.delete(id));
-        return next;
+      setItems((d) => {
+        const remaining = d?.filter((x) => !removed.has(x.id)) ?? null;
+        if (!remaining || remaining.length === 0) setSelectMode(false);
+        return remaining;
       });
+      setSelectedIds(new Set());
+      setSelectMode(false);
       setMsg({ ok: true, text: `ลบถาวร ${deletedIds.length} รายการแล้ว` });
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'ลบถาวรไม่สำเร็จ' });
@@ -203,7 +215,20 @@ export default function TrashView() {
             )}
           </div>
         </div>
-        <p className="text-[12.5px] text-ink-3 sm:ml-auto">งานในถังขยะจะหายไปเองเมื่อครบ {TRASH_DAYS} วัน</p>
+        <div className="flex items-center gap-2 sm:ml-auto">
+          <p className="text-[12.5px] text-ink-3 max-sm:hidden">งานในถังขยะจะหายไปเองเมื่อครบ {TRASH_DAYS} วัน</p>
+          {shown.length > 0 && !selectMode && (
+            <button
+              type="button"
+              disabled={anyBusy}
+              onClick={enterSelectAll}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-[10px] border border-line-2 bg-white text-[13px] font-semibold text-ink hover:bg-soft cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            >
+              <CheckSquare size={15} />
+              <span>เลือกทั้งหมด</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {msg && (
@@ -225,48 +250,46 @@ export default function TrashView() {
           </div>
         ) : (
           <>
-            {/* Select-all + bulk delete header bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-2.5 bg-soft/60 border-b border-line">
-              <label className="inline-flex items-center gap-2.5 text-[13px] font-semibold text-ink cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={allShownSelected}
-                  onChange={toggleSelectAll}
-                  disabled={anyBusy}
-                  className="w-4 h-4 rounded accent-[#0066FF] cursor-pointer"
-                />
-                <span>เลือกทั้งหมด ({shown.length})</span>
-                {selectedShownIds.length > 0 && (
+            {/* Select-all + bulk delete header bar — only shown once the user clicked "เลือกทั้งหมด" */}
+            {selectMode && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-2.5 bg-soft/60 border-b border-line">
+                <label className="inline-flex items-center gap-2.5 text-[13px] font-semibold text-ink cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={allShownSelected}
+                    onChange={toggleSelectAll}
+                    disabled={anyBusy}
+                    className="w-4 h-4 rounded accent-[#0066FF] cursor-pointer"
+                  />
+                  <span>เลือกทั้งหมด ({shown.length})</span>
                   <span className="text-[12px] font-medium text-[#0066FF]">· เลือกแล้ว {selectedShownIds.length} รายการ</span>
-                )}
-              </label>
+                </label>
 
-              <div className="flex items-center gap-2">
-                {selectedShownIds.length > 0 && (
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     disabled={anyBusy}
-                    onClick={() => setSelectedIds(new Set())}
-                    className="h-8 px-2.5 rounded-[9px] text-[12.5px] font-medium text-ink-3 hover:text-ink hover:bg-white cursor-pointer disabled:opacity-50"
+                    onClick={exitSelectMode}
+                    className="h-8 px-3 rounded-[9px] border border-line-2 bg-white text-[12.5px] font-semibold text-ink-2 hover:text-ink hover:bg-soft cursor-pointer disabled:opacity-50"
                   >
-                    ล้างที่เลือก
+                    ยกเลิก
                   </button>
-                )}
-                <button
-                  type="button"
-                  disabled={selectedShownIds.length === 0 || anyBusy}
-                  onClick={() => void deleteSelected()}
-                  className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-[9px] border text-[12.5px] font-semibold transition-colors whitespace-nowrap ${
-                    selectedShownIds.length > 0 && !anyBusy
-                      ? 'border-[#F3C1C8] bg-[#FDF2F3] text-[#B42318] hover:bg-[#FCE4E6] cursor-pointer'
-                      : 'border-line-2 bg-white text-ink-3 opacity-50 cursor-not-allowed'
-                  }`}
-                >
-                  <Trash2 size={14} />
-                  <span>{bulkBusy ? 'กำลังลบ…' : selectedShownIds.length > 0 ? `ลบที่เลือก (${selectedShownIds.length})` : 'ลบที่เลือก'}</span>
-                </button>
+                  <button
+                    type="button"
+                    disabled={selectedShownIds.length === 0 || anyBusy}
+                    onClick={() => void deleteSelected()}
+                    className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-[9px] border text-[12.5px] font-semibold transition-colors whitespace-nowrap ${
+                      selectedShownIds.length > 0 && !anyBusy
+                        ? 'border-[#F3C1C8] bg-[#FDF2F3] text-[#B42318] hover:bg-[#FCE4E6] cursor-pointer'
+                        : 'border-line-2 bg-white text-ink-3 opacity-50 cursor-not-allowed'
+                    }`}
+                  >
+                    <Trash2 size={14} />
+                    <span>{bulkBusy ? 'กำลังลบ…' : `ลบที่เลือก (${selectedShownIds.length})`}</span>
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
             <ul className="divide-y divide-line">
               {shown.map((t) => {
@@ -274,25 +297,27 @@ export default function TrashView() {
                 const p = t.projectId ? projectById.get(t.projectId) : undefined;
                 const left = daysLeft(t.cancelledAt);
                 const Icon = p ? Folder : isPrivate(t) ? Lock : FileText;
-                const checked = selectedIds.has(t.id);
+                const checked = selectMode && selectedIds.has(t.id);
                 const isItemBusy = busyId === t.id;
                 return (
                   <li
                     key={t.id}
                     className={`flex items-start sm:items-center gap-3 px-4 sm:px-5 py-3.5 transition-colors ${checked ? 'bg-[#F5F9FF]' : 'hover:bg-soft/30'}`}
                   >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleOne(t.id)}
-                      disabled={anyBusy}
-                      aria-label={`เลือก ${t.title}`}
-                      className="mt-2.5 sm:mt-0 w-4 h-4 rounded accent-[#0066FF] cursor-pointer shrink-0"
-                    />
+                    {selectMode && (
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleOne(t.id)}
+                        disabled={anyBusy}
+                        aria-label={`เลือก ${t.title}`}
+                        className="mt-2.5 sm:mt-0 w-4 h-4 rounded accent-[#0066FF] cursor-pointer shrink-0"
+                      />
+                    )}
                     <span className="w-9 h-9 rounded-xl bg-soft grid place-items-center text-ink-3 shrink-0">
                       <Icon size={17} />
                     </span>
-                    <div className="min-w-0 flex-1 cursor-pointer" onClick={() => !anyBusy && toggleOne(t.id)}>
+                    <div className={`min-w-0 flex-1 ${selectMode ? 'cursor-pointer' : ''}`} onClick={() => selectMode && !anyBusy && toggleOne(t.id)}>
                       <p className="text-[14px] font-semibold text-ink break-words">{t.title}</p>
                       <p className="text-[12.5px] text-ink-3">
                         {p ? p.title : isPrivate(t) ? 'งานส่วนตัว' : 'งานเดี่ยว'} · ลบโดย {by ? displayName(by) : '—'}
