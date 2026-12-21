@@ -49,12 +49,13 @@ import Tooltip from './Tooltip';
 //    + All Files table right below on the same page (standalone tasks, non-project files, personal files, and project files).
 //  · Simple optional filter pills: ทั้งหมด · ของฉัน · แชร์กับฉัน.
 //  · Creating/uploading outside a folder defaults to "ไม่ผูกโครงการ" so non-project work is effortless, with optional project picker.
-type DriveFilter = 'all' | 'mine' | 'shared';
+type DriveFilter = 'all' | 'mine' | 'shared' | 'recent';
 
 const DRIVE_FILTERS: { value: DriveFilter; label: string }[] = [
   { value: 'all', label: 'ทั้งหมด' },
   { value: 'mine', label: 'ของฉัน' },
   { value: 'shared', label: 'แชร์กับฉัน' },
+  { value: 'recent', label: 'ล่าสุด' },
 ];
 
 const FILES_PAGE_SIZE = 10;
@@ -1005,7 +1006,16 @@ export default function DocVault({
       };
     }
 
-    // Home root view:
+    // "ล่าสุด" tab explicitly flattens all files across folders sorted newest-first
+    if (driveFilter === 'recent') {
+      return {
+        shownFolders: [],
+        shownFiles: sortDocs(documents.filter((d) => d.kind !== 'folder')),
+      };
+    }
+
+    // Home root view: folders on top, and ONLY loose/non-folder files below (e.g. งานเดี่ยว & root uploads) —
+    // files already inside a folder stay neatly inside their folder!
     const rootFolders = sortDocs(
       documents.filter((d) => {
         if (d.kind !== 'folder' || d.parentId) return false;
@@ -1020,13 +1030,13 @@ export default function DocVault({
       }),
     );
 
-    const allFiles = sortDocs(
-      documents.filter((d) => d.kind !== 'folder' && matchesFilter(d)),
+    const rootLooseFiles = sortDocs(
+      documents.filter((d) => d.kind !== 'folder' && !d.parentId && !d.projectId && matchesFilter(d)),
     );
 
     return {
       shownFolders: rootFolders,
-      shownFiles: allFiles,
+      shownFiles: rootLooseFiles,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSearching, q, currentFolder, currentProject, documents, driveFilter, sortBy, projectByFolderId]);
@@ -1429,7 +1439,13 @@ export default function DocVault({
           <div className={shownFolders.length > 0 ? 'mt-1 border-t border-line' : ''}>
             <div className="px-4 pt-3.5 pb-2 flex items-center justify-between">
               <h3 className="text-[12px] font-bold uppercase tracking-wider text-ink-3">
-                {isSearching ? `ไฟล์ที่พบ (${shownFiles.length})` : currentFolder ? `ไฟล์ในโฟลเดอร์ (${shownFiles.length})` : `ไฟล์ทั้งหมด (${shownFiles.length})`}
+                {isSearching
+                  ? `ไฟล์ที่พบ (${shownFiles.length})`
+                  : currentFolder
+                    ? `ไฟล์ในโฟลเดอร์ (${shownFiles.length})`
+                    : driveFilter === 'recent'
+                      ? `ไฟล์ล่าสุดทั้งหมด (${shownFiles.length})`
+                      : `ไฟล์นอกโฟลเดอร์ (${shownFiles.length})`}
               </h3>
             </div>
 
