@@ -10,7 +10,7 @@ import { STATUS_DOT, TASK_STATUS_LABEL, TASK_STATUS_COLOR, TASK_SUMMARY_ORDER, T
 import { displayName } from '../../lib/people';
 import { isPastMeeting } from '../../lib/datetime';
 import { ChangeRequest, createProjectFolder, deleteProjectFolder, fetchProjectFolders, renameProjectFolder } from '../../lib/api';
-import { isOwner, resolveValidIds, isProjectDelegate } from '../../lib/ownership';
+import { isOwner, resolveValidIds, isProjectDelegate, isResponsibleForProject } from '../../lib/ownership';
 import EmployeeAvatar from '../EmployeeAvatar';
 import Dropdown from '../Dropdown';
 import Tooltip from '../Tooltip';
@@ -176,7 +176,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
   // the modal itself decides between saving directly and filing a change request.
   const [isAddOwnerOpen, setIsAddOwnerOpen] = useState(false);
   const [taskFilter, setTaskFilter] = useState<TaskFilter>('all');
-  const { handleProjectApproval, setDocCurrentFolderId, currentUser, projectTasks: allTasks, handleClearTaskFolder } = useAppData();
+  const { handleProjectApproval, setDocCurrentFolderId, currentUser, projectTasks: allTasks, handleClearTaskFolder, handleEnsureProjectFolder } = useAppData();
   // red งานค้าง on the งาน / การประชุม tabs — same rules as the sidebar badge (ผู้ใช้ 2569-12-15)
   const tabPending = useMemo<Partial<Record<DetailTab, number>>>(() => {
     const me = currentUser?.id ?? '';
@@ -517,28 +517,27 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
               </button>
             )}
             {/* req 2569-12-03 ข้อ 3: ไป Drive โฟลเดอร์ของโครงการนี้เลย (เฉพาะเมื่อมีโฟลเดอร์และคนนี้เห็นได้) */}
-            {/* 2569-12-08 (ผู้ใช้): shown on every project — no folder yet = the owner/ผู้บริหาร/superadmin's click makes one named after the project. */}
+            {/* 2569-12-21: any project member/owner/executive/superadmin opens the project's Drive folder straight away (auto-created on first open, no confirmation popup). */}
             {(() => {
               const folderSeen = !!row.docFolderId && documents.some((d) => d.id === row.docFolderId);
-              const canMake = !row.docFolderId && (isExecutive || isSuper || isOwner(resolveValidIds(row.ownerEmployeeIds ?? [], employees), currentUserId));
-              const off = !folderSeen && !canMake;
-              const hint = off ? (row.docFolderId ? 'คุณไม่มีสิทธิ์เปิดโฟลเดอร์นี้' : 'ยังไม่มีโฟลเดอร์เอกสาร · เจ้าของโครงการกดสร้างได้') : canMake ? 'สร้างโฟลเดอร์เอกสารของโครงการนี้แล้วเปิด' : undefined;
+              const canOpen = folderSeen || isExecutive || isSuper || isResponsibleForProject(row, currentUserId);
+              const off = !canOpen;
+              const hint = off ? 'เฉพาะสมาชิกในโครงการ' : 'เปิดเอกสารของโครงการนี้ใน Drive';
               const open = async () => {
                 if (folderSeen) { setDocCurrentFolderId(row.docFolderId!); navigate('/docs', { state: { fromProjectId: row.id } }); return; }
-                if (!canMake || makingFolder) return;
+                if (!canOpen || makingFolder) return;
                 setMakingFolder(true);
                 try {
-                  const id = await onCreateFolder(row.title, null, undefined, row.id);
-                  await onUpdateProject({ docFolderId: id });
+                  const id = await handleEnsureProjectFolder(row.id);
                   setDocCurrentFolderId(id); navigate('/docs', { state: { fromProjectId: row.id } });
                 } catch (err) {
-                  setHandoffNotice(err instanceof Error ? err.message : 'สร้างโฟลเดอร์ไม่สำเร็จ');
+                  setHandoffNotice(err instanceof Error ? err.message : 'เปิดโฟลเดอร์เอกสารไม่สำเร็จ');
                 } finally { setMakingFolder(false); }
               };
               return (
                 <button type="button" onClick={open} disabled={off || makingFolder} title={hint}
                   className="inline-flex items-center justify-center gap-1.5 h-10 px-4 max-sm:px-2 rounded-[10px] border border-line-2 bg-white text-ink text-[13.5px] font-semibold hover:bg-soft cursor-pointer disabled:cursor-not-allowed disabled:text-ink-3 disabled:hover:bg-white">
-                  <FolderOpen size={15} className="shrink-0" /> {makingFolder ? <span>กำลังสร้าง…</span> : <><span className="max-sm:hidden">เอกสารโครงการ</span><span className="sm:hidden">เอกสาร</span></>}
+                  <FolderOpen size={15} className="shrink-0" /> {makingFolder ? <span>กำลังเปิด…</span> : <><span className="max-sm:hidden">เอกสารโครงการ</span><span className="sm:hidden">เอกสาร</span></>}
                 </button>
               );
             })()}

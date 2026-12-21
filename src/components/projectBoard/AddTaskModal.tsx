@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { X, Folder, FolderKanban, HardDrive, ListChecks, Users2, Paperclip, Link2, Trash2, Flag, ChevronRight, ChevronLeft, Tag, Send, SquareCheck } from 'lucide-react';
+import { X, Folder, FolderKanban, ListChecks, Users2, Paperclip, Link2, Trash2, Flag, ChevronRight, ChevronLeft, Tag, Send, SquareCheck } from 'lucide-react';
 import { Employee, LinkedDoc, Meeting } from '../../types';
 import ThaiTimePicker, { addMinutesToTime, minutesBetween } from '../ThaiTimePicker';
 import { RepeatPicker, ReminderPicker, OnceOrRepeat, RepeatState, NO_REPEAT, ruleOf } from './MeetingRepeat';
@@ -947,36 +947,6 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                               ]}
                             />
                           </div>
-                        )}
-
-                        {!isEditing && !standalone && (
-                        <div>
-                          <label className="flex items-center gap-2 cursor-pointer mb-1">
-                            <input
-                              type="checkbox"
-                              checked={createFolder}
-                              onChange={(e) => {
-                                const checked = e.target.checked;
-                                setCreateFolder(checked);
-                                if (checked && !folderNameTouched) setFolderName(title.trim());
-                              }}
-                              className="rounded border-[#E5E5E5] text-[#0066FF] focus:ring-[#0066FF] cursor-pointer"
-                            />
-                            <HardDrive size={14} className="text-[#6F6F6F]" />
-                            <span className="text-[#272220] font-bold text-[11px]">
-                              {effectiveProjectDocFolderId ? 'สร้างโฟลเดอร์เก็บไฟล์ใน Drive ของโครงการ (ไม่บังคับ)' : 'สร้างโฟลเดอร์เก็บไฟล์ใน "เอกสาร Drive" (ไม่บังคับ)'}
-                            </span>
-                          </label>
-                          {createFolder && (
-                            <input
-                              type="text"
-                              placeholder="ชื่อโฟลเดอร์"
-                              value={folderName}
-                              onChange={(e) => { setFolderName(e.target.value); setFolderNameTouched(true); }}
-                              className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
-                            />
-                          )}
-                        </div>
                         )}
                     </>
                   ) : (

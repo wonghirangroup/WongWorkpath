@@ -104,27 +104,87 @@ documentsRouter.post('/', async (req, res) => {
 
   try {
     const ctx = await loadActorContext(req.actorId!);
+    const [[existingProject]] = projectId
+      ? await pool.query<RowDataPacket[]>('SELECT id, title, doc_folder_id FROM project WHERE id = ?', [projectId])
+      : [[]];
     if (scope === 'โครงการ' && !canAddToProject(ctx, projectId)) {
-      // Kept for older browser tabs: before the project's own folder was created together with the
-      // project (see POST /api/projects), CreateProjectModal created it *before* the project row
-      // existed, tagged with the id it was about to use. A project that doesn't exist yet has no team
-      // to check membership against, so that one case passes; once the row exists the normal
-      // owner/member rule applies.
-      const [[existingProject]] = await pool.query<RowDataPacket[]>('SELECT id FROM project WHERE id = ?', [projectId]);
       if (existingProject) {
         return res.status(403).json({ message: 'เพิ่มเอกสารได้เฉพาะโครงการที่คุณรับผิดชอบ' });
       }
     }
 
-    const id = newId('DOC');
     const now = nowBangkokDateTime();
+    let effectiveParentId: string | null = d.parentId || null;
+    let autoProjectFolder: ReturnType<typeof toLinkedDoc> | undefined;
+
+    if (scope === 'โครงการ' && existingProject) {
+      let rootFolderRow: DocumentRowDb | undefined;
+      if (existingProject.doc_folder_id) {
+        const [[found]] = await pool.query<DocumentRowDb[]>(
+          `SELECT ${SELECT_FIELDS} FROM document WHERE id = ?`,
+          [existingProject.doc_folder_id],
+        );
+        rootFolderRow = found;
+      }
+
+      // Opening "เอกสารโครงการ" on a project without a Drive folder yet: idempotently ensure the project's single root folder.
+      if (d.ensureProjectRoot === true && d.kind === 'folder') {
+        if (rootFolderRow) {
+          return res.status(200).json({ ...toLinkedDoc(rootFolderRow), linkedProjectId: existingProject.id });
+        }
+        const rootId = newId('DOC');
+        const folderName = String(existingProject.title || d.name).trim();
+        await pool.query(
+          `INSERT INTO document
+             (id, name, kind, parent_id, url, file_data_url, file_mime_type, file_size, scope, project_id,
+              task_id, creator_employee_id, version, last_updated, updated_by, history, created_at, updated_at)
+           VALUES (?, ?, 'folder', NULL, NULL, NULL, NULL, NULL, 'โครงการ', ?, NULL, ?, 1, ?, ?, ?, ?, ?)`,
+          [
+            rootId, folderName, existingProject.id, req.actorId, d.lastUpdated || now, d.updatedBy || '',
+            JSON.stringify([{ version: 1, updatedBy: d.updatedBy || '', date: d.lastUpdated || now, note: 'สร้างโฟลเดอร์เอกสารโครงการ' }]),
+            now, now,
+          ],
+        );
+        await pool.query('UPDATE project SET doc_folder_id = ? WHERE id = ?', [rootId, existingProject.id]);
+        const [[createdRoot]] = await pool.query<DocumentRowDb[]>(`SELECT ${SELECT_FIELDS} FROM document WHERE id = ?`, [rootId]);
+        return res.status(201).json({ ...toLinkedDoc(createdRoot), linkedProjectId: existingProject.id });
+      }
+
+      // Any project file/link/subfolder uploaded without an explicit parentId automatically goes inside the project's root folder
+      // (creating that root folder on the fly if the project didn't have one yet), so project files never land loose at Drive root.
+      if (!effectiveParentId) {
+        if (rootFolderRow) {
+          effectiveParentId = rootFolderRow.id;
+        } else {
+          const rootId = newId('DOC');
+          const folderName = String(existingProject.title || 'เอกสารโครงการ').trim();
+          await pool.query(
+            `INSERT INTO document
+               (id, name, kind, parent_id, url, file_data_url, file_mime_type, file_size, scope, project_id,
+                task_id, creator_employee_id, version, last_updated, updated_by, history, created_at, updated_at)
+             VALUES (?, ?, 'folder', NULL, NULL, NULL, NULL, NULL, 'โครงการ', ?, NULL, ?, 1, ?, ?, ?, ?, ?)`,
+            [
+              rootId, folderName, existingProject.id, req.actorId, now, d.updatedBy || '',
+              JSON.stringify([{ version: 1, updatedBy: d.updatedBy || '', date: now, note: 'สร้างโฟลเดอร์เอกสารโครงการอัตโนมัติ' }]),
+              now, now,
+            ],
+          );
+          await pool.query('UPDATE project SET doc_folder_id = ? WHERE id = ?', [rootId, existingProject.id]);
+          const [[createdRoot]] = await pool.query<DocumentRowDb[]>(`SELECT ${SELECT_FIELDS} FROM document WHERE id = ?`, [rootId]);
+          if (createdRoot) autoProjectFolder = toLinkedDoc(createdRoot);
+          effectiveParentId = rootId;
+        }
+      }
+    }
+
+    const id = newId('DOC');
     await pool.query(
       `INSERT INTO document
          (id, name, kind, parent_id, url, file_data_url, file_mime_type, file_size, scope, project_id,
           task_id, creator_employee_id, version, last_updated, updated_by, history, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        id, d.name.trim(), d.kind, d.parentId || null, d.url || null, d.fileDataUrl || null,
+        id, d.name.trim(), d.kind, effectiveParentId, d.url || null, d.fileDataUrl || null,
         d.fileMimeType || null, d.fileSize ?? null, scope, projectId, d.taskId || null,
         req.actorId, d.version ?? 1, d.lastUpdated || now, d.updatedBy || '',
         Array.isArray(d.history) ? JSON.stringify(d.history) : null, now, now,
@@ -132,7 +192,7 @@ documentsRouter.post('/', async (req, res) => {
     );
 
     const [[row]] = await pool.query<DocumentRowDb[]>(`SELECT ${SELECT_FIELDS} FROM document WHERE id = ?`, [id]);
-    res.status(201).json(toLinkedDoc(row));
+    res.status(201).json({ ...toLinkedDoc(row), ...(autoProjectFolder ? { autoProjectFolder } : {}) });
   } catch (err) {
     console.error('POST /api/documents failed:', err);
     res.status(500).json(SERVER_ERROR);

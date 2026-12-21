@@ -4,69 +4,69 @@ import { AnimatePresence, motion } from 'motion/react';
 import { TabFade } from './Motion';
 import { useNavigate } from 'react-router-dom';
 import { LinkedDoc } from '../types';
-import { nowTimestamp } from '../lib/datetime';
+import { nowTimestamp, formatThaiDateTimeShort } from '../lib/datetime';
 import { getDepartmentTagClass } from '../lib/departmentColors';
-import { BTN, BTN_PRI, BTN_SM, CARD, LINK } from './ui/wp';
+import { BTN_PRI, BTN_SM, CARD } from './ui/wp';
 import { useAppData } from '../context/AppDataContext';
+import { isResponsibleForProject } from '../lib/ownership';
+import { canSeeAllProjects } from '../lib/permissions';
 import { ProjectRow, ProjectTaskItem } from './projectBoard/types';
 import {
-  ChevronLeft, ChevronRight, Plus,
-  Copy,
-  ExternalLink,
-  Link2,
+  ArrowUpRight,
+  Briefcase,
   Check,
+  CheckSquare,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Copy,
+  Download,
+  ExternalLink,
   Folder,
+  FolderOpen,
   FolderPlus,
+  Link2,
+  Lock,
+  MoreHorizontal,
+  Plus,
+  Printer,
+  Search,
+  Trash2,
   Upload,
-  File as FileIcon,
-  FileText,
-  FileSpreadsheet,
-  Image as ImageIcon,
-  Monitor,
-  Archive,
+  Users,
+  X,
   ZoomIn,
   ZoomOut,
-  Printer,
-  Download,
-  ChevronDown,
-  
-  
-  MoreHorizontal,
-  Trash2,
-  CheckSquare,
-  X,
-  Search,
-  HardDrive,
-  
-  User as UserIcon,
-  Users,
-  Briefcase
 } from 'lucide-react';
 import PageFooter from './PageFooter';
 import { MAX_FILE_BYTES, formatFileSize, getFileExtension, getItemVisual, readFileAsDataUrl, suggestLinkName } from '../lib/docFiles';
 export { MAX_FILE_BYTES, formatFileSize, getFileExtension, getItemVisual, readFileAsDataUrl, suggestLinkName };
 import EmployeeAvatar from './EmployeeAvatar';
-import { formatThaiDateTimeShort } from '../lib/datetime';
-
-type DriveTab = 'all' | 'mine' | 'shared' | 'project';
-const FOLDERS_PER_GROUP = 8;
-const DRIVE_TABS: { value: DriveTab; label: string; icon: typeof HardDrive }[] = [
-  { value: 'all', label: 'ทั้งหมด', icon: HardDrive },
-  { value: 'mine', label: 'ของฉัน', icon: UserIcon },
-  { value: 'shared', label: 'แชร์กับฉัน', icon: Users },
-  { value: 'project', label: 'ตามโครงการ', icon: Briefcase },
-];
-const FILES_PAGE_SIZE = 5;
 import Dropdown from './Dropdown';
 import { useEscapeToClose } from '../lib/useEscapeToClose';
 import { setHeaderBackOverride } from '../lib/headerBack';
 import { useConfirm } from '../context/ConfirmContext';
-import firstCreateDocIcon from '../../images/frist create doc icon.png';
 import editIcon from '../../images/icon menu/edit.png';
 import deleteIcon from '../../images/icon menu/delete.png';
 import Tooltip from './Tooltip';
 
-interface DocVaultProps {
+// Google-Drive-inspired layout (2569-12-21):
+//  1. โครงการ     — 1 shared drive per project; empty projects stay tucked away until first used
+//  2. ไดรฟ์ของฉัน  — strictly personal folders & files (seen only by me)
+//  3. แชร์กับฉัน   — files from standalone/delegated tasks & meetings outside projects
+//  4. ล่าสุด       — chronological feed across everything I can access, with clickable location pills
+type DriveTab = 'projects' | 'mine' | 'shared' | 'recent';
+
+const DRIVE_TABS: { value: DriveTab; label: string; icon: typeof Briefcase }[] = [
+  { value: 'projects', label: 'โครงการ', icon: Briefcase },
+  { value: 'mine', label: 'ไดรฟ์ของฉัน', icon: Lock },
+  { value: 'shared', label: 'แชร์กับฉัน', icon: Users },
+  { value: 'recent', label: 'ล่าสุด', icon: Clock },
+];
+
+const FILES_PAGE_SIZE = 10;
+
+export interface DocVaultProps {
   documents: LinkedDoc[];
   currentUserId: string;
   currentUserName: string;
@@ -74,8 +74,6 @@ interface DocVaultProps {
   onEditDocument: (docId: string, updates: { name: string; url?: string; scope: LinkedDoc['scope']; projectId?: string }) => Promise<void>;
   onDeleteDocument: (docId: string) => Promise<void>;
   onMoveDocument: (docId: string, newParentId: string) => Promise<void>;
-  // Lifted to AppDataContext (not local state) so AppLayout can render the current folder as a
-  // breadcrumb title in the shared Header, and navigate it from there too.
   currentFolderId: string | null;
   setCurrentFolderId: (id: string | null) => void;
   initialSelectedDocId?: string;
@@ -84,21 +82,14 @@ interface DocVaultProps {
 const SORT_OPTIONS: { value: 'latest' | 'oldest' | 'az'; label: string }[] = [
   { value: 'latest', label: 'ล่าสุด' },
   { value: 'oldest', label: 'เก่าสุด' },
-  { value: 'az', label: 'ชื่อ A-Z' }
+  { value: 'az', label: 'ชื่อ A-Z' },
 ];
 
-// Reuses the department-tag hash palette for a project's own tag — it colors any string
-// consistently and distinctly, department name or project title alike.
-const getProjectTagClass = (projectTitle?: string) => (projectTitle ? getDepartmentTagClass(projectTitle) : 'text-[#0066FF] bg-[#E8F1FF]');
+const getProjectTagClass = (projectTitle?: string) =>
+  projectTitle ? getDepartmentTagClass(projectTitle) : 'text-[#0066FF] bg-[#E8F1FF]';
 
-// A folder/file/link's project (and, if it's specifically a task's own folder or lives inside
-// one, its task) is never stored directly on most docs — it's derived by walking up the
-// parentId chain until either a task-tagged folder (LinkedDoc.taskId, set only by AddTaskModal's
-// "create folder" checkbox) or a project's own root folder (ProjectRow.docFolderId) turns up.
-// This is what lets a plain file dropped inside a project's Drive folder inherit the same tag
-// without ever having to write anything onto that file itself.
 interface DocOwnership {
-  project: ProjectRow;
+  project?: ProjectRow;
   task?: ProjectTaskItem;
 }
 
@@ -107,28 +98,26 @@ function resolveDocOwnership(
   docsById: Map<string, LinkedDoc>,
   projectByFolderId: Map<string, ProjectRow>,
   projectById: Map<string, ProjectRow>,
-  taskById: Map<string, ProjectTaskItem>
-): DocOwnership | null {
+  taskById: Map<string, ProjectTaskItem>,
+): DocOwnership {
   let current: LinkedDoc | undefined = doc;
   let task: ProjectTaskItem | undefined;
+  let project: ProjectRow | undefined = doc.projectId ? projectById.get(doc.projectId) : undefined;
   const visited = new Set<string>();
   while (current && !visited.has(current.id)) {
     visited.add(current.id);
     if (!task && current.taskId) task = taskById.get(current.taskId);
-    const project = projectByFolderId.get(current.id);
-    if (project) return { project, task };
+    if (!project) {
+      project = projectByFolderId.get(current.id) ?? (current.projectId ? projectById.get(current.projectId) : undefined);
+    }
     current = current.parentId ? docsById.get(current.parentId) : undefined;
   }
-  if (task) {
-    const project = projectById.get(task.projectId);
-    if (project) return { project, task };
+  if (!project && task?.projectId) {
+    project = projectById.get(task.projectId);
   }
-  return null;
+  return { project, task };
 }
 
-// Same silent auto-rename convention as CredentialVault's getUniqueLabel (and the project
-// module's getUniqueTitle) — a collision within the same folder never blocks the save, it just
-// gets a numeric suffix appended and the user is told so.
 function getUniqueDocName(desiredName: string, existingNames: string[]): string {
   const trimmed = desiredName.trim();
   if (!trimmed) return trimmed;
@@ -139,12 +128,15 @@ function getUniqueDocName(desiredName: string, existingNames: string[]): string 
   return `${trimmed}${suffix}`;
 }
 
-// Formats "2026-06-22 11:15" as the Thai short date "22/6/2569" (Buddhist Era year)
-// Per-card "..." menu — portals to document.body (positioned from the trigger button's own rect)
-// so it floats above the page instead of getting clipped by the table's horizontal-scroll wrapper.
-// Each action is only rendered when its handler is supplied, so folder/file/link cards each show
-// only the actions that make sense for that kind.
-function DocCardMenu({ onOpenFolder, onEdit, onOpenFile, onOpenLink, onCopyLink, onDelete, copied }: {
+function DocCardMenu({
+  onOpenFolder,
+  onEdit,
+  onOpenFile,
+  onOpenLink,
+  onCopyLink,
+  onDelete,
+  copied,
+}: {
   onOpenFolder?: () => void;
   onEdit?: () => void;
   onOpenFile?: () => void;
@@ -181,8 +173,9 @@ function DocCardMenu({ onOpenFolder, onEdit, onOpenFile, onOpenLink, onCopyLink,
       <Tooltip content="ตัวเลือกเพิ่มเติม">
         <button
           ref={buttonRef}
+          type="button"
           onClick={() => (isOpen ? setIsOpen(false) : openMenu())}
-          className="p-1.5 rounded-lg hover:bg-slate-50 cursor-pointer"
+          className="p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"
           aria-label="ตัวเลือกเพิ่มเติม"
         >
           <MoreHorizontal size={18} className="text-slate-500" />
@@ -202,6 +195,7 @@ function DocCardMenu({ onOpenFolder, onEdit, onOpenFile, onOpenLink, onCopyLink,
             >
               {onOpenFolder && (
                 <button
+                  type="button"
                   onClick={() => { setIsOpen(false); onOpenFolder(); }}
                   className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
@@ -210,22 +204,25 @@ function DocCardMenu({ onOpenFolder, onEdit, onOpenFile, onOpenLink, onCopyLink,
               )}
               {onEdit && (
                 <button
+                  type="button"
                   onClick={() => { setIsOpen(false); onEdit(); }}
                   className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
-                  <img src={editIcon} alt="" className="w-4 h-4" /> แก้ไข
+                  <img src={editIcon} alt="" className="w-4 h-4" /> เปลี่ยนชื่อ{onCopyLink ? ' / ลิงก์' : ''}
                 </button>
               )}
               {onOpenFile && (
                 <button
+                  type="button"
                   onClick={() => { setIsOpen(false); onOpenFile(); }}
                   className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
-                  <ExternalLink size={15} /> เปิด/ดาวน์โหลด
+                  <ExternalLink size={15} /> ดาวน์โหลด
                 </button>
               )}
               {onOpenLink && (
                 <button
+                  type="button"
                   onClick={() => { setIsOpen(false); onOpenLink(); }}
                   className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
@@ -234,6 +231,7 @@ function DocCardMenu({ onOpenFolder, onEdit, onOpenFile, onOpenLink, onCopyLink,
               )}
               {onCopyLink && (
                 <button
+                  type="button"
                   onClick={() => { setIsOpen(false); onCopyLink(); }}
                   className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
@@ -244,6 +242,7 @@ function DocCardMenu({ onOpenFolder, onEdit, onOpenFile, onOpenLink, onCopyLink,
                 <>
                   <div className="my-1 border-t border-slate-100" />
                   <button
+                    type="button"
                     onClick={() => { setIsOpen(false); onDelete(); }}
                     className="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-600 hover:bg-red-50 cursor-pointer"
                   >
@@ -254,7 +253,7 @@ function DocCardMenu({ onOpenFolder, onEdit, onOpenFile, onOpenLink, onCopyLink,
             </motion.div>
           )}
         </AnimatePresence>,
-        document.body
+        document.body,
       )}
     </div>
   );
@@ -270,21 +269,36 @@ export default function DocVault({
   onMoveDocument,
   currentFolderId,
   setCurrentFolderId,
-  initialSelectedDocId
+  initialSelectedDocId,
 }: DocVaultProps) {
-  const { projects, projectTasks, setTaskSelectedProjectId, employees, currentUser } = useAppData();
-  // Only the uploader edits/moves/deletes an item (ผู้ใช้ 14 ธ.ค. 2569) · Super Admin too for project files.
-  const canWrite = (doc: LinkedDoc) => doc.creatorEmployeeId === currentUserId || Boolean(doc.projectId && currentUser?.accountType === 'superadmin');
-  // Where a file belongs, for the "โครงการ" column: its project · the งานเดี่ยว it was attached/sent with (shared
-  // with the people on that task — not a personal file) · ส่วนตัว only when it really is personal.
-  const whereOf = (doc: LinkedDoc, projectTitle?: string) => {
-    if (projectTitle) return projectTitle;
-    if (doc.scope !== 'ส่วนตัว' && doc.taskId) {
-      const t = projectTasks.find((x) => x.id === doc.taskId);
-      return t ? `งานเดี่ยว: ${t.title}` : 'งานเดี่ยว';
-    }
-    return 'ส่วนตัว';
-  };
+  const { projects, projectTasks, setTaskSelectedProjectId, employees, currentUser, handleEnsureProjectFolder } = useAppData();
+  const isSuperadmin = currentUser?.accountType === 'superadmin';
+  const isExecutive = currentUser ? canSeeAllProjects(currentUser) : false;
+
+  const docsById = useMemo(() => new Map(documents.map((d) => [d.id, d])), [documents]);
+  const projectByFolderId = useMemo(
+    () => new Map(projects.filter((p) => p.docFolderId).map((p) => [p.docFolderId as string, p])),
+    [projects],
+  );
+  const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+  const taskById = useMemo(() => new Map(projectTasks.map((t) => [t.id, t])), [projectTasks]);
+  const employeeById = useMemo(() => new Map(employees.map((e) => [e.id, e])), [employees]);
+  const employeeByName = useMemo(() => {
+    const map = new Map<string, (typeof employees)[number]>();
+    employees.forEach((e) => {
+      map.set(e.name, e);
+      if (e.nickname) map.set(e.nickname, e);
+    });
+    return map;
+  }, [employees]);
+
+  const isProjectRootFolder = (doc: LinkedDoc) => doc.kind === 'folder' && projectByFolderId.has(doc.id);
+  const canWrite = (doc: LinkedDoc) =>
+    !isProjectRootFolder(doc) && (doc.creatorEmployeeId === currentUserId || Boolean(doc.projectId && isSuperadmin));
+
+  const getOwnership = (doc: LinkedDoc) =>
+    resolveDocOwnership(doc, docsById, projectByFolderId, projectById, taskById);
+
   const confirm = useConfirm();
   const navigate = useNavigate();
   const goToProject = (projectId: string) => {
@@ -292,33 +306,29 @@ export default function DocVault({
     navigate('/tasks');
   };
 
-  const docsById = useMemo(() => new Map(documents.map((d) => [d.id, d])), [documents]);
-  const projectByFolderId = useMemo(
-    () => new Map(projects.filter((p) => p.docFolderId).map((p) => [p.docFolderId as string, p])),
-    [projects]
-  );
-  const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
-  const taskById = useMemo(() => new Map(projectTasks.map((t) => [t.id, t])), [projectTasks]);
-  const getOwnership = (doc: LinkedDoc) => resolveDocOwnership(doc, docsById, projectByFolderId, projectById, taskById);
-
-  // The scope='โครงการ' tag already names the project for anything explicitly tagged that way —
-  // showing the exact same project name again via this folder-derived ownership line right
-  // underneath it (as happens for a project's own root Drive folder, which is both explicitly
-  // tagged AND resolves to itself) is pure duplication. Only worth showing when it says something
-  // the tag doesn't already: which task specifically owns it, or a different project (e.g. an
-  // item nested inside a project's folder despite carrying its own separate/no tag).
-
+  const [driveTab, setDriveTab] = useState<DriveTab>('projects');
   const [searchTerm, setSearchTerm] = useState('');
-  const [folderGroupOpen, setFolderGroupOpen] = useState<Record<string, boolean>>({});
-  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
-  const [driveTab, setDriveTab] = useState<DriveTab>('all');
-  // Single click on a folder card selects it (files card + right panel follow); double click opens it.
-  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
-  const [filesPage, setFilesPage] = useState(1);
-  useEffect(() => { setSelectedFolderId(null); setFilesPage(1); }, [currentFolderId]);
   const [sortBy, setSortBy] = useState<'latest' | 'oldest' | 'az'>('latest');
-  const [isSortOpen, setIsSortOpen] = useState(false);
-  const sortRef = useRef<HTMLDivElement>(null);
+  const [filesPage, setFilesPage] = useState(1);
+  const [showEmptyProjects, setShowEmptyProjects] = useState(false);
+  const [showDoneProjects, setShowDoneProjects] = useState(false);
+  const [openingProjectId, setOpeningProjectId] = useState<string | null>(null);
+
+  const currentFolder = currentFolderId ? docsById.get(currentFolderId) : undefined;
+  const currentOwnership = currentFolder ? getOwnership(currentFolder) : undefined;
+  const currentProject = currentOwnership?.project;
+
+  // Keep the active tab aligned when jumping into a folder (e.g. from ProjectDetail's "เอกสารโครงการ").
+  useEffect(() => {
+    setFilesPage(1);
+    if (!currentFolder) return;
+    if (currentFolder.scope === 'โครงการ' || currentProject) {
+      setDriveTab('projects');
+    } else {
+      setDriveTab('mine');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentFolderId]);
 
   const goToFolder = (folderId: string | null) => {
     setCurrentFolderId(folderId);
@@ -327,44 +337,81 @@ export default function DocVault({
     setSelectedIds(new Set());
   };
 
-  // Multi-select — a dedicated "เลือกหลายรายการ" toggle turns on selection mode (checkboxes appear
-  // on every item, not just on hover), letting several items be deleted together instead of one at
-  // a time. Both turn off/clear whenever the folder changes (see goToFolder above) so a selection
-  // never silently carries over into a different folder's contents.
+  // Multi-level breadcrumb chain from root → currentFolder
+  const breadcrumbChain = useMemo(() => {
+    if (!currentFolder) return [];
+    const chain: LinkedDoc[] = [];
+    let cur: LinkedDoc | undefined = currentFolder;
+    const seen = new Set<string>();
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      chain.unshift(cur);
+      cur = cur.parentId ? docsById.get(cur.parentId) : undefined;
+    }
+    return chain;
+  }, [currentFolder, docsById]);
+
+  // Mobile header back button override inside folders
+  const parentOfOpen = currentFolder ? (currentFolder.parentId ?? null) : undefined;
+  useEffect(() => {
+    if (parentOfOpen === undefined) return;
+    const parent = parentOfOpen ? docsById.get(parentOfOpen) : undefined;
+    setHeaderBackOverride({
+      label: parent ? `กลับไป ${parent.name}` : 'กลับไปเอกสาร Drive',
+      onBack: () => goToFolder(parentOfOpen),
+    });
+    return () => setHeaderBackOverride(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [parentOfOpen, currentFolderId]);
+
+  // Multi-select
   const [selectionModeOn, setSelectionModeOn] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const toggleSelected = (id: string) =>
-    canWrite(documents.find((d) => d.id === id) ?? ({} as LinkedDoc)) && setSelectedIds((prev) => {
+  const toggleSelected = (id: string) => {
+    const doc = docsById.get(id);
+    if (!doc || !canWrite(doc)) return;
+    setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
+  };
   const exitSelectionMode = () => {
     setSelectionModeOn(false);
     setSelectedIds(new Set());
   };
 
-  // Drag-and-drop: any item can be dragged onto a folder card/row to move it inside that folder.
-  // dragOverFolderId only drives the drop-target highlight; the actual cycle/no-op guard lives
-  // in AppDataContext's handleMoveDocument.
+  // Drag & drop (internal item move + native OS file drop)
   const [draggedDocId, setDraggedDocId] = useState<string | null>(null);
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
+  const [isFileDragActive, setIsFileDragActive] = useState(false);
+  const [dropUploadError, setDropUploadError] = useState('');
+  const fileDragCounter = useRef(0);
+
+  const [actionToast, setActionToast] = useState<string | null>(null);
+  const showActionToast = (message: string) => {
+    setActionToast(message);
+    setTimeout(() => setActionToast((cur) => (cur === message ? null : cur)), 3000);
+  };
+
+  const nowStamp = () => nowTimestamp();
 
   const handleDragStart = (e: React.DragEvent, doc: LinkedDoc) => {
-    if (!canWrite(doc)) { e.preventDefault(); return; }
+    if (!canWrite(doc)) {
+      e.preventDefault();
+      return;
+    }
     setDraggedDocId(doc.id);
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', doc.id);
   };
-
   const handleDragEnd = () => {
     setDraggedDocId(null);
     setDragOverFolderId(null);
   };
-
   const isValidDropTarget = (folder: LinkedDoc) =>
-    folder.kind === 'folder' && !!draggedDocId && draggedDocId !== folder.id;
+    folder.kind === 'folder' && Boolean(draggedDocId) && draggedDocId !== folder.id;
 
   const handleFolderDragOver = (e: React.DragEvent, folder: LinkedDoc) => {
     const isOsFileDrag = e.dataTransfer.types.includes('Files');
@@ -373,49 +420,14 @@ export default function DocVault({
     e.dataTransfer.dropEffect = isOsFileDrag ? 'copy' : 'move';
     setDragOverFolderId(folder.id);
   };
-
   const handleFolderDragLeave = (folder: LinkedDoc) => {
     setDragOverFolderId((prev) => (prev === folder.id ? null : prev));
   };
 
-  const handleFolderDrop = async (e: React.DragEvent, folder: LinkedDoc) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setDragOverFolderId(null);
-    if (e.dataTransfer.types.includes('Files') && e.dataTransfer.files.length > 0) {
-      uploadFilesToFolder(Array.from(e.dataTransfer.files), folder.id);
-      return;
-    }
-    if (draggedDocId && isValidDropTarget(folder)) {
-      const movingId = draggedDocId;
-      const movedDoc = documents.find((d) => d.id === movingId);
-      // Moving a document changes where it lives, so a drop asks first (the drag state is cleared
-      // up front so the row stops looking "held" while the popup is open).
-      setDraggedDocId(null);
-      const confirmed = await confirm({
-        title: 'ยืนยันการย้าย?',
-        message: movedDoc ? `ย้าย "${movedDoc.name}" ไปที่ "${folder.name}"` : `ย้ายรายการไปที่ "${folder.name}"`,
-        confirmLabel: 'ย้าย',
-      });
-      if (!confirmed) return;
-      onMoveDocument(movingId, folder.id);
-      // Every other mutation in this file confirms itself with a toast — a drag-drop move stayed
-      // silent, which read as "did that actually work?" since nothing else visibly changes at the
-      // drop target (the item just vanishes from view into the folder).
-      showActionToast(movedDoc ? `ย้าย "${movedDoc.name}" ไปที่ "${folder.name}" แล้ว` : 'ย้ายรายการสำเร็จแล้ว');
-    }
-    setDraggedDocId(null);
-  };
-
-  // Native OS drag-and-drop (files dragged in from Windows File Explorer etc.) — separate from
-  // the internal item-move drag above, distinguished via dataTransfer.types including 'Files'.
-  // A dragenter/dragleave counter is needed (not a plain boolean) since those events fire on
-  // every child element the cursor crosses, not just the wrapper itself.
-  const [isFileDragActive, setIsFileDragActive] = useState(false);
-  const [dropUploadError, setDropUploadError] = useState('');
-  const fileDragCounter = useRef(0);
-
-  const uploadFilesToFolder = async (files: globalThis.File[], targetFolderId: string | null) => {
+  const uploadFilesToTarget = async (
+    files: globalThis.File[],
+    target: { parentId: string | null; scope: LinkedDoc['scope']; projectId?: string },
+  ) => {
     const oversized: string[] = [];
     const valid = files.filter((file) => {
       if (file.size > MAX_FILE_BYTES) {
@@ -425,42 +437,61 @@ export default function DocVault({
       return true;
     });
 
-    // Dropped files inherit the target folder's scope/project, same as files added through the
-    // create modal — the folder already establishes "this is a project/personal space".
-    const targetFolder = documents.find(d => d.id === targetFolderId);
-    const scope: LinkedDoc['scope'] = targetFolderId ? (targetFolder?.scope ?? 'ส่วนตัว') : 'ส่วนตัว';
-    const projectId = targetFolderId ? targetFolder?.projectId : undefined;
-    if (targetFolderId === currentFolderId) {
-    }
-
-    for (let i = 0; i < valid.length; i++) {
-      const file = valid[i];
+    for (const file of valid) {
       const dataUrl = await readFileAsDataUrl(file);
       const date = nowStamp();
-      const newDoc: Omit<LinkedDoc, 'id'> = {
+      await onAddDocument({
         name: file.name.replace(/\.[^.]+$/, '') || file.name,
         kind: 'file',
-        parentId: targetFolderId,
+        parentId: target.parentId,
         fileDataUrl: dataUrl,
         fileMimeType: file.type || 'application/octet-stream',
         fileSize: file.size,
-        scope,
-        projectId,
+        scope: target.scope,
+        projectId: target.projectId,
         creatorEmployeeId: currentUserId,
         version: 1,
         lastUpdated: date,
         updatedBy: currentUserName,
-        history: [{ version: 1, updatedBy: currentUserName, date, note: 'อัปโหลดไฟล์ครั้งแรก' }]
-      };
-      onAddDocument(newDoc);
+        history: [{ version: 1, updatedBy: currentUserName, date, note: 'อัปโหลดไฟล์ครั้งแรก' }],
+      });
     }
 
     if (oversized.length > 0) {
       setDropUploadError(`ไฟล์ใหญ่เกิน ${formatFileSize(MAX_FILE_BYTES)} ถูกข้าม: ${oversized.join(', ')}`);
       setTimeout(() => setDropUploadError(''), 5000);
     } else if (valid.length > 0) {
-      showActionToast('บันทึกรายการสำเร็จแล้ว');
+      showActionToast(`อัปโหลด ${valid.length} ไฟล์แล้ว`);
     }
+  };
+
+  const handleFolderDrop = async (e: React.DragEvent, folder: LinkedDoc) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragOverFolderId(null);
+    const folderOwn = getOwnership(folder);
+    if (e.dataTransfer.types.includes('Files') && e.dataTransfer.files.length > 0) {
+      await uploadFilesToTarget(Array.from(e.dataTransfer.files), {
+        parentId: folder.id,
+        scope: folder.scope,
+        projectId: folderOwn.project?.id ?? folder.projectId,
+      });
+      return;
+    }
+    if (draggedDocId && isValidDropTarget(folder)) {
+      const movingId = draggedDocId;
+      const movedDoc = docsById.get(movingId);
+      setDraggedDocId(null);
+      const confirmed = await confirm({
+        title: 'ยืนยันการย้าย?',
+        message: movedDoc ? `ย้าย "${movedDoc.name}" ไปที่ "${folder.name}"` : `ย้ายรายการไปที่ "${folder.name}"`,
+        confirmLabel: 'ย้าย',
+      });
+      if (!confirmed) return;
+      await onMoveDocument(movingId, folder.id);
+      showActionToast(movedDoc ? `ย้าย "${movedDoc.name}" ไปที่ "${folder.name}" แล้ว` : 'ย้ายรายการสำเร็จแล้ว');
+    }
+    setDraggedDocId(null);
   };
 
   const handleWorkspaceDragEnter = (e: React.DragEvent) => {
@@ -469,33 +500,43 @@ export default function DocVault({
     fileDragCounter.current += 1;
     setIsFileDragActive(true);
   };
-
   const handleWorkspaceDragOver = (e: React.DragEvent) => {
     if (!e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
   };
-
   const handleWorkspaceDragLeave = (e: React.DragEvent) => {
     if (!e.dataTransfer.types.includes('Files')) return;
     fileDragCounter.current = Math.max(0, fileDragCounter.current - 1);
     if (fileDragCounter.current === 0) setIsFileDragActive(false);
   };
-
-  const handleWorkspaceDrop = (e: React.DragEvent) => {
+  const handleWorkspaceDrop = async (e: React.DragEvent) => {
     if (!e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
     fileDragCounter.current = 0;
     setIsFileDragActive(false);
-    if (e.dataTransfer.files.length > 0) uploadFilesToFolder(Array.from(e.dataTransfer.files), currentFolderId);
+    if (e.dataTransfer.files.length === 0) return;
+
+    if (currentFolder) {
+      await uploadFilesToTarget(Array.from(e.dataTransfer.files), {
+        parentId: currentFolder.id,
+        scope: currentFolder.scope,
+        projectId: currentProject?.id ?? currentFolder.projectId,
+      });
+    } else if (driveTab === 'projects') {
+      // At the project list root without an open project, prompt through the upload modal so user picks which project.
+      const first = e.dataTransfer.files[0];
+      openAddMode('file');
+      handleFilePicked(first);
+    } else {
+      await uploadFilesToTarget(Array.from(e.dataTransfer.files), {
+        parentId: null,
+        scope: 'ส่วนตัว',
+      });
+    }
   };
 
-  // Quick state to notify link copy
   const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  // Click-to-mark a single card/row (purely visual — a persistent "hover-look" pin, not a
-  // multi-select). Clicking a marked card/row again, or any interactive control inside one,
-  // doesn't unmark it — only clicking outside every card/row does, via data-markable-id below.
   const [markedDocId, setMarkedDocId] = useState<string | null>(null);
   useEffect(() => {
     if (!markedDocId) return;
@@ -507,17 +548,13 @@ export default function DocVault({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [markedDocId]);
 
-  // "+ เพิ่มใหม่" split button — choosing an option opens the matching lightweight form below the toolbar
+  // "+ ใหม่" menu & create modal
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [addMode, setAddMode] = useState<'folder' | 'file' | 'link' | null>(null);
   const addMenuRef = useRef<HTMLDivElement>(null);
 
-  // Right-click on blank canvas (Google-Drive-style) — a second, independent entry point to the
-  // same create options. Kept entirely separate from addMenuOpen/addMenuRef above: this one is
-  // positioned at the cursor, not anchored to the "+ สร้าง / อัปโหลด" button.
   const [bgContextMenu, setBgContextMenu] = useState<{ x: number; y: number } | null>(null);
   const bgContextMenuRef = useRef<HTMLDivElement>(null);
-
   useEffect(() => {
     if (!bgContextMenu) return;
     const close = (e: MouseEvent) => {
@@ -531,81 +568,53 @@ export default function DocVault({
   const openBgContextMenu = (e: React.MouseEvent) => {
     if (e.target !== e.currentTarget) return;
     e.preventDefault();
-    const MENU_W = 192; // w-48
-    const MENU_H = 124; // 3 options + padding
-    const x = Math.min(e.clientX, window.innerWidth - MENU_W - 8);
-    const y = Math.min(e.clientY, window.innerHeight - MENU_H - 8);
+    const x = Math.min(e.clientX, window.innerWidth - 200);
+    const y = Math.min(e.clientY, window.innerHeight - 132);
     setBgContextMenu({ x, y });
   };
 
+  // Accessible projects for this user (active first)
+  const accessibleProjects = useMemo(
+    () =>
+      projects.filter(
+        (p) =>
+          p.status !== 'cancelled' &&
+          (isExecutive || isSuperadmin || isResponsibleForProject(p, currentUserId)),
+      ),
+    [projects, isExecutive, isSuperadmin, currentUserId],
+  );
+
   const [newName, setNewName] = useState('');
   const [newUrl, setNewUrl] = useState('');
-  const [newScope, setNewScope] = useState<LinkedDoc['scope']>('ส่วนตัว');
-  const [newProjectId, setNewProjectId] = useState<string>('');
+  const [targetSpace, setTargetSpace] = useState<'personal' | 'project'>('personal');
+  const [targetProjectId, setTargetProjectId] = useState<string>('');
   const [nameTouched, setNameTouched] = useState(false);
   const [createRenameNotice, setCreateRenameNotice] = useState('');
-  const [editRenameNotice, setEditRenameNotice] = useState('');
-
-  // Duplicate names are only disallowed among siblings in the same folder — the same name in a
-  // different folder is fine, same as a real filesystem.
-  const siblingNames = documents.filter((d) => d.parentId === currentFolderId).map((d) => d.name);
-  const handleNameBlur = () => {
-    const unique = getUniqueDocName(newName, siblingNames);
-    if (unique && unique !== newName.trim()) {
-      setNewName(unique);
-      setCreateRenameNotice(`ชื่อนี้ถูกใช้แล้วในโฟลเดอร์นี้ เปลี่ยนเป็น "${unique}" ให้อัตโนมัติ`);
-      setTimeout(() => setCreateRenameNotice(''), 4000);
-    }
-  };
   const [pickedFile, setPickedFile] = useState<globalThis.File | null>(null);
   const [fileError, setFileError] = useState('');
-  const [isSubmittingFile, setIsSubmittingFile] = useState(false);
+  const [isSubmittingCreate, setIsSubmittingCreate] = useState(false);
 
-  // Bottom-right action toast — one shared message slot for every "you just did X" confirmation
-  // (create, edit, delete, open link, copy link) rather than a separate boolean+timeout per case.
-  const [actionToast, setActionToast] = useState<string | null>(null);
-  const showActionToast = (message: string) => {
-    setActionToast(message);
-    setTimeout(() => setActionToast((current) => (current === message ? null : current)), 3000);
-  };
-
-  // Edit modal — rename a folder/file, or rename + change the URL of a link
+  // Edit / Delete / Preview states
   const [editDocId, setEditDocId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editUrl, setEditUrl] = useState('');
-  const [editScope, setEditScope] = useState<LinkedDoc['scope']>('ส่วนตัว');
-  const [editProjectId, setEditProjectId] = useState<string>('');
-
-  // Delete confirmation modal
+  const [editRenameNotice, setEditRenameNotice] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string; hasChildren: boolean } | null>(null);
-  useEscapeToClose(Boolean(deleteTarget), () => setDeleteTarget(null));
-
-  // Bulk delete confirmation — same idea as deleteTarget above, just for every currently-selected id
   const [bulkDeleteConfirmOpen, setBulkDeleteConfirmOpen] = useState(false);
-  useEscapeToClose(bulkDeleteConfirmOpen, () => setBulkDeleteConfirmOpen(false));
-
-  // Preview modal — real in-browser rendering for PDFs (printable) and images, with an
-  // open/download fallback for other file types. Also what a deep-linked doc opens into.
   const [previewDocId, setPreviewDocId] = useState<string | null>(initialSelectedDocId || null);
-  useEscapeToClose(Boolean(previewDocId), () => setPreviewDocId(null));
-  const previewIframeRef = useRef<HTMLIFrameElement>(null);
-  const previewDoc = documents.find(d => d.id === previewDocId);
 
-  // Image zoom in the preview modal — scales up from the "fit to modal" size (1x). The container
-  // switches to scrollable past 1x, and dragging the image pans it (see handlePreviewPanStart)
-  // like a design tool rather than relying on scrollbars alone.
+  useEscapeToClose(Boolean(deleteTarget), () => setDeleteTarget(null));
+  useEscapeToClose(bulkDeleteConfirmOpen, () => setBulkDeleteConfirmOpen(false));
+  useEscapeToClose(Boolean(previewDocId), () => setPreviewDocId(null));
+  useEscapeToClose(addMode !== null, () => closeAddForm());
+
+  const previewDoc = documents.find((d) => d.id === previewDocId);
   const ZOOM_STEPS = [1, 1.5, 2, 2.5, 3, 4, 5];
   const [zoomLevel, setZoomLevel] = useState(1);
   useEffect(() => { setZoomLevel(1); }, [previewDocId]);
   const zoomIn = () => setZoomLevel((z) => ZOOM_STEPS[Math.min(ZOOM_STEPS.indexOf(z) + 1, ZOOM_STEPS.length - 1)]);
   const zoomOut = () => setZoomLevel((z) => ZOOM_STEPS[Math.max(ZOOM_STEPS.indexOf(z) - 1, 0)]);
 
-  // Drag-to-pan the zoomed preview image (Photoshop/Figma-style) — scrolls the container
-  // directly rather than tracking an offset in state, since the container is already the
-  // scrollable element. Distinguishes a genuine drag from a plain click (which still toggles
-  // zoom) by requiring a few pixels of movement before treating it as a pan; justDraggedRef
-  // survives past mouseup (unlike previewPanRef, cleared there) so the click handler that
-  // fires right after can tell "was this a drag" and skip toggling zoom for it.
   const previewPanRef = useRef<{ startX: number; startY: number; scrollLeft: number; scrollTop: number; dragged: boolean } | null>(null);
   const justDraggedRef = useRef(false);
   const handlePreviewPanStart = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -639,13 +648,12 @@ export default function DocVault({
     };
   }, []);
   const handlePreviewImageClick = () => {
-    if (justDraggedRef.current) { justDraggedRef.current = false; return; }
+    if (justDraggedRef.current) {
+      justDraggedRef.current = false;
+      return;
+    }
     setZoomLevel((z) => (z > 1 ? 1 : ZOOM_STEPS[1]));
   };
-
-  // Print just the image (not the whole app chrome) via a throwaway blank tab. Built with DOM
-  // APIs rather than a document.write template string so a filename containing markup can't
-  // inject into the printed page.
   const handlePrintPreview = () => {
     if (!previewDoc?.fileDataUrl) return;
     const printWindow = window.open('', '_blank');
@@ -657,18 +665,12 @@ export default function DocVault({
     const img = printWindow.document.createElement('img');
     img.src = previewDoc.fileDataUrl;
     Object.assign(img.style, { maxWidth: '100%', maxHeight: '100%' });
-    img.onload = () => { printWindow.print(); printWindow.close(); };
+    img.onload = () => {
+      printWindow.print();
+      printWindow.close();
+    };
     printWindow.document.body.appendChild(img);
   };
-
-  useEffect(() => {
-    if (!isSortOpen) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (sortRef.current && !sortRef.current.contains(e.target as Node)) setIsSortOpen(false);
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isSortOpen]);
 
   useEffect(() => {
     if (!addMenuOpen) return;
@@ -679,14 +681,10 @@ export default function DocVault({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [addMenuOpen]);
 
-  useEscapeToClose(addMode !== null, () => closeAddForm());
-
   const closeAddForm = () => {
     setAddMode(null);
     setNewName('');
     setNewUrl('');
-    setNewScope('ส่วนตัว');
-    setNewProjectId('');
     setNameTouched(false);
     setPickedFile(null);
     setFileError('');
@@ -695,53 +693,197 @@ export default function DocVault({
 
   const openAddMode = (mode: 'folder' | 'file' | 'link') => {
     closeAddForm();
+    if (!currentFolder) {
+      if (driveTab === 'projects' && accessibleProjects.length > 0) {
+        setTargetSpace('project');
+        const activeProj = accessibleProjects.filter((p) => p.status !== 'completed');
+        setTargetProjectId(activeProj.length === 1 ? activeProj[0].id : '');
+      } else {
+        setTargetSpace('personal');
+        setTargetProjectId('');
+      }
+    }
     setAddMode(mode);
     setAddMenuOpen(false);
   };
 
-  const editDoc = documents.find(d => d.id === editDocId);
-  // Renaming to the doc's own current name is never a "collision" with itself.
+  // Destination folder for creating a new item
+  const effectiveCreateParentId = useMemo(() => {
+    if (currentFolder) return currentFolder.id;
+    if (targetSpace === 'project' && targetProjectId) {
+      const p = projectById.get(targetProjectId);
+      return p?.docFolderId && docsById.has(p.docFolderId) ? p.docFolderId : null;
+    }
+    return null;
+  }, [currentFolder, targetSpace, targetProjectId, projectById, docsById]);
+
+  const siblingNames = useMemo(
+    () => documents.filter((d) => d.parentId === effectiveCreateParentId).map((d) => d.name),
+    [documents, effectiveCreateParentId],
+  );
+
+  const handleNameBlur = () => {
+    const unique = getUniqueDocName(newName, siblingNames);
+    if (unique && unique !== newName.trim()) {
+      setNewName(unique);
+      setCreateRenameNotice(`ชื่อนี้มีอยู่แล้ว เปลี่ยนเป็น "${unique}" ให้อัตโนมัติ`);
+      setTimeout(() => setCreateRenameNotice(''), 4000);
+    }
+  };
+
+  const resolveNewItemTarget = (): { parentId: string | null; scope: LinkedDoc['scope']; projectId?: string } => {
+    if (currentFolder) {
+      const pid = currentProject?.id ?? currentFolder.projectId;
+      return {
+        parentId: currentFolder.id,
+        scope: pid ? 'โครงการ' : currentFolder.scope,
+        projectId: pid,
+      };
+    }
+    if (targetSpace === 'project' && targetProjectId) {
+      const p = projectById.get(targetProjectId);
+      const folderId = p?.docFolderId && docsById.has(p.docFolderId) ? p.docFolderId : null;
+      return { parentId: folderId, scope: 'โครงการ', projectId: targetProjectId };
+    }
+    return { parentId: null, scope: 'ส่วนตัว' };
+  };
+
+  const createMissingProject = !currentFolder && targetSpace === 'project' && !targetProjectId;
+
+  const handleCreateFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newName.trim() || createMissingProject || isSubmittingCreate) return;
+    setIsSubmittingCreate(true);
+    try {
+      const finalName = getUniqueDocName(newName, siblingNames);
+      const date = nowStamp();
+      const target = resolveNewItemTarget();
+      await onAddDocument({
+        name: finalName,
+        kind: 'folder',
+        parentId: target.parentId,
+        scope: target.scope,
+        projectId: target.projectId,
+        creatorEmployeeId: currentUserId,
+        version: 1,
+        lastUpdated: date,
+        updatedBy: currentUserName,
+        history: [{ version: 1, updatedBy: currentUserName, date, note: 'สร้างโฟลเดอร์' }],
+      });
+      closeAddForm();
+      showActionToast('สร้างโฟลเดอร์แล้ว');
+    } finally {
+      setIsSubmittingCreate(false);
+    }
+  };
+
+  const handleFilePicked = (file: globalThis.File | null) => {
+    setFileError('');
+    if (file && file.size > MAX_FILE_BYTES) {
+      setFileError(`ไฟล์ใหญ่เกินไป (${formatFileSize(file.size)}) — ไม่เกิน ${formatFileSize(MAX_FILE_BYTES)}`);
+      setPickedFile(null);
+      return;
+    }
+    setPickedFile(file);
+    if (file && !nameTouched) {
+      setNewName(file.name.replace(/\.[^.]+$/, '') || file.name);
+    }
+  };
+
+  const handleUploadFile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newName.trim() || !pickedFile || createMissingProject || isSubmittingCreate) return;
+    setIsSubmittingCreate(true);
+    try {
+      const finalName = getUniqueDocName(newName, siblingNames);
+      const dataUrl = await readFileAsDataUrl(pickedFile);
+      const date = nowStamp();
+      const target = resolveNewItemTarget();
+      await onAddDocument({
+        name: finalName,
+        kind: 'file',
+        parentId: target.parentId,
+        fileDataUrl: dataUrl,
+        fileMimeType: pickedFile.type || 'application/octet-stream',
+        fileSize: pickedFile.size,
+        scope: target.scope,
+        projectId: target.projectId,
+        creatorEmployeeId: currentUserId,
+        version: 1,
+        lastUpdated: date,
+        updatedBy: currentUserName,
+        history: [{ version: 1, updatedBy: currentUserName, date, note: 'อัปโหลดไฟล์ครั้งแรก' }],
+      });
+      closeAddForm();
+      showActionToast('อัปโหลดไฟล์แล้ว');
+    } finally {
+      setIsSubmittingCreate(false);
+    }
+  };
+
+  const handleAttachLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newName.trim() || !newUrl.trim() || createMissingProject || isSubmittingCreate) return;
+    setIsSubmittingCreate(true);
+    try {
+      const finalName = getUniqueDocName(newName, siblingNames);
+      const date = nowStamp();
+      const target = resolveNewItemTarget();
+      await onAddDocument({
+        name: finalName,
+        kind: 'link',
+        parentId: target.parentId,
+        url: newUrl.trim(),
+        scope: target.scope,
+        projectId: target.projectId,
+        creatorEmployeeId: currentUserId,
+        version: 1,
+        lastUpdated: date,
+        updatedBy: currentUserName,
+        history: [{ version: 1, updatedBy: currentUserName, date, note: 'แนบลิงก์ครั้งแรก' }],
+      });
+      closeAddForm();
+      showActionToast('แนบลิงก์แล้ว');
+    } finally {
+      setIsSubmittingCreate(false);
+    }
+  };
+
+  const handleUrlChange = (value: string) => {
+    setNewUrl(value);
+    if (!nameTouched) setNewName(value.trim() ? suggestLinkName(value) : '');
+  };
+
+  // Rename / edit link
+  const editDoc = documents.find((d) => d.id === editDocId);
   const editSiblingNames = documents
     .filter((d) => d.parentId === editDoc?.parentId && d.id !== editDocId)
     .map((d) => d.name);
-
   useEscapeToClose(Boolean(editDoc), () => closeEdit());
 
   const closeEdit = () => {
     setEditDocId(null);
     setEditName('');
     setEditUrl('');
-    setEditScope('ส่วนตัว');
-    setEditProjectId('');
     setEditRenameNotice('');
   };
-
   const openEdit = (doc: LinkedDoc) => {
     setEditDocId(doc.id);
     setEditName(doc.name);
     setEditUrl(doc.url || '');
-    setEditScope(doc.scope);
-    setEditProjectId(doc.projectId || '');
   };
-
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editDocId || !editName.trim()) return;
+    if (!editDoc || !editName.trim()) return;
     const finalName = getUniqueDocName(editName, editSiblingNames);
-    const confirmed = await confirm({
-      title: 'ยืนยันการบันทึกการแก้ไข?',
-      message: `บันทึกการแก้ไข "${finalName}"`,
-      confirmLabel: 'บันทึก',
-    });
-    if (!confirmed) return;
-    onEditDocument(editDocId, {
+    await onEditDocument(editDoc.id, {
       name: finalName,
-      ...(editDoc?.kind === 'link' ? { url: editUrl.trim() } : {}),
-      scope: editScope,
-      projectId: editScope === 'โครงการ' ? (editProjectId || undefined) : undefined
+      ...(editDoc.kind === 'link' ? { url: editUrl.trim() } : {}),
+      scope: editDoc.scope,
+      projectId: editDoc.projectId,
     });
     closeEdit();
-    showActionToast('บันทึกการแก้ไขสำเร็จแล้ว');
+    showActionToast('บันทึกการแก้ไขแล้ว');
   };
 
   const confirmDelete = () => {
@@ -755,7 +897,7 @@ export default function DocVault({
   };
 
   const askDelete = (doc: LinkedDoc) => {
-    const hasChildren = doc.kind === 'folder' && documents.some(d => d.parentId === doc.id);
+    const hasChildren = doc.kind === 'folder' && documents.some((d) => d.parentId === doc.id);
     setDeleteTarget({ id: doc.id, name: doc.name, hasChildren });
   };
 
@@ -770,211 +912,6 @@ export default function DocVault({
     exitSelectionMode();
     setBulkDeleteConfirmOpen(false);
     showActionToast(`ลบ ${ids.length} รายการสำเร็จแล้ว`);
-  };
-
-  // Double-click to open: folders navigate in, links jump straight to a new tab, everything
-  // else opens the preview modal (renaming/editing lives only in the "..." menu via openEdit).
-  const openDoc = (doc: LinkedDoc) => {
-    if (doc.kind === 'folder') return goToFolder(doc.id);
-    if (doc.kind === 'link') {
-      if (doc.url) {
-        window.open(doc.url, '_blank', 'noopener,noreferrer');
-        showActionToast('เปิดลิงก์แล้ว');
-      }
-      return;
-    }
-    setPreviewDocId(doc.id);
-  };
-
-  // The open folder itself (if any) — items created inside it inherit its scope/project rather
-  // than asking again, since the folder already established "this is a project/personal space".
-  const currentFolder = documents.find(d => d.id === currentFolderId);
-  // Phones: inside a folder the page's ← (AppLayout) goes up one folder — the small กลับ link is hidden there.
-  const parentOfOpen = currentFolder ? (currentFolder.parentId ?? null) : undefined;
-  useEffect(() => {
-    if (parentOfOpen === undefined) return;
-    const parent = parentOfOpen ? documents.find((doc) => doc.id === parentOfOpen) : undefined;
-    setHeaderBackOverride({ label: parent ? `กลับไป ${parent.name}` : 'กลับไปเอกสาร Drive', onBack: () => goToFolder(parentOfOpen) });
-    return () => setHeaderBackOverride(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [parentOfOpen, currentFolderId]);
-  const resolveCreateScope = (): { scope: LinkedDoc['scope']; projectId?: string } =>
-    currentFolderId
-      ? { scope: currentFolder?.scope ?? 'ส่วนตัว', projectId: currentFolder?.projectId }
-      : { scope: newScope, projectId: newScope === 'โครงการ' ? (newProjectId || undefined) : undefined };
-
-  // "โครงการ" scope drives real visibility now (see server/routes/documents.ts) — a project must
-  // actually be picked, not left as a decorative maybe-tag, so every create/edit form blocks
-  // submit until one is chosen whenever that scope is selected.
-  const newProjectPickMissing = !currentFolderId && newScope === 'โครงการ' && !newProjectId.trim();
-  const editProjectPickMissing = editScope === 'โครงการ' && !editProjectId.trim();
-
-  // Items inside the current folder, then search + kind filter on top of that
-  const itemsHere = documents.filter(doc => doc.parentId === currentFolderId);
-  // Scope/project narrowing now comes from the tabs (matchesTab below), so only search applies here.
-  const filteredDocs = itemsHere.filter(doc => doc.name.toLowerCase().includes(searchTerm.toLowerCase()));
-
-  const sortDocs = (list: LinkedDoc[]) => [...list].sort((a, b) => {
-    // Folders always float to the top, like a real file browser — the chosen sort only orders within each group
-    if (a.kind === 'folder' && b.kind !== 'folder') return -1;
-    if (a.kind !== 'folder' && b.kind === 'folder') return 1;
-    if (sortBy === 'az') return a.name.localeCompare(b.name, 'th');
-    const diff = new Date(b.lastUpdated.replace(' ', 'T')).getTime() - new Date(a.lastUpdated.replace(' ', 'T')).getTime();
-    return sortBy === 'latest' ? diff : -diff;
-  });
-  const sortedDocs = sortDocs(filteredDocs);
-
-
-  // ── Redesign: tabs, folder/file split and folder-detail panel ──
-  const employeeById = useMemo(() => new Map(employees.map((e) => [e.id, e])), [employees]);
-  // `updatedBy` is a display name, so match it against both the real name and the nickname.
-  const employeeByName = useMemo(() => {
-    const map = new Map<string, (typeof employees)[number]>();
-    employees.forEach((e) => { map.set(e.name, e); if (e.nickname) map.set(e.nickname, e); });
-    return map;
-  }, [employees]);
-  const matchesTab = (doc: LinkedDoc) => {
-    if (driveTab === 'mine') return doc.creatorEmployeeId === currentUserId;
-    if (driveTab === 'shared') return doc.scope === 'โครงการ' && doc.creatorEmployeeId !== currentUserId;
-    if (driveTab === 'project') return doc.scope === 'โครงการ';
-    return true;
-  };
-  const visibleFolders = sortedDocs.filter((d) => d.kind === 'folder' && matchesTab(d));
-  // Top-level folder groups (see the folder grid): mine → by department → finished → personal.
-  const folderGroups = useMemo(() => {
-    const mine: LinkedDoc[] = [], done: LinkedDoc[] = [], personal: LinkedDoc[] = [];
-    const byDept = new Map<string, LinkedDoc[]>();
-    for (const fo of visibleFolders) {
-      const p = fo.projectId ? projectById.get(fo.projectId) : undefined;
-      if (fo.scope !== 'โครงการ' || !p) { personal.push(fo); continue; }
-      if (p.status === 'completed' || p.status === 'cancelled') { done.push(fo); continue; }
-      if (p.ownerEmployeeIds.includes(currentUserId) || (p.memberEmployeeIds ?? []).includes(currentUserId) || fo.creatorEmployeeId === currentUserId) { mine.push(fo); continue; }
-      const d = p.department || 'ไม่ระบุฝ่าย';
-      byDept.set(d, [...(byDept.get(d) ?? []), fo]);
-    }
-    const groups: { key: string; label: string; folders: LinkedDoc[]; defaultOpen: boolean }[] = [];
-    if (mine.length) groups.push({ key: 'mine', label: 'โครงการของฉัน', folders: mine, defaultOpen: true });
-    [...byDept.entries()].sort((x, y) => y[1].length - x[1].length).forEach(([d, list], k) => groups.push({ key: `d:${d}`, label: d, folders: list, defaultOpen: !mine.length && k === 0 }));
-    if (personal.length) groups.push({ key: 'personal', label: 'ส่วนตัว / ไม่ผูกโครงการ', folders: personal, defaultOpen: groups.length === 0 });
-    if (done.length) groups.push({ key: 'done', label: 'โครงการที่จบแล้ว', folders: done, defaultOpen: false });
-    if (groups.length && !groups.some((g) => g.defaultOpen)) groups[0].defaultOpen = true;
-    return groups;
-  }, [visibleFolders, projectById, currentUserId]);
-  const visibleFiles = selectedFolderId
-    ? sortDocs(documents.filter((d) => d.parentId === selectedFolderId && d.kind !== 'folder' && d.name.toLowerCase().includes(searchTerm.toLowerCase())))
-    : sortedDocs.filter((d) => d.kind !== 'folder' && matchesTab(d));
-  const filesTotalPages = Math.max(1, Math.ceil(visibleFiles.length / FILES_PAGE_SIZE));
-  const safeFilesPage = Math.min(filesPage, filesTotalPages);
-  const pagedFiles = visibleFiles.slice((safeFilesPage - 1) * FILES_PAGE_SIZE, safeFilesPage * FILES_PAGE_SIZE);
-  const childCount = (folderId: string) => documents.filter((d) => d.parentId === folderId).length;
-  // Direct-children count, plus total size / latest edit across everything nested underneath.
-  const accessPeople = (doc: LinkedDoc) => {
-    if (doc.scope === 'โครงการ' && doc.projectId) {
-      const p = projectById.get(doc.projectId);
-      const ids = Array.from(new Set([...(p?.ownerEmployeeIds ?? []), ...(p?.memberEmployeeIds ?? [])]));
-      return ids.map((id) => employeeById.get(id)).filter((e): e is NonNullable<typeof e> => !!e);
-    }
-    const creator = doc.creatorEmployeeId ? employeeById.get(doc.creatorEmployeeId) : undefined;
-    return creator ? [creator] : [];
-  };
-  const nowStamp = () => nowTimestamp();
-
-  const handleCreateFolder = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newName.trim()) return;
-    // Safety net alongside the name field's own onBlur (see the project module's identical note).
-    const finalName = getUniqueDocName(newName, siblingNames);
-    const date = nowStamp();
-    const { scope, projectId } = resolveCreateScope();
-    const newDoc: Omit<LinkedDoc, 'id'> = {
-      name: finalName,
-      kind: 'folder',
-      parentId: currentFolderId,
-      scope,
-      projectId,
-      creatorEmployeeId: currentUserId,
-      version: 1,
-      lastUpdated: date,
-      updatedBy: currentUserName,
-      history: [{ version: 1, updatedBy: currentUserName, date, note: 'สร้างโฟลเดอร์' }]
-    };
-    onAddDocument(newDoc);
-    closeAddForm();
-    showActionToast('บันทึกรายการสำเร็จแล้ว');
-  };
-
-  const handleFilePicked = (file: globalThis.File | null) => {
-    setFileError('');
-    if (file && file.size > MAX_FILE_BYTES) {
-      setFileError(`ไฟล์ใหญ่เกินไป (${formatFileSize(file.size)}) — อัปโหลดได้ไม่เกิน ${formatFileSize(MAX_FILE_BYTES)}`);
-      setPickedFile(null);
-      return;
-    }
-    setPickedFile(file);
-    if (file && !nameTouched) {
-      setNewName(file.name.replace(/\.[^.]+$/, ''));
-    }
-  };
-
-  const handleUploadFile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newName.trim() || !pickedFile) return;
-    const finalName = getUniqueDocName(newName, siblingNames);
-    setIsSubmittingFile(true);
-    try {
-      const dataUrl = await readFileAsDataUrl(pickedFile);
-      const date = nowStamp();
-      const { scope, projectId } = resolveCreateScope();
-      const newDoc: Omit<LinkedDoc, 'id'> = {
-        name: finalName,
-        kind: 'file',
-        parentId: currentFolderId,
-        fileDataUrl: dataUrl,
-        fileMimeType: pickedFile.type || 'application/octet-stream',
-        fileSize: pickedFile.size,
-        scope,
-        projectId,
-        creatorEmployeeId: currentUserId,
-        version: 1,
-        lastUpdated: date,
-        updatedBy: currentUserName,
-        history: [{ version: 1, updatedBy: currentUserName, date, note: 'อัปโหลดไฟล์ครั้งแรก' }]
-      };
-      onAddDocument(newDoc);
-      closeAddForm();
-      showActionToast('บันทึกรายการสำเร็จแล้ว');
-    } finally {
-      setIsSubmittingFile(false);
-    }
-  };
-
-  const handleAttachLink = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newName.trim() || !newUrl.trim()) return;
-    const finalName = getUniqueDocName(newName, siblingNames);
-    const date = nowStamp();
-    const { scope, projectId } = resolveCreateScope();
-    const newDoc: Omit<LinkedDoc, 'id'> = {
-      name: finalName,
-      kind: 'link',
-      parentId: currentFolderId,
-      url: newUrl.trim(),
-      scope,
-      projectId,
-      creatorEmployeeId: currentUserId,
-      version: 1,
-      lastUpdated: date,
-      updatedBy: currentUserName,
-      history: [{ version: 1, updatedBy: currentUserName, date, note: 'แนบลิงก์ครั้งแรก' }]
-    };
-    onAddDocument(newDoc);
-    closeAddForm();
-    showActionToast('บันทึกรายการสำเร็จแล้ว');
-  };
-
-  const handleUrlChange = (value: string) => {
-    setNewUrl(value);
-    if (!nameTouched) setNewName(value.trim() ? suggestLinkName(value) : '');
   };
 
   const copyToClipboard = (url: string, docId: string) => {
@@ -994,21 +931,476 @@ export default function DocVault({
     a.click();
   };
 
+  const openDoc = (doc: LinkedDoc) => {
+    if (doc.kind === 'folder') return goToFolder(doc.id);
+    if (doc.kind === 'link') {
+      if (doc.url) {
+        window.open(doc.url, '_blank', 'noopener,noreferrer');
+        showActionToast('เปิดลิงก์แล้ว');
+      }
+      return;
+    }
+    setPreviewDocId(doc.id);
+  };
+
+  // Recursive descendant count for folders (so nested files never show "ว่าง")
+  const childrenByParent = useMemo(() => {
+    const map = new Map<string, LinkedDoc[]>();
+    for (const d of documents) {
+      if (!d.parentId) continue;
+      const arr = map.get(d.parentId);
+      if (arr) arr.push(d);
+      else map.set(d.parentId, [d]);
+    }
+    return map;
+  }, [documents]);
+
+  const countFolderContents = (folderId: string, extraOrphanProjectId?: string): { files: number; folders: number } => {
+    let files = 0;
+    let folders = 0;
+    const visited = new Set<string>([folderId]);
+    const queue = [...(childrenByParent.get(folderId) ?? [])];
+    while (queue.length > 0) {
+      const cur = queue.pop()!;
+      if (visited.has(cur.id)) continue;
+      visited.add(cur.id);
+      if (cur.kind === 'folder') {
+        folders += 1;
+        const kids = childrenByParent.get(cur.id);
+        if (kids) queue.push(...kids);
+      } else {
+        files += 1;
+      }
+    }
+    if (extraOrphanProjectId) {
+      for (const d of documents) {
+        if (!d.parentId && d.projectId === extraOrphanProjectId && d.id !== folderId) {
+          if (d.kind === 'folder') folders += 1;
+          else files += 1;
+        }
+      }
+    }
+    return { files, folders };
+  };
+
+  const sortDocs = (list: LinkedDoc[]) =>
+    [...list].sort((a, b) => {
+      if (a.kind === 'folder' && b.kind !== 'folder') return -1;
+      if (a.kind !== 'folder' && b.kind === 'folder') return 1;
+      if (sortBy === 'az') return a.name.localeCompare(b.name, 'th');
+      const diff =
+        new Date(b.lastUpdated.replace(' ', 'T')).getTime() -
+        new Date(a.lastUpdated.replace(' ', 'T')).getTime();
+      return sortBy === 'latest' ? diff : -diff;
+    });
+
+  // Check if a doc is inside currentFolder's subtree (for scoped search when inside a folder)
+  const isInsideSubtree = (doc: LinkedDoc, rootId: string): boolean => {
+    let cur = doc.parentId ? docsById.get(doc.parentId) : undefined;
+    const seen = new Set<string>();
+    while (cur && !seen.has(cur.id)) {
+      if (cur.id === rootId) return true;
+      seen.add(cur.id);
+      cur = cur.parentId ? docsById.get(cur.parentId) : undefined;
+    }
+    return false;
+  };
+
+  // Build project Drive entries for the "โครงการ" tab root
+  interface ProjectDriveCard {
+    project: ProjectRow;
+    folder?: LinkedDoc;
+    fileCount: number;
+    subfolderCount: number;
+    isFinished: boolean;
+  }
+
+  const projectDrives = useMemo(() => {
+    const cards: ProjectDriveCard[] = [];
+    const coveredFolderIds = new Set<string>();
+
+    for (const p of accessibleProjects) {
+      const folder = p.docFolderId ? docsById.get(p.docFolderId) : undefined;
+      if (folder) coveredFolderIds.add(folder.id);
+      const counts = folder
+        ? countFolderContents(folder.id, p.id)
+        : {
+            files: documents.filter((d) => !d.parentId && d.projectId === p.id && d.kind !== 'folder').length,
+            folders: documents.filter((d) => !d.parentId && d.projectId === p.id && d.kind === 'folder').length,
+          };
+      cards.push({
+        project: p,
+        folder,
+        fileCount: counts.files,
+        subfolderCount: counts.folders,
+        isFinished: p.status === 'completed' || p.status === 'cancelled',
+      });
+    }
+
+    cards.sort((a, b) => {
+      const aTotal = a.fileCount + a.subfolderCount;
+      const bTotal = b.fileCount + b.subfolderCount;
+      if ((aTotal > 0) !== (bTotal > 0)) return bTotal > 0 ? 1 : -1;
+      return bTotal - aTotal || a.project.title.localeCompare(b.project.title, 'th');
+    });
+
+    const activeWithDocs = cards.filter((c) => !c.isFinished && c.fileCount + c.subfolderCount > 0);
+    const activeEmpty = cards.filter((c) => !c.isFinished && c.fileCount + c.subfolderCount === 0);
+    const finishedWithDocs = cards.filter((c) => c.isFinished && c.fileCount + c.subfolderCount > 0);
+
+    // Legacy root project folders whose project isn't in accessibleProjects or wasn't linked via docFolderId
+    const orphanProjectFolders = documents.filter(
+      (d) =>
+        d.kind === 'folder' &&
+        !d.parentId &&
+        d.scope === 'โครงการ' &&
+        !coveredFolderIds.has(d.id) &&
+        !projectByFolderId.has(d.id),
+    );
+
+    return { activeWithDocs, activeEmpty, finishedWithDocs, orphanProjectFolders };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accessibleProjects, documents, docsById, projectByFolderId]);
+
+  const openProjectDrive = async (card: ProjectDriveCard) => {
+    if (card.folder) {
+      goToFolder(card.folder.id);
+      return;
+    }
+    if (openingProjectId) return;
+    setOpeningProjectId(card.project.id);
+    try {
+      const id = await handleEnsureProjectFolder(card.project.id);
+      goToFolder(id);
+    } catch (err) {
+      showActionToast(err instanceof Error ? err.message : 'เปิดโฟลเดอร์โครงการไม่สำเร็จ');
+    } finally {
+      setOpeningProjectId(null);
+    }
+  };
+
+  // Classification helpers for tabs (strictly disjoint at root!)
+  const isPersonalRootDoc = (doc: LinkedDoc) => {
+    if (doc.parentId) return false;
+    if (projectByFolderId.has(doc.id)) return false;
+    if (doc.projectId || doc.scope === 'โครงการ') {
+      // Standalone task file uploaded by me has scope='โครงการ' & projectId=undefined on legacy rows
+      return !doc.projectId && doc.creatorEmployeeId === currentUserId && !doc.taskId;
+    }
+    return doc.creatorEmployeeId === currentUserId;
+  };
+
+  const isSharedWithMeDoc = (doc: LinkedDoc) => {
+    if (doc.kind === 'folder') return false;
+    const own = getOwnership(doc);
+    if (own.project || doc.projectId) return false;
+    // Standalone task attachments/submissions or meeting files outside projects
+    if (doc.creatorEmployeeId !== currentUserId) return true;
+    return doc.scope !== 'ส่วนตัว' && Boolean(doc.taskId);
+  };
+
+  const isSearching = searchTerm.trim().length > 0;
+  const q = searchTerm.trim().toLowerCase();
+
+  // Folders and files to display in the current view
+  const { shownFolders, shownFiles } = useMemo(() => {
+    // 1. Global / Subtree Search
+    if (isSearching) {
+      const pool = currentFolder
+        ? documents.filter(
+            (d) =>
+              isInsideSubtree(d, currentFolder.id) ||
+              (isProjectRootFolder(currentFolder) && !d.parentId && d.projectId === currentProject?.id && d.id !== currentFolder.id),
+          )
+        : documents;
+      const matched = sortDocs(pool.filter((d) => d.name.toLowerCase().includes(q)));
+      return {
+        shownFolders: matched.filter((d) => d.kind === 'folder'),
+        shownFiles: matched.filter((d) => d.kind !== 'folder'),
+      };
+    }
+
+    // 2. Inside an open folder
+    if (currentFolder) {
+      const direct = documents.filter((d) => d.parentId === currentFolder.id);
+      // Include any legacy root-level project docs that belonged to this project before auto-parenting
+      const legacyOrphans =
+        isProjectRootFolder(currentFolder) && currentProject
+          ? documents.filter((d) => !d.parentId && d.projectId === currentProject.id && d.id !== currentFolder.id)
+          : [];
+      const combined = sortDocs([...direct, ...legacyOrphans]);
+      return {
+        shownFolders: combined.filter((d) => d.kind === 'folder'),
+        shownFiles: combined.filter((d) => d.kind !== 'folder'),
+      };
+    }
+
+    // 3. Root tabs
+    if (driveTab === 'projects') {
+      return { shownFolders: projectDrives.orphanProjectFolders, shownFiles: [] };
+    }
+    if (driveTab === 'mine') {
+      const mine = sortDocs(documents.filter(isPersonalRootDoc));
+      return {
+        shownFolders: mine.filter((d) => d.kind === 'folder'),
+        shownFiles: mine.filter((d) => d.kind !== 'folder'),
+      };
+    }
+    if (driveTab === 'shared') {
+      return {
+        shownFolders: [],
+        shownFiles: sortDocs(documents.filter(isSharedWithMeDoc)),
+      };
+    }
+    // 'recent' — every file & link across the user's accessible Drive
+    return {
+      shownFolders: [],
+      shownFiles: sortDocs(documents.filter((d) => d.kind !== 'folder')),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSearching, q, currentFolder, currentProject, documents, driveTab, sortBy, projectDrives]);
+
+  const filesTotalPages = Math.max(1, Math.ceil(shownFiles.length / FILES_PAGE_SIZE));
+  const safeFilesPage = Math.min(filesPage, filesTotalPages);
+  const pagedFiles = shownFiles.slice((safeFilesPage - 1) * FILES_PAGE_SIZE, safeFilesPage * FILES_PAGE_SIZE);
+
+  // Tab counts for quick orientation
+  const tabCounts: Record<DriveTab, number> = useMemo(
+    () => ({
+      projects: projectDrives.activeWithDocs.length,
+      mine: documents.filter(isPersonalRootDoc).length,
+      shared: documents.filter(isSharedWithMeDoc).length,
+      recent: documents.filter((d) => d.kind !== 'folder').length,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [projectDrives, documents, currentUserId],
+  );
+
+  // Human-readable location/context badge for a file row
+  const describeContext = (doc: LinkedDoc): { label: string; folderId?: string; isProject?: boolean } => {
+    const own = getOwnership(doc);
+    const parent = doc.parentId ? docsById.get(doc.parentId) : undefined;
+
+    // Inside a folder right now: show which task it came from (if any), or subfolder when searching
+    if (currentFolder) {
+      if (isSearching && parent && parent.id !== currentFolder.id) {
+        return { label: parent.name, folderId: parent.id };
+      }
+      if (own.task) return { label: `งาน: ${own.task.title}` };
+      return { label: currentProject ? 'ไฟล์ในโครงการ' : 'ไดรฟ์ของฉัน' };
+    }
+
+    // At root (Recent / Shared / Mine / Search)
+    if (own.project) {
+      const targetFolderId = parent?.id ?? own.project.docFolderId ?? undefined;
+      const suffix = own.task ? ` · ${own.task.title}` : parent && parent.id !== own.project.docFolderId ? ` / ${parent.name}` : '';
+      return { label: `${own.project.title}${suffix}`, folderId: targetFolderId, isProject: true };
+    }
+    if (doc.scope !== 'ส่วนตัว' && doc.taskId) {
+      const t = taskById.get(doc.taskId);
+      return { label: t ? `งานเดี่ยว: ${t.title}` : 'งานเดี่ยว' };
+    }
+    if (parent) {
+      return { label: `ไดรฟ์ของฉัน / ${parent.name}`, folderId: parent.id };
+    }
+    return { label: doc.creatorEmployeeId === currentUserId ? 'ไดรฟ์ของฉัน' : 'แชร์กับฉัน' };
+  };
+
+  const accessPeople = (doc: LinkedDoc) => {
+    const own = getOwnership(doc);
+    const p = own.project ?? (doc.projectId ? projectById.get(doc.projectId) : undefined);
+    if (p) {
+      const ids = Array.from(new Set([...(p.ownerEmployeeIds ?? []), ...(p.memberEmployeeIds ?? [])]));
+      return ids.map((id) => employeeById.get(id)).filter((e): e is NonNullable<typeof e> => Boolean(e));
+    }
+    const creator = doc.creatorEmployeeId ? employeeById.get(doc.creatorEmployeeId) : undefined;
+    return creator ? [creator] : [];
+  };
+
+  const renderFolderCard = (folder: LinkedDoc, i: number) => {
+    const counts = countFolderContents(folder.id);
+    const total = counts.files + counts.folders;
+    const picked = selectionModeOn && selectedIds.has(folder.id);
+    const writable = canWrite(folder);
+    return (
+      <div
+        key={folder.id}
+        data-markable-id={folder.id}
+        draggable={writable}
+        onDragStart={(e) => handleDragStart(e, folder)}
+        onDragEnd={handleDragEnd}
+        onDragOver={(e) => handleFolderDragOver(e, folder)}
+        onDragLeave={() => handleFolderDragLeave(folder)}
+        onDrop={(e) => void handleFolderDrop(e, folder)}
+        onClick={() => (selectionModeOn && writable ? toggleSelected(folder.id) : goToFolder(folder.id))}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => { if (e.key === 'Enter') goToFolder(folder.id); }}
+        style={{ animationDelay: `${Math.min(i, 8) * 25}ms` }}
+        className={`relative flex items-center gap-2.5 px-3 py-2.5 rounded-xl border cursor-pointer select-none transition-colors animate-[rise_.3s_both] ${
+          picked ? 'border-brand bg-brand-soft shadow-[inset_0_0_0_1px_var(--color-brand)]' : 'border-line bg-white hover:bg-soft'
+        } ${draggedDocId === folder.id ? 'opacity-40' : ''} ${dragOverFolderId === folder.id ? 'outline outline-2 outline-brand -outline-offset-2 bg-brand-soft/40' : ''}`}
+      >
+        {selectionModeOn && writable && (
+          <input
+            type="checkbox"
+            checked={selectedIds.has(folder.id)}
+            onChange={() => toggleSelected(folder.id)}
+            onClick={(e) => e.stopPropagation()}
+            aria-label={`เลือก ${folder.name}`}
+            className="w-4 h-4 accent-[#0066FF] cursor-pointer shrink-0"
+          />
+        )}
+        <span className="w-9 h-9 rounded-lg bg-[#EBF3FF] text-[#0066FF] flex items-center justify-center shrink-0">
+          <Folder size={18} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <b className="block text-[13.5px] font-semibold text-ink truncate">{folder.name}</b>
+          <small className="block text-[11.5px] text-ink-3">
+            {total > 0 ? `${total} รายการ` : 'โฟลเดอร์ว่าง'}
+          </small>
+        </span>
+        <span className="self-center -mr-1" onClick={(e) => e.stopPropagation()}>
+          <DocCardMenu
+            onOpenFolder={() => goToFolder(folder.id)}
+            onEdit={writable ? () => openEdit(folder) : undefined}
+            onDelete={writable ? () => askDelete(folder) : undefined}
+          />
+        </span>
+      </div>
+    );
+  };
+
+  const renderProjectDriveCard = (card: ProjectDriveCard, i: number) => {
+    const total = card.fileCount + card.subfolderCount;
+    const isOpening = openingProjectId === card.project.id;
+    const folder = card.folder;
+    return (
+      <div
+        key={card.project.id}
+        onDragOver={folder ? (e) => handleFolderDragOver(e, folder) : undefined}
+        onDragLeave={folder ? () => handleFolderDragLeave(folder) : undefined}
+        onDrop={folder ? (e) => void handleFolderDrop(e, folder) : undefined}
+        onClick={() => void openProjectDrive(card)}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => { if (e.key === 'Enter') void openProjectDrive(card); }}
+        style={{ animationDelay: `${Math.min(i, 8) * 25}ms` }}
+        className={`group relative flex items-center gap-3 px-3.5 py-3 rounded-xl border border-line bg-white hover:border-brand/40 hover:bg-[#F8FBFF] cursor-pointer select-none transition-all animate-[rise_.3s_both] ${
+          folder && dragOverFolderId === folder.id ? 'outline outline-2 outline-brand -outline-offset-2 bg-brand-soft/40' : ''
+        }`}
+      >
+        <span className="w-10 h-10 rounded-xl bg-[#EBF3FF] text-[#0066FF] flex items-center justify-center shrink-0">
+          <FolderOpen size={19} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <b className="block text-[14px] font-semibold text-ink truncate group-hover:text-brand-ink">
+            {card.project.title}
+          </b>
+          <small className="flex items-center gap-1.5 text-[12px] text-ink-3 truncate">
+            {isOpening ? (
+              <span>กำลังเปิด…</span>
+            ) : (
+              <>
+                <span className="font-medium text-ink-2">{total > 0 ? `${total} รายการ` : 'ยังไม่มีไฟล์'}</span>
+                {card.project.code && <span className="text-ink-3/80">· {card.project.code}</span>}
+              </>
+            )}
+          </small>
+        </span>
+        <ChevronRight size={16} className="text-ink-3 group-hover:text-brand shrink-0 transition-transform group-hover:translate-x-0.5" />
+      </div>
+    );
+  };
+
+  // Destination indicator rendered inside the "+ ใหม่" modal so users always see where the item goes without picking scopes manually.
+  const renderDestinationPicker = () => {
+    if (currentFolder) {
+      return (
+        <div className="flex items-center gap-2 text-xs text-slate-600 bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2.5">
+          <Folder size={15} className="text-[#0066FF] shrink-0" />
+          <span className="text-slate-500">เก็บใน:</span>
+          <b className="text-slate-800 truncate">
+            {currentProject ? `${currentProject.title}${currentFolder.id !== currentProject.docFolderId ? ` / ${currentFolder.name}` : ''}` : currentFolder.name}
+          </b>
+        </div>
+      );
+    }
+
+    if (driveTab === 'mine') {
+      return (
+        <div className="flex items-center gap-2 text-xs text-slate-600 bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2.5">
+          <Lock size={14} className="text-slate-500 shrink-0" />
+          <span className="text-slate-500">เก็บใน:</span>
+          <b className="text-slate-800">ไดรฟ์ของฉัน (เห็นเฉพาะคุณ)</b>
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-2.5">
+        {driveTab !== 'projects' && accessibleProjects.length > 0 && (
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100">
+            <button
+              type="button"
+              onClick={() => setTargetSpace('personal')}
+              className={`h-8 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                targetSpace === 'personal' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Lock size={13} /> ไดรฟ์ของฉัน
+            </button>
+            <button
+              type="button"
+              onClick={() => setTargetSpace('project')}
+              className={`h-8 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                targetSpace === 'project' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Briefcase size={13} /> โครงการ
+            </button>
+          </div>
+        )}
+        {targetSpace === 'project' ? (
+          <div>
+            <label className="block text-[11.5px] font-bold text-slate-600 mb-1">เก็บในโครงการ *</label>
+            <Dropdown<string>
+              value={targetProjectId}
+              onChange={setTargetProjectId}
+              placeholder="เลือกโครงการ..."
+              size="compact"
+              options={accessibleProjects.map((p) => ({ value: p.id, label: p.title }))}
+            />
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 text-xs text-slate-600 bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2">
+            <Lock size={14} className="text-slate-500 shrink-0" />
+            <span>เก็บใน <b>ไดรฟ์ของฉัน</b> (เห็นเฉพาะคุณ)</span>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const contextColHeader = currentFolder ? 'ที่มา / งาน' : 'ที่อยู่';
+
   return (
     <div
-      className="space-y-6 relative"
+      className="space-y-4 relative"
       id="doc-vault-tab"
       onDragEnter={handleWorkspaceDragEnter}
       onDragOver={handleWorkspaceDragOver}
       onDragLeave={handleWorkspaceDragLeave}
-      onDrop={handleWorkspaceDrop}
+      onDrop={(e) => void handleWorkspaceDrop(e)}
     >
       {isFileDragActive && (
         <div className="fixed inset-0 z-40 bg-white/80 backdrop-blur-[1px] pointer-events-none flex items-center justify-center">
           <div className="border-2 border-dashed border-[#0066FF] rounded-2xl bg-[#F5F9FF] px-12 py-10 flex flex-col items-center gap-2">
             <Upload size={32} className="text-[#0066FF]" />
             <p className="text-sm font-bold text-[#272220]">วางไฟล์ที่นี่เพื่ออัปโหลด</p>
-            <p className="text-xs text-[#6F6F6F]">ไฟล์จะถูกเพิ่มใน{currentFolderId ? 'โฟลเดอร์นี้' : 'เอกสาร Drive'}</p>
+            <p className="text-xs text-[#6F6F6F]">
+              {currentFolder ? `อัปโหลดเข้า "${currentFolder.name}"` : driveTab === 'projects' ? 'เลือกโครงการที่จะเก็บไฟล์' : 'อัปโหลดเข้า "ไดรฟ์ของฉัน"'}
+            </p>
           </div>
         </div>
       )}
@@ -1019,93 +1411,120 @@ export default function DocVault({
         </div>
       )}
 
-      {documents.length === 0 ? (
-        /* Nothing linked yet — big centered empty state, no search/filter controls */
-        <div className="flex flex-col items-center justify-center py-20 text-center">
-          <img src={firstCreateDocIcon} alt="" className="w-62.5 h-62.5 object-contain" />
-          <p className="text-sm text-[#6F6F6F] -mt-12 mb-6">ยังไม่มีเอกสารในระบบ เริ่มต้นสร้างรายการแรกได้เลย</p>
-          <div className="relative" ref={addMenuRef}>
-            <button
-              onClick={() => setAddMenuOpen((prev) => !prev)}
-              className="bg-[#0066FF] hover:opacity-90 text-white text-sm font-bold px-6 h-11 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Plus size={16} /> สร้างเอกสาร
-              <ChevronDown size={14} className={`transition-transform duration-150 ease-out ${addMenuOpen ? 'rotate-180' : ''}`} />
-            </button>
-            <AnimatePresence>
-              {addMenuOpen && (
-                <motion.div
-                  initial={{ opacity: 0, y: -6, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -6, scale: 0.98 }}
-                  transition={{ duration: 0.15 }}
-                  className="absolute left-1/2 -translate-x-1/2 top-full mt-1.5 w-48 bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-20 origin-top text-left"
-                >
-                  <button onClick={() => openAddMode('folder')} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer">
-                    <FolderPlus size={15} className="text-[#0066FF]" /> สร้างโฟลเดอร์
-                  </button>
-                  <button onClick={() => openAddMode('file')} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer">
-                    <Upload size={15} className="text-blue-500" /> อัปโหลดไฟล์
-                  </button>
-                  <button onClick={() => openAddMode('link')} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer">
-                    <Link2 size={15} className="text-emerald-600" /> แนบลิงก์
-                  </button>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-        </div>
-      ) : (
-      <>
+      {/* Top bar: short guidance + single Google-Drive-style "+ ใหม่" button */}
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-[13.5px] text-ink-3 truncate">
+          {currentFolder
+            ? currentProject
+              ? `เอกสารของโครงการ ${currentProject.title} · สมาชิกในโครงการเห็นร่วมกัน`
+              : 'โฟลเดอร์ส่วนตัวในไดรฟ์ของคุณ'
+            : 'แยกพื้นที่เอกสารตามโครงการและไดรฟ์ส่วนตัว ค้นหาหรือลากไฟล์มาวางได้เลย'}
+        </p>
 
-      {/* ── เอกสาร Drive (mockup 2569-11-24): one card — underline tabs · path · folder cards · file table ── */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[13.5px] text-ink-3">ไฟล์ทุกโครงการอยู่ที่เดียว เห็นเฉพาะไฟล์ที่คุณมีสิทธิ์</p>
-        <div className="flex flex-wrap gap-2" ref={addMenuRef}>
-          <button type="button" onClick={() => openAddMode('folder')} className={BTN}><FolderPlus size={16} /> สร้างโฟลเดอร์</button>
-          <button type="button" onClick={() => openAddMode('link')} className={BTN}><Link2 size={16} /> แนบลิงก์</button>
-          <button type="button" onClick={() => openAddMode('file')} className={BTN_PRI}><Upload size={16} /> อัปโหลดไฟล์</button>
+        <div className="relative shrink-0" ref={addMenuRef}>
+          <button
+            type="button"
+            onClick={() => setAddMenuOpen((prev) => !prev)}
+            className={`${BTN_PRI} gap-1.5 shadow-sm`}
+          >
+            <Plus size={16} />
+            <span>ใหม่</span>
+            <ChevronDown size={14} className={`transition-transform duration-150 ${addMenuOpen ? 'rotate-180' : ''}`} />
+          </button>
+          <AnimatePresence>
+            {addMenuOpen && (
+              <motion.div
+                initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                transition={{ duration: 0.14 }}
+                className="absolute right-0 top-full mt-1.5 w-48 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-30 origin-top-right"
+              >
+                <button
+                  type="button"
+                  onClick={() => openAddMode('file')}
+                  className="w-full flex items-center gap-2.5 px-3.5 py-2 text-[13.5px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  <Upload size={15} className="text-[#0066FF]" /> อัปโหลดไฟล์
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAddMode('folder')}
+                  className="w-full flex items-center gap-2.5 px-3.5 py-2 text-[13.5px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  <FolderPlus size={15} className="text-[#0066FF]" /> สร้างโฟลเดอร์
+                </button>
+                <div className="my-1 border-t border-slate-100" />
+                <button
+                  type="button"
+                  onClick={() => openAddMode('link')}
+                  className="w-full flex items-center gap-2.5 px-3.5 py-2 text-[13.5px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  <Link2 size={15} className="text-emerald-600" /> แนบลิงก์ภายนอก
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
 
       <section className={`${CARD} overflow-hidden`} onContextMenu={openBgContextMenu}>
-        {/* Tabs (underline) + search / sort / multi-select on the same row */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-2 border-b border-line">
-          <select
-            aria-label="มุมมองเอกสาร"
-            value={driveTab}
-            onChange={(e) => { setDriveTab(e.target.value as DriveTab); setSelectedFolderId(null); setFilesPage(1); goToFolder(null); }}
-            className="sm:hidden my-2 mx-1 min-w-0 flex-1 h-10 pl-3 pr-1 rounded-[10px] border border-line-2 bg-white text-[13px] font-semibold text-ink focus:outline-none focus:border-ink"
-          >
-            {DRIVE_TABS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-          </select>
-          <div role="tablist" aria-label="มุมมองเอกสาร" className="hidden sm:flex items-end gap-1 overflow-x-auto scrollbar-none">
-            {DRIVE_TABS.map(({ value, label }) => (
-              <button
-                key={value}
-                type="button"
-                role="tab"
-                aria-selected={driveTab === value}
-                onClick={() => { setDriveTab(value); setSelectedFolderId(null); setFilesPage(1); goToFolder(null); }}
-                className={`px-3.5 py-3 text-[13.5px] font-semibold whitespace-nowrap cursor-pointer border-b-2 -mb-px transition-colors ${driveTab === value ? 'border-ink text-ink' : 'border-transparent text-ink-3 hover:text-ink'}`}
-              >
-                {label}
-              </button>
-            ))}
+        {/* Tabs + Search / Sort / Multi-select */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 border-b border-line">
+          <div role="tablist" aria-label="มุมมองเอกสาร" className="flex items-end gap-0.5 overflow-x-auto scrollbar-none max-w-full">
+            {DRIVE_TABS.map(({ value, label, icon: TabIcon }) => {
+              const active = !isSearching && driveTab === value;
+              const count = tabCounts[value];
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setDriveTab(value);
+                    setFilesPage(1);
+                    goToFolder(null);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-3 text-[13px] font-semibold whitespace-nowrap cursor-pointer border-b-2 -mb-px transition-colors ${
+                    active ? 'border-brand text-brand-ink' : 'border-transparent text-ink-3 hover:text-ink'
+                  }`}
+                >
+                  <TabIcon size={14} className="max-sm:hidden" />
+                  <span>{label}</span>
+                  {count > 0 && value !== 'recent' && (
+                    <span className={`rounded-full px-1.5 text-[11px] tabular-nums ${active ? 'bg-brand-soft text-brand-ink' : 'bg-soft-2 text-ink-3'}`}>
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
-          <div className="flex flex-wrap items-center gap-2 py-2 px-1 w-full sm:w-auto">
-            <div className="relative flex-1 sm:flex-none sm:w-56">
+
+          <div className="flex flex-wrap items-center gap-2 py-2 px-1 w-full lg:w-auto">
+            <div className="relative flex-1 lg:flex-none lg:w-60">
               <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-3 pointer-events-none" />
               <input
                 type="text"
                 value={searchTerm}
-                onChange={(e) => { setSearchTerm(e.target.value); setFilesPage(1); }}
-                placeholder="ค้นหาโฟลเดอร์หรือไฟล์..."
+                onChange={(e) => {
+                  setSearchTerm(e.target.value);
+                  setFilesPage(1);
+                }}
+                placeholder={currentFolder ? `ค้นหาใน ${currentFolder.name}...` : 'ค้นหาไฟล์หรือโฟลเดอร์ใน Drive...'}
                 aria-label="ค้นหาโฟลเดอร์หรือไฟล์"
                 className="w-full h-9 pl-9 pr-8 bg-white border border-line-2 rounded-[10px] text-[13px] placeholder:text-[#767676] focus:outline-none focus:border-ink"
               />
               {searchTerm && (
-                <button type="button" onClick={() => setSearchTerm('')} aria-label="ล้างคำค้นหา" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink cursor-pointer"><X size={14} /></button>
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  aria-label="ล้างคำค้นหา"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink cursor-pointer"
+                >
+                  <X size={14} />
+                </button>
               )}
             </div>
             <div className="w-32 shrink-0">
@@ -1118,235 +1537,404 @@ export default function DocVault({
             </div>
             {selectionModeOn ? (
               <>
-                <span className="text-[12.5px] font-semibold text-ink" aria-live="polite">เลือกแล้ว {selectedIds.size}</span>
-                <button type="button" onClick={exitSelectionMode} className={BTN_SM}>ยกเลิก</button>
-                <button type="button" onClick={() => setBulkDeleteConfirmOpen(true)} disabled={selectedIds.size === 0} className={`${BTN_SM} text-[#B42318] border-[#F5B5AE] hover:bg-[#FDECEC]`}>
+                <span className="text-[12.5px] font-semibold text-ink" aria-live="polite">
+                  เลือกแล้ว {selectedIds.size}
+                </span>
+                <button type="button" onClick={exitSelectionMode} className={BTN_SM}>
+                  ยกเลิก
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBulkDeleteConfirmOpen(true)}
+                  disabled={selectedIds.size === 0}
+                  className={`${BTN_SM} text-[#B42318] border-[#F5B5AE] hover:bg-[#FDECEC]`}
+                >
                   <Trash2 size={14} /> ลบที่เลือก
                 </button>
               </>
             ) : (
-              <Tooltip content="เลือกหลายรายการ">
-                <button type="button" onClick={() => setSelectionModeOn(true)} aria-label="เลือกหลายรายการ" className={`${BTN_SM} w-9 px-0`}><CheckSquare size={15} /></button>
-              </Tooltip>
+              (currentFolder || driveTab === 'mine') && (
+                <Tooltip content="เลือกหลายรายการเพื่อลบ">
+                  <button
+                    type="button"
+                    onClick={() => setSelectionModeOn(true)}
+                    aria-label="เลือกหลายรายการ"
+                    className={`${BTN_SM} w-9 px-0`}
+                  >
+                    <CheckSquare size={15} />
+                  </button>
+                </Tooltip>
+              )
             )}
           </div>
         </div>
 
-        {/* Path: Drive › ที่อยู่ปัจจุบัน */}
-        <div className="flex flex-wrap items-center gap-1.5 px-4 pt-3 text-[12.5px] text-ink-3">
-          <button type="button" onClick={() => goToFolder(null)} className="hover:text-ink cursor-pointer">Drive</button>
-          <ChevronRight size={14} />
-          <b className="text-ink font-semibold">{currentFolder ? currentFolder.name : DRIVE_TABS.find((t) => t.value === driveTab)?.label}</b>
-          {currentFolder && (() => {
-            const project = currentFolder.projectId ? projectById.get(currentFolder.projectId) : undefined;
-            const people = accessPeople(currentFolder);
-            const ownership = getOwnership(currentFolder);
-            const linkedProjectId = ownership?.project.id ?? (currentFolder.scope === 'โครงการ' ? currentFolder.projectId : undefined);
-            return (
-              <span className="ml-auto flex flex-wrap items-center gap-2">
-                <span className="rounded-md bg-soft-2 px-2 py-0.5 text-[11.5px] text-ink-2">{currentFolder.scope === 'โครงการ' ? (project?.title || 'โครงการ') : 'ส่วนตัว'}</span>
-                <Tooltip content={people.map((p) => p.nickname || p.name).join(', ') || 'เห็นเฉพาะผู้สร้าง'}>
-                  <span className="flex -space-x-1.5">{people.slice(0, 4).map((p) => (
-                    <span key={p.id} className="rounded-full ring-2 ring-white">{p.avatar ? <img src={p.avatar} alt="" className="w-6 h-6 rounded-full object-cover" /> : <EmployeeAvatar name={p.name} sizePx={24} />}</span>
-                  ))}</span>
-                </Tooltip>
-              </span>
-            );
-          })()}
-        </div>
-
-        {/* Folders — click to open (mockup), ⋯ for rename & delete, drag to move. At the top level they
-            come in groups (user 2569-11-24: one long wall of folders was hard to scan): my projects first,
-            then other projects by department, finished projects (folded), personal. Searching shows one flat list. */}
-        {visibleFolders.length > 0 && (() => {
-          const folderCard = (folder: LinkedDoc, i: number) => {
-            const count = childCount(folder.id);
-            const picked = selectionModeOn && selectedIds.has(folder.id);
-            return (
-                <div
-                  key={folder.id}
-                  data-markable-id={folder.id}
-                  draggable
-                  onDragStart={(e) => handleDragStart(e, folder)}
-                  onDragEnd={handleDragEnd}
-                  onDragOver={(e) => handleFolderDragOver(e, folder)}
-                  onDragLeave={() => handleFolderDragLeave(folder)}
-                  onDrop={(e) => handleFolderDrop(e, folder)}
-                  onClick={() => (selectionModeOn ? toggleSelected(folder.id) : goToFolder(folder.id))}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => { if (e.key === 'Enter') goToFolder(folder.id); }}
-                  style={{ animationDelay: `${Math.min(i, 8) * 30}ms` }}
-                  className={`relative flex items-center gap-2.5 px-2.5 py-2 rounded-xl border cursor-pointer select-none transition-colors animate-[rise_.35s_both] ${
-                    picked ? 'border-brand bg-brand-soft shadow-[inset_0_0_0_1px_var(--color-brand)]' : 'border-line bg-white hover:bg-soft'
-                  } ${draggedDocId === folder.id ? 'opacity-40' : ''} ${dragOverFolderId === folder.id ? 'outline outline-2 outline-ink -outline-offset-2' : ''}`}
-                >
-                  {selectionModeOn && canWrite(folder) && (
-                    <input type="checkbox" checked={selectedIds.has(folder.id)} onChange={() => toggleSelected(folder.id)} onClick={(e) => e.stopPropagation()} aria-label={`เลือก ${folder.name}`} className="w-4 h-4 accent-[#1B2230] cursor-pointer shrink-0" />
+        {/* Multi-level Breadcrumb Bar (shown inside folders or during search) */}
+        {(currentFolder || isSearching) && (
+          <div className="flex flex-wrap items-center gap-1.5 px-4 py-2.5 bg-soft/50 border-b border-line text-[12.5px] text-ink-3">
+            <button
+              type="button"
+              onClick={() => {
+                setSearchTerm('');
+                goToFolder(null);
+              }}
+              className="hover:text-ink font-medium cursor-pointer"
+            >
+              {DRIVE_TABS.find((t) => t.value === driveTab)?.label ?? 'Drive'}
+            </button>
+            {breadcrumbChain.map((node, idx) => {
+              const isLast = idx === breadcrumbChain.length - 1 && !isSearching;
+              return (
+                <React.Fragment key={node.id}>
+                  <ChevronRight size={14} className="shrink-0" />
+                  {isLast ? (
+                    <b className="text-ink font-semibold truncate max-w-[220px]">{node.name}</b>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => goToFolder(node.id)}
+                      className="hover:text-ink truncate max-w-[180px] cursor-pointer"
+                    >
+                      {node.name}
+                    </button>
                   )}
-                  <span className="w-8 h-8 rounded-lg bg-soft-2 text-ink-2 flex items-center justify-center shrink-0"><Folder size={17} /></span>
-                  <span className="min-w-0 flex-1">
-                    <b className="block text-[13.5px] font-semibold text-ink truncate">{folder.name}</b>
-                    <small className={`block text-[11.5px] ${count ? 'text-ink-3' : 'text-ink-3/70'}`}>{count ? `${count} รายการ` : 'ว่าง'}</small>
-                  </span>
-                  <span className="self-start -mr-1 -mt-1" onClick={(e) => e.stopPropagation()}>
-                    <DocCardMenu onOpenFolder={() => goToFolder(folder.id)} onEdit={canWrite(folder) ? () => openEdit(folder) : undefined} onDelete={canWrite(folder) ? () => askDelete(folder) : undefined} />
-                  </span>
+                </React.Fragment>
+              );
+            })}
+            {isSearching && (
+              <>
+                <ChevronRight size={14} className="shrink-0" />
+                <b className="text-ink font-semibold">ผลการค้นหา “{searchTerm.trim()}”</b>
+              </>
+            )}
+
+            {currentFolder && (
+              <span className="ml-auto flex items-center gap-2.5">
+                {currentProject && (
+                  <button
+                    type="button"
+                    onClick={() => goToProject(currentProject.id)}
+                    className="inline-flex items-center gap-1 text-[12px] font-semibold text-brand-ink hover:underline cursor-pointer"
+                  >
+                    <span>ไปที่โครงการ</span>
+                    <ArrowUpRight size={13} />
+                  </button>
+                )}
+                {(() => {
+                  const people = accessPeople(currentFolder);
+                  if (!people.length) return null;
+                  return (
+                    <Tooltip content={people.map((p) => p.nickname || p.name).join(', ')}>
+                      <span className="flex -space-x-1.5">
+                        {people.slice(0, 4).map((p) => (
+                          <span key={p.id} className="rounded-full ring-2 ring-white">
+                            {p.avatar ? (
+                              <img src={p.avatar} alt="" className="w-6 h-6 rounded-full object-cover" />
+                            ) : (
+                              <EmployeeAvatar name={p.name} sizePx={24} />
+                            )}
+                          </span>
+                        ))}
+                      </span>
+                    </Tooltip>
+                  );
+                })()}
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* ── VIEW A: Root of "โครงการ" tab (clean 1-card-per-project view, empty projects tucked away) ── */}
+        {!currentFolder && !isSearching && driveTab === 'projects' && (
+          <TabFade swapKey="root-projects" className="p-4 space-y-4">
+            {projectDrives.activeWithDocs.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2.5">
+                {projectDrives.activeWithDocs.map(renderProjectDriveCard)}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-line-2 py-10 px-4 text-center space-y-1.5">
+                <p className="text-[13.5px] font-semibold text-ink">ยังไม่มีเอกสารในโครงการของคุณ</p>
+                <p className="text-[12.5px] text-ink-3">
+                  กดปุ่ม <b>+ ใหม่</b> ด้านบน หรือกดปุ่ม <b>เอกสารโครงการ</b> จากในหน้าโครงการเพื่อเพิ่มไฟล์แรก
+                </p>
+              </div>
+            )}
+
+            {projectDrives.orphanProjectFolders.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-[12px] font-semibold text-ink-3">โฟลเดอร์โครงการอื่นๆ</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2.5">
+                  {projectDrives.orphanProjectFolders.map(renderFolderCard)}
+                </div>
+              </div>
+            )}
+
+            {/* Empty active projects: folded neatly so 0-file folders don't clutter Drive */}
+            {projectDrives.activeEmpty.length > 0 && (
+              <div className="pt-1 border-t border-line">
+                <button
+                  type="button"
+                  aria-expanded={showEmptyProjects}
+                  onClick={() => setShowEmptyProjects((v) => !v)}
+                  className="inline-flex items-center gap-1.5 py-1.5 text-[12.5px] font-medium text-ink-3 hover:text-ink cursor-pointer"
+                >
+                  <ChevronRight size={14} className={`transition-transform ${showEmptyProjects ? 'rotate-90' : ''}`} />
+                  <span>โครงการที่ยังไม่มีเอกสาร ({projectDrives.activeEmpty.length})</span>
+                </button>
+                {showEmptyProjects && (
+                  <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2.5">
+                    {projectDrives.activeEmpty.map(renderProjectDriveCard)}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {projectDrives.finishedWithDocs.length > 0 && (
+              <div className="pt-1 border-t border-line">
+                <button
+                  type="button"
+                  aria-expanded={showDoneProjects}
+                  onClick={() => setShowDoneProjects((v) => !v)}
+                  className="inline-flex items-center gap-1.5 py-1.5 text-[12.5px] font-medium text-ink-3 hover:text-ink cursor-pointer"
+                >
+                  <ChevronRight size={14} className={`transition-transform ${showDoneProjects ? 'rotate-90' : ''}`} />
+                  <span>โครงการที่เสร็จสิ้นแล้ว ({projectDrives.finishedWithDocs.length})</span>
+                </button>
+                {showDoneProjects && (
+                  <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2.5">
+                    {projectDrives.finishedWithDocs.map(renderProjectDriveCard)}
+                  </div>
+                )}
+              </div>
+            )}
+          </TabFade>
+        )}
+
+        {/* ── VIEW B: Inside a folder, Search results, or Mine / Shared / Recent tabs ── */}
+        {(currentFolder || isSearching || driveTab !== 'projects') && (
+          <>
+            {shownFolders.length > 0 && (
+              <TabFade
+                swapKey={`folders-${currentFolderId ?? driveTab}-${isSearching ? 'q' : 'all'}`}
+                className="p-4 space-y-2"
+              >
+                <p className="text-[12px] font-semibold text-ink-3">โฟลเดอร์ ({shownFolders.length})</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 2xl:grid-cols-4 gap-2.5">
+                  {shownFolders.map(renderFolderCard)}
+                </div>
+              </TabFade>
+            )}
+
+            {shownFiles.length === 0 ? (
+              shownFolders.length === 0 && (
+                <div className="m-4 rounded-xl border border-dashed border-line-2 py-12 px-4 text-center space-y-1">
+                  <p className="text-[13.5px] font-semibold text-ink">
+                    {isSearching
+                      ? 'ไม่พบไฟล์หรือโฟลเดอร์ที่ตรงกับการค้นหา'
+                      : currentFolder
+                        ? 'ยังไม่มีไฟล์ในโฟลเดอร์นี้'
+                        : driveTab === 'mine'
+                          ? 'ไดรฟ์ส่วนตัวของคุณยังว่างอยู่'
+                          : driveTab === 'shared'
+                            ? 'ยังไม่มีไฟล์งานเดี่ยวหรือไฟล์ที่คนอื่นแชร์กับคุณ'
+                            : 'ยังไม่มีไฟล์ล่าสุด'}
+                  </p>
+                  {!isSearching && driveTab !== 'shared' && (
+                    <p className="text-[12.5px] text-ink-3">
+                      กดปุ่ม <b>+ ใหม่</b> ด้านบน หรือลากไฟล์จากเครื่องมาวางในหน้านี้ได้เลย
+                    </p>
+                  )}
+                </div>
+              )
+            ) : (
+              <>
+                {/* Desktop table */}
+                <div className="hidden md:block overflow-x-auto border-t border-line">
+                  <table className="w-full table-fixed text-left text-[13px] min-w-[720px]">
+                    <colgroup>
+                      {selectionModeOn && <col style={{ width: 44 }} />}
+                      <col style={{ width: '38%' }} />
+                      <col style={{ width: '22%' }} />
+                      <col style={{ width: '15%' }} />
+                      <col style={{ width: '15%' }} />
+                      <col style={{ width: '8%' }} />
+                      <col style={{ width: 48 }} />
+                    </colgroup>
+                    <thead>
+                      <tr className="text-[12px] font-semibold text-ink-3 bg-soft">
+                        {selectionModeOn && (
+                          <th className="px-3 py-2.5">
+                            <span className="sr-only">เลือก</span>
+                          </th>
+                        )}
+                        <th className="px-4 py-2.5">ชื่อไฟล์</th>
+                        <th className="px-3 py-2.5">{contextColHeader}</th>
+                        <th className="px-3 py-2.5 text-center">เจ้าของ</th>
+                        <th className="px-3 py-2.5 text-center">แก้ไขล่าสุด</th>
+                        <th className="px-3 py-2.5 text-center">ขนาด</th>
+                        <th className="px-2 py-2.5">
+                          <span className="sr-only">การกระทำ</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pagedFiles.map((doc) => {
+                        const { Icon, color } = getItemVisual(doc);
+                        const creator = doc.creatorEmployeeId ? employeeById.get(doc.creatorEmployeeId) : employeeByName.get(doc.updatedBy);
+                        const ctx = describeContext(doc);
+                        const writable = canWrite(doc);
+                        return (
+                          <tr
+                            key={doc.id}
+                            data-markable-id={doc.id}
+                            draggable={writable}
+                            onDragStart={(e) => handleDragStart(e, doc)}
+                            onDragEnd={handleDragEnd}
+                            onClick={() => setMarkedDocId(doc.id)}
+                            onDoubleClick={() => openDoc(doc)}
+                            className={`border-t border-line cursor-pointer select-none ${
+                              markedDocId === doc.id ? 'bg-soft' : 'hover:bg-soft'
+                            } ${draggedDocId === doc.id ? 'opacity-40' : ''}`}
+                          >
+                            {selectionModeOn && (
+                              <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+                                {writable && (
+                                  <input
+                                    type="checkbox"
+                                    checked={selectedIds.has(doc.id)}
+                                    onChange={() => toggleSelected(doc.id)}
+                                    aria-label={`เลือก ${doc.name}`}
+                                    className="w-4 h-4 accent-[#0066FF] cursor-pointer"
+                                  />
+                                )}
+                              </td>
+                            )}
+                            <td className="px-4 py-2.5">
+                              <span className="flex items-center gap-2.5 min-w-0">
+                                <Icon size={19} className={`${color} shrink-0`} />
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openDoc(doc);
+                                  }}
+                                  className="font-semibold text-ink truncate text-left hover:underline underline-offset-2 cursor-pointer"
+                                >
+                                  {doc.name}
+                                </button>
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5 text-ink-3 truncate">
+                              {ctx.folderId ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    goToFolder(ctx.folderId!);
+                                  }}
+                                  className={`inline-flex items-center gap-1 max-w-full px-2 py-0.5 rounded-md text-[12px] font-medium truncate hover:underline cursor-pointer ${
+                                    ctx.isProject ? getProjectTagClass(ctx.label) : 'bg-soft-2 text-ink-2'
+                                  }`}
+                                >
+                                  <Folder size={12} className="shrink-0" />
+                                  <span className="truncate">{ctx.label}</span>
+                                </button>
+                              ) : (
+                                <span className="text-[12.5px] text-ink-3 truncate">{ctx.label}</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <span className="flex items-center justify-center gap-1.5 min-w-0">
+                                {creator?.avatar ? (
+                                  <img src={creator.avatar} alt="" className="w-6 h-6 rounded-full object-cover shrink-0" />
+                                ) : (
+                                  <EmployeeAvatar name={creator ? creator.name : doc.updatedBy || '?'} sizePx={24} />
+                                )}
+                                <span className="text-ink truncate">
+                                  {creator ? (creator.id === currentUserId ? 'คุณ' : creator.nickname || creator.name) : doc.updatedBy}
+                                </span>
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5 text-ink-3 whitespace-nowrap text-center">
+                              {formatThaiDateTimeShort(doc.lastUpdated)}
+                            </td>
+                            <td className="px-3 py-2.5 text-ink-3 tabular-nums whitespace-nowrap text-center">
+                              {doc.kind === 'file' && doc.fileSize ? formatFileSize(doc.fileSize) : doc.kind === 'link' ? 'ลิงก์' : '—'}
+                            </td>
+                            <td className="px-2 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
+                              <DocCardMenu
+                                onEdit={writable ? () => openEdit(doc) : undefined}
+                                onOpenFile={doc.kind === 'file' ? () => openFile(doc) : undefined}
+                                onOpenLink={doc.kind === 'link' && doc.url ? () => openDoc(doc) : undefined}
+                                onCopyLink={doc.kind === 'link' && doc.url ? () => copyToClipboard(doc.url!, doc.id) : undefined}
+                                onDelete={writable ? () => askDelete(doc) : undefined}
+                                copied={copiedId === doc.id}
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
 
-            );
-          };
-          const grid = 'grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-4 gap-2';
-          if (currentFolderId || searchTerm.trim()) {
-            return <TabFade swapKey={`${currentFolderId ?? 'root'}-${driveTab}`} className={`${grid} p-4`}>{visibleFolders.map(folderCard)}</TabFade>;
-          }
-          return (
-            <TabFade swapKey={`root-${driveTab}`} className="px-4 pt-2 pb-3 space-y-1">
-              {folderGroups.map((g) => {
-                const open = folderGroupOpen[g.key] ?? g.defaultOpen;
-                const all = expandedGroups.has(g.key);
-                const shown = all ? g.folders : g.folders.slice(0, FOLDERS_PER_GROUP);
-                return (
-                  <section key={g.key} aria-label={g.label}>
-                    <button type="button" aria-expanded={open} onClick={() => setFolderGroupOpen((prev) => ({ ...prev, [g.key]: !open }))}
-                      className="w-full flex items-center gap-2 py-2 text-left cursor-pointer group">
-                      <ChevronRight size={15} className={`text-ink-3 transition-transform ${open ? 'rotate-90' : ''}`} />
-                      <b className="text-[13.5px] font-semibold text-ink">{g.label}</b>
-                      <span className="tabular-nums rounded-full bg-soft-2 px-1.5 text-[11.5px] text-ink-2">{g.folders.length}</span>
-                      <span className="flex-1 h-px bg-line ml-1" />
-                    </button>
-                    {open && (
-                      <div className="pb-2">
-                        <div className={grid}>{shown.map(folderCard)}</div>
-                        {g.folders.length > FOLDERS_PER_GROUP && (
-                          <button type="button" onClick={() => setExpandedGroups((prev) => { const n = new Set(prev); if (all) n.delete(g.key); else n.add(g.key); return n; })} className={`${LINK} mt-2`}>
-                            {all ? 'แสดงน้อยลง' : `ดูอีก ${g.folders.length - FOLDERS_PER_GROUP} โฟลเดอร์`} <ChevronRight size={14} className={all ? '-rotate-90' : 'rotate-90'} />
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </section>
-                );
-              })}
-            </TabFade>
-          );
-        })()}
-
-        {/* Files */}
-        {visibleFiles.length === 0 ? (
-          <div className="mx-4 mb-4 mt-3 rounded-xl border border-dashed border-line-2 py-10 text-center text-[13px] text-ink-3">
-            {searchTerm ? 'ไม่พบไฟล์ที่ตรงกับการค้นหา' : visibleFolders.length ? 'เลือกโฟลเดอร์เพื่อดูไฟล์ หรือกด “อัปโหลดไฟล์”' : 'ยังไม่มีไฟล์ในที่นี้ กด “อัปโหลดไฟล์” หรือลากไฟล์มาวาง'}
-          </div>
-        ) : (
-          <>
-            {/* Desktop table */}
-            <div className="hidden md:block overflow-x-auto border-t border-line">
-              <table className="w-full table-fixed text-left text-[13px] min-w-[720px]">
-                <colgroup>
-                  {selectionModeOn && <col style={{ width: 44 }} />}
-                  <col style={{ width: '38%' }} /><col style={{ width: '20%' }} /><col style={{ width: '15%' }} /><col style={{ width: '15%' }} /><col style={{ width: '8%' }} /><col style={{ width: 48 }} />
-                </colgroup>
-                <thead>
-                  <tr className="text-[12.5px] font-semibold text-ink-3 bg-soft">
-                    {selectionModeOn && <th className="px-3 py-2.5"><span className="sr-only">เลือก</span></th>}
-                    <th className="px-4 py-2.5">ชื่อไฟล์</th>
-                    <th className="px-3 py-2.5 text-center">โครงการ</th>
-                    <th className="px-3 py-2.5 text-center">เจ้าของ</th>
-                    <th className="px-3 py-2.5 text-center">แก้ไขล่าสุด</th>
-                    <th className="px-3 py-2.5 text-center">ขนาด</th>
-                    <th className="px-2 py-2.5"><span className="sr-only">การกระทำ</span></th>
-                  </tr>
-                </thead>
-                <tbody>
+                {/* Mobile list */}
+                <ul className="md:hidden border-t border-line divide-y divide-line">
                   {pagedFiles.map((doc) => {
                     const { Icon, color } = getItemVisual(doc);
-                    const editor = employeeByName.get(doc.updatedBy);
-                    const project = doc.projectId ? projectById.get(doc.projectId) : undefined;
+                    const ctx = describeContext(doc);
+                    const writable = canWrite(doc);
                     return (
-                      <tr
-                        key={doc.id}
-                        data-markable-id={doc.id}
-                        draggable
-                        onDragStart={(e) => handleDragStart(e, doc)}
-                        onDragEnd={handleDragEnd}
-                        onClick={() => setMarkedDocId(doc.id)}
-                        onDoubleClick={() => openDoc(doc)}
-                        className={`border-t border-line cursor-pointer select-none ${markedDocId === doc.id ? 'bg-soft' : 'hover:bg-soft'} ${draggedDocId === doc.id ? 'opacity-40' : ''}`}
-                      >
-                        {selectionModeOn && (
-                          <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
-                            {canWrite(doc) && <input type="checkbox" checked={selectedIds.has(doc.id)} onChange={() => toggleSelected(doc.id)} aria-label={`เลือก ${doc.name}`} className="w-4 h-4 accent-[#1B2230] cursor-pointer" />}
-                          </td>
-                        )}
-                        <td className="px-4 py-2.5">
-                          <span className="flex items-center gap-2.5 min-w-0">
-                            <Icon size={20} className={`${color} shrink-0`} />
-                            <button type="button" onClick={(e) => { e.stopPropagation(); openDoc(doc); }} className="font-semibold text-ink truncate text-left hover:underline underline-offset-2 cursor-pointer">{doc.name}</button>
-                          </span>
-                        </td>
-                        <td className="px-3 py-2.5 text-ink-3 truncate text-center">{whereOf(doc, project?.title)}</td>
-                        <td className="px-3 py-2.5">
-                          <span className="flex items-center justify-center gap-1.5 min-w-0">
-                            {editor?.avatar ? <img src={editor.avatar} alt="" className="w-6 h-6 rounded-full object-cover" /> : <EmployeeAvatar name={editor ? editor.name : doc.updatedBy || '?'} sizePx={24} />}
-                            <span className="text-ink truncate">{editor ? (editor.id === currentUserId ? 'คุณ' : editor.nickname || editor.name) : doc.updatedBy}</span>
-                          </span>
-                        </td>
-                        <td className="px-3 py-2.5 text-ink-3 whitespace-nowrap text-center">{formatThaiDateTimeShort(doc.lastUpdated)}</td>
-                        <td className="px-3 py-2.5 text-ink-3 tabular-nums whitespace-nowrap text-center">{doc.kind === 'file' && doc.fileSize ? formatFileSize(doc.fileSize) : doc.kind === 'link' ? 'ลิงก์' : '—'}</td>
-                        <td className="px-2 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
-                          <DocCardMenu
-                            onEdit={canWrite(doc) ? () => openEdit(doc) : undefined}
-                            onOpenFile={doc.kind === 'file' ? () => openFile(doc) : undefined}
-                            onOpenLink={doc.kind === 'link' && doc.url ? () => openDoc(doc) : undefined}
-                            onCopyLink={doc.kind === 'link' && doc.url ? () => copyToClipboard(doc.url!, doc.id) : undefined}
-                            onDelete={canWrite(doc) ? () => askDelete(doc) : undefined}
-                            copied={copiedId === doc.id}
+                      <li key={doc.id} className="flex items-center gap-3 px-4 py-3">
+                        {selectionModeOn && writable && (
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.has(doc.id)}
+                            onChange={() => toggleSelected(doc.id)}
+                            aria-label={`เลือก ${doc.name}`}
+                            className="w-4 h-4 accent-[#0066FF]"
                           />
-                        </td>
-                      </tr>
+                        )}
+                        <Icon size={21} className={`${color} shrink-0`} />
+                        <button type="button" onClick={() => openDoc(doc)} className="min-w-0 flex-1 text-left cursor-pointer">
+                          <b className="block text-[13.5px] font-semibold text-ink truncate">{doc.name}</b>
+                          <small className="block text-[12px] text-ink-3 truncate">
+                            {ctx.label} · {doc.kind === 'file' && doc.fileSize ? formatFileSize(doc.fileSize) : doc.kind === 'link' ? 'ลิงก์' : '—'}
+                          </small>
+                        </button>
+                        <DocCardMenu
+                          onEdit={writable ? () => openEdit(doc) : undefined}
+                          onOpenFile={doc.kind === 'file' ? () => openFile(doc) : undefined}
+                          onOpenLink={doc.kind === 'link' && doc.url ? () => openDoc(doc) : undefined}
+                          onCopyLink={doc.kind === 'link' && doc.url ? () => copyToClipboard(doc.url!, doc.id) : undefined}
+                          onDelete={writable ? () => askDelete(doc) : undefined}
+                          copied={copiedId === doc.id}
+                        />
+                      </li>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
-            {/* Phone: one short row per file */}
-            <ul className="md:hidden border-t border-line divide-y divide-line">
-              {pagedFiles.map((doc) => {
-                const { Icon, color } = getItemVisual(doc);
-                const project = doc.projectId ? projectById.get(doc.projectId) : undefined;
-                return (
-                  <li key={doc.id} className="flex items-center gap-3 px-4 py-3">
-                    {selectionModeOn && canWrite(doc) && <input type="checkbox" checked={selectedIds.has(doc.id)} onChange={() => toggleSelected(doc.id)} aria-label={`เลือก ${doc.name}`} className="w-4 h-4 accent-[#1B2230]" />}
-                    <Icon size={22} className={`${color} shrink-0`} />
-                    <button type="button" onClick={() => openDoc(doc)} className="min-w-0 flex-1 text-left cursor-pointer">
-                      <b className="block text-[13.5px] font-semibold text-ink truncate">{doc.name}</b>
-                      <small className="block text-[12px] text-ink-3 truncate">{whereOf(doc, project?.title)} · {doc.kind === 'file' && doc.fileSize ? formatFileSize(doc.fileSize) : doc.kind === 'link' ? 'ลิงก์' : '—'}</small>
-                    </button>
-                    <DocCardMenu
-                      onEdit={canWrite(doc) ? () => openEdit(doc) : undefined}
-                      onOpenFile={doc.kind === 'file' ? () => openFile(doc) : undefined}
-                      onOpenLink={doc.kind === 'link' && doc.url ? () => openDoc(doc) : undefined}
-                      onCopyLink={doc.kind === 'link' && doc.url ? () => copyToClipboard(doc.url!, doc.id) : undefined}
-                      onDelete={canWrite(doc) ? () => askDelete(doc) : undefined}
-                      copied={copiedId === doc.id}
+                </ul>
+
+                {shownFiles.length > FILES_PAGE_SIZE && (
+                  <div className="px-4 py-3 border-t border-line">
+                    <PageFooter
+                      page={safeFilesPage}
+                      totalPages={filesTotalPages}
+                      onPage={setFilesPage}
+                      totalItems={shownFiles.length}
+                      pageSize={FILES_PAGE_SIZE}
+                      prefix="แสดง "
+                      label="แบ่งหน้าไฟล์"
                     />
-                  </li>
-                );
-              })}
-            </ul>
-            <div className="px-4 py-3 border-t border-line">
-              <PageFooter page={safeFilesPage} totalPages={filesTotalPages} onPage={setFilesPage} totalItems={visibleFiles.length} pageSize={FILES_PAGE_SIZE} prefix="แสดง " label="แบ่งหน้าไฟล์" />
-            </div>
+                  </div>
+                )}
+              </>
+            )}
           </>
         )}
       </section>
 
-      </>
-      )}
-
-      {/* Right-click-on-blank-canvas menu — same 3 create options as the "+" button, but
-          positioned at the cursor instead of anchored to the button (a second, independent
-          entry point; see openBgContextMenu). */}
+      {/* Right-click context menu on blank canvas */}
       {createPortal(
         <AnimatePresence>
           {bgContextMenu && (
@@ -1357,267 +1945,226 @@ export default function DocVault({
               exit={{ opacity: 0, scale: 0.98 }}
               transition={{ duration: 0.12 }}
               style={{ position: 'fixed', top: bgContextMenu.y, left: bgContextMenu.x }}
-              className="w-48 bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-50 origin-top-left"
+              className="w-48 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-50 origin-top-left"
             >
-              <button onClick={() => { setBgContextMenu(null); openAddMode('folder'); }} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => {
+                  setBgContextMenu(null);
+                  openAddMode('file');
+                }}
+                className="w-full flex items-center gap-2.5 px-3.5 py-2 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                <Upload size={15} className="text-[#0066FF]" /> อัปโหลดไฟล์
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBgContextMenu(null);
+                  openAddMode('folder');
+                }}
+                className="w-full flex items-center gap-2.5 px-3.5 py-2 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
                 <FolderPlus size={15} className="text-[#0066FF]" /> สร้างโฟลเดอร์
               </button>
-              <button onClick={() => { setBgContextMenu(null); openAddMode('file'); }} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer">
-                <Upload size={15} className="text-blue-500" /> อัปโหลดไฟล์
-              </button>
-              <button onClick={() => { setBgContextMenu(null); openAddMode('link'); }} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer">
-                <Link2 size={15} className="text-emerald-600" /> แนบลิงก์
+              <button
+                type="button"
+                onClick={() => {
+                  setBgContextMenu(null);
+                  openAddMode('link');
+                }}
+                className="w-full flex items-center gap-2.5 px-3.5 py-2 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                <Link2 size={15} className="text-emerald-600" /> แนบลิงก์ภายนอก
               </button>
             </motion.div>
           )}
         </AnimatePresence>,
-        document.body
+        document.body,
       )}
 
-      {/* Create modal — folder / file-upload / link, whichever "+" option was picked */}
+      {/* Create modal (+ ใหม่: อัปโหลดไฟล์ / สร้างโฟลเดอร์ / แนบลิงก์) */}
       {createPortal(
         <AnimatePresence>
           {addMode && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
               <motion.div
-                className="absolute inset-0 bg-black/15 backdrop-blur-sm"
+                className="absolute inset-0 bg-black/20 backdrop-blur-sm"
                 onClick={closeAddForm}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.2 }}
+                transition={{ duration: 0.18 }}
               />
               <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
+                initial={{ opacity: 0, scale: 0.96 }}
                 animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.2 }}
-                role="dialog" aria-modal="true" aria-label="สร้างหรือแก้ไขโฟลเดอร์" className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[85vh] overflow-y-auto p-5 space-y-4"
+                exit={{ opacity: 0, scale: 0.96 }}
+                transition={{ duration: 0.18 }}
+                role="dialog"
+                aria-modal="true"
+                aria-label="เพิ่มรายการใน Drive"
+                className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[85vh] overflow-y-auto p-5 space-y-4"
               >
-                <div className="flex justify-between items-center pb-2 border-b border-slate-100">
-                  <h3 className="text-sm font-bold text-slate-800">
-                    {addMode === 'folder' ? 'สร้างโฟลเดอร์ใหม่' : addMode === 'file' ? 'อัปโหลดไฟล์' : 'แนบลิงก์เอกสาร Google Workspace, Figma หรือไฟล์อื่นๆ'}
+                <div className="flex justify-between items-center pb-2.5 border-b border-slate-100">
+                  <h3 className="text-[15px] font-bold text-slate-800">
+                    {addMode === 'folder' ? 'สร้างโฟลเดอร์ใหม่' : addMode === 'file' ? 'อัปโหลดไฟล์' : 'แนบลิงก์เอกสาร'}
                   </h3>
-                  <button type="button" onClick={closeAddForm} className="text-slate-500 hover:text-slate-800 cursor-pointer"><X size={18} /></button>
+                  <button type="button" onClick={closeAddForm} className="text-slate-500 hover:text-slate-800 cursor-pointer">
+                    <X size={18} />
+                  </button>
                 </div>
 
                 {addMode === 'folder' && (
-                  <form onSubmit={handleCreateFolder} className="space-y-3">
+                  <form onSubmit={(e) => void handleCreateFolder(e)} className="space-y-3.5">
+                    {renderDestinationPicker()}
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-500 mb-1">ชื่อโฟลเดอร์ *</label>
+                      <label className="block text-[11.5px] font-bold text-slate-600 mb-1">ชื่อโฟลเดอร์ *</label>
                       <input
                         type="text"
                         required
                         autoFocus
-                        placeholder="เช่น เอกสารฝ่ายการตลาด"
+                        placeholder="เช่น เอกสารสัญญา, รูปหน้างาน"
                         value={newName}
                         onChange={(e) => setNewName(e.target.value)}
                         onBlur={handleNameBlur}
-                        className="w-full p-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#0066FF]"
+                        className="w-full p-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-[#0066FF]"
                       />
-                      {createRenameNotice && (
-                        <p className="text-xs font-semibold text-[#0066FF] mt-1.5">ℹ️ {createRenameNotice}</p>
-                      )}
+                      {createRenameNotice && <p className="text-xs font-semibold text-[#0066FF] mt-1.5">{createRenameNotice}</p>}
                     </div>
-                    {!currentFolderId ? (
-                      <>
-                        <div>
-                          <label className="block text-[11px] font-bold text-slate-500 mb-1">ประเภทสิทธิ์</label>
-                          <Dropdown<LinkedDoc['scope']>
-                            value={newScope}
-                            onChange={setNewScope}
-                            size="compact"
-                            options={[
-                              { value: 'ส่วนตัว', label: 'ส่วนตัว' },
-                              { value: 'โครงการ', label: 'โครงการ' }
-                            ]}
-                          />
-                        </div>
-                        {newScope === 'โครงการ' && (
-                          <div>
-                            <label className="block text-[11px] font-bold text-slate-500 mb-1">เลือกโครงการ *</label>
-                            <Dropdown<string>
-                              value={newProjectId}
-                              onChange={setNewProjectId}
-                              placeholder="เลือกโครงการ"
-                              size="compact"
-                              options={projects.map((p) => ({ value: p.id, label: p.title }))}
-                            />
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <div className="flex items-center gap-1.5 text-[11px] text-slate-500 bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-2">
-                        <span>สิทธิ์:</span>
-                        <span className={`font-semibold px-1.5 py-0.5 rounded-full text-[11px] ${currentFolder?.scope === 'โครงการ' ? getProjectTagClass(projectById.get(currentFolder?.projectId ?? '')?.title) : 'text-slate-600 bg-slate-200'}`}>
-                          {currentFolder?.scope === 'โครงการ' ? (projectById.get(currentFolder?.projectId ?? '')?.title || 'โครงการ') : 'ส่วนตัว'}
-                        </span>
-                        <span className="text-slate-500">(สืบทอดจากโฟลเดอร์นี้)</span>
-                      </div>
-                    )}
                     <div className="flex justify-end gap-2 pt-1">
-                      <button type="button" onClick={closeAddForm} className="px-4 py-2 border border-slate-200 text-slate-600 rounded-lg text-xs font-semibold cursor-pointer hover:bg-slate-50">ยกเลิก</button>
+                      <button
+                        type="button"
+                        onClick={closeAddForm}
+                        className="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-xs font-semibold cursor-pointer hover:bg-slate-50"
+                      >
+                        ยกเลิก
+                      </button>
                       <button
                         type="submit"
-                        disabled={!newName.trim() || newProjectPickMissing}
-                        className={`px-5 py-2 rounded-lg text-xs font-bold transition-colors ${newName.trim() && !newProjectPickMissing ? 'bg-[#0066FF] text-white hover:bg-[#0052d6] cursor-pointer' : 'bg-[#5AA8FF] text-white cursor-not-allowed'}`}
+                        disabled={!newName.trim() || createMissingProject || isSubmittingCreate}
+                        className={`px-5 py-2 rounded-xl text-xs font-bold transition-colors ${
+                          newName.trim() && !createMissingProject && !isSubmittingCreate
+                            ? 'bg-[#0066FF] text-white hover:bg-[#0052d6] cursor-pointer'
+                            : 'bg-[#98C2FF] text-white cursor-not-allowed'
+                        }`}
                       >
-                        สร้างโฟลเดอร์
+                        {isSubmittingCreate ? 'กำลังสร้าง...' : 'สร้างโฟลเดอร์'}
                       </button>
                     </div>
                   </form>
                 )}
 
                 {addMode === 'file' && (
-                  <form onSubmit={handleUploadFile} className="space-y-4 text-xs">
+                  <form onSubmit={(e) => void handleUploadFile(e)} className="space-y-3.5 text-xs">
+                    {renderDestinationPicker()}
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-500 mb-1">เลือกไฟล์ * <span className="font-normal text-slate-500">(ไม่เกิน {formatFileSize(MAX_FILE_BYTES)})</span></label>
+                      <label className="block text-[11.5px] font-bold text-slate-600 mb-1">
+                        เลือกไฟล์ * <span className="font-normal text-slate-500">(ไม่เกิน {formatFileSize(MAX_FILE_BYTES)})</span>
+                      </label>
                       <input
                         type="file"
-                        required
+                        required={!pickedFile}
                         onChange={(e) => handleFilePicked(e.target.files?.[0] || null)}
-                        className="w-full text-xs file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-[#E8F1FF] file:text-[#0066FF] file:font-bold file:cursor-pointer cursor-pointer"
+                        className="w-full text-xs file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:bg-[#E8F1FF] file:text-[#0066FF] file:font-bold file:cursor-pointer cursor-pointer"
                       />
                       {fileError && <p className="text-red-500 mt-1">{fileError}</p>}
-                      {pickedFile && !fileError && <p className="text-slate-500 mt-1">{formatFileSize(pickedFile.size)}</p>}
+                      {pickedFile && !fileError && (
+                        <p className="text-slate-500 mt-1">
+                          {pickedFile.name} ({formatFileSize(pickedFile.size)})
+                        </p>
+                      )}
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-500 mb-1">ชื่อไฟล์ * <span className="font-normal text-slate-500">(เติมให้อัตโนมัติ แก้ไขได้)</span></label>
+                      <label className="block text-[11.5px] font-bold text-slate-600 mb-1">
+                        ชื่อไฟล์ * <span className="font-normal text-slate-500">(แก้ไขได้)</span>
+                      </label>
                       <input
                         type="text"
                         required
-                        placeholder="เช่น สัญญาว่าจ้างพนักงาน"
+                        placeholder="ชื่อเอกสาร"
                         value={newName}
-                        onChange={(e) => { setNewName(e.target.value); setNameTouched(true); }}
+                        onChange={(e) => {
+                          setNewName(e.target.value);
+                          setNameTouched(true);
+                        }}
                         onBlur={handleNameBlur}
-                        className="w-full p-2.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-[#0066FF]"
+                        className="w-full p-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-[#0066FF]"
                       />
-                      {createRenameNotice && (
-                        <p className="text-xs font-semibold text-[#0066FF] mt-1.5">ℹ️ {createRenameNotice}</p>
-                      )}
+                      {createRenameNotice && <p className="text-xs font-semibold text-[#0066FF] mt-1.5">{createRenameNotice}</p>}
                     </div>
-                    {!currentFolderId ? (
-                      <>
-                        <div>
-                          <label className="block text-[11px] font-bold text-slate-500 mb-1">ประเภทสิทธิ์</label>
-                          <Dropdown<LinkedDoc['scope']>
-                            value={newScope}
-                            onChange={setNewScope}
-                            size="compact"
-                            options={[
-                              { value: 'ส่วนตัว', label: 'ส่วนตัว' },
-                              { value: 'โครงการ', label: 'โครงการ' }
-                            ]}
-                          />
-                        </div>
-                        {newScope === 'โครงการ' && (
-                          <div>
-                            <label className="block text-[11px] font-bold text-slate-500 mb-1">เลือกโครงการ *</label>
-                            <Dropdown<string>
-                              value={newProjectId}
-                              onChange={setNewProjectId}
-                              placeholder="เลือกโครงการ"
-                              size="compact"
-                              options={projects.map((p) => ({ value: p.id, label: p.title }))}
-                            />
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <div className="flex items-center gap-1.5 text-[11px] text-slate-500 bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-2">
-                        <span>สิทธิ์:</span>
-                        <span className={`font-semibold px-1.5 py-0.5 rounded-full text-[11px] ${currentFolder?.scope === 'โครงการ' ? getProjectTagClass(projectById.get(currentFolder?.projectId ?? '')?.title) : 'text-slate-600 bg-slate-200'}`}>
-                          {currentFolder?.scope === 'โครงการ' ? (projectById.get(currentFolder?.projectId ?? '')?.title || 'โครงการ') : 'ส่วนตัว'}
-                        </span>
-                        <span className="text-slate-500">(สืบทอดจากโฟลเดอร์นี้)</span>
-                      </div>
-                    )}
                     <div className="flex justify-end gap-2 pt-1">
-                      <button type="button" onClick={closeAddForm} className="px-4 py-2 border border-slate-200 text-slate-600 rounded-lg text-xs font-semibold cursor-pointer hover:bg-slate-50">ยกเลิก</button>
+                      <button
+                        type="button"
+                        onClick={closeAddForm}
+                        className="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-xs font-semibold cursor-pointer hover:bg-slate-50"
+                      >
+                        ยกเลิก
+                      </button>
                       <button
                         type="submit"
-                        disabled={!newName.trim() || !pickedFile || isSubmittingFile || newProjectPickMissing}
-                        className={`px-5 py-2 rounded-lg text-xs font-bold transition-colors ${newName.trim() && pickedFile && !isSubmittingFile && !newProjectPickMissing ? 'bg-[#0066FF] text-white hover:bg-[#0052d6] cursor-pointer' : 'bg-[#5AA8FF] text-white cursor-not-allowed'}`}
+                        disabled={!newName.trim() || !pickedFile || isSubmittingCreate || createMissingProject}
+                        className={`px-5 py-2 rounded-xl text-xs font-bold transition-colors ${
+                          newName.trim() && pickedFile && !isSubmittingCreate && !createMissingProject
+                            ? 'bg-[#0066FF] text-white hover:bg-[#0052d6] cursor-pointer'
+                            : 'bg-[#98C2FF] text-white cursor-not-allowed'
+                        }`}
                       >
-                        {isSubmittingFile ? 'กำลังอัปโหลด...' : 'อัปโหลดไฟล์'}
+                        {isSubmittingCreate ? 'กำลังอัปโหลด...' : 'อัปโหลดไฟล์'}
                       </button>
                     </div>
                   </form>
                 )}
 
                 {addMode === 'link' && (
-                  <form onSubmit={handleAttachLink} className="space-y-4 text-xs">
+                  <form onSubmit={(e) => void handleAttachLink(e)} className="space-y-3.5 text-xs">
+                    {renderDestinationPicker()}
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-500 mb-1">ลิงก์ URL *</label>
+                      <label className="block text-[11.5px] font-bold text-slate-600 mb-1">ลิงก์ URL *</label>
                       <input
                         type="url"
                         required
                         autoFocus
-                        placeholder="https://docs.google.com/... หรือวางลิงก์ไฟล์ใดๆ"
+                        placeholder="https://docs.google.com/... หรือ Figma / Canva"
                         value={newUrl}
                         onChange={(e) => handleUrlChange(e.target.value)}
-                        className="w-full p-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#0066FF]"
+                        className="w-full p-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-[#0066FF]"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-500 mb-1">ชื่อเรียกเอกสาร * <span className="font-normal text-slate-500">(เติมให้อัตโนมัติ แก้ไขได้)</span></label>
+                      <label className="block text-[11.5px] font-bold text-slate-600 mb-1">ชื่อเรียกเอกสาร *</label>
                       <input
                         type="text"
                         required
-                        placeholder="เช่น ข้อมูลแผนงบการตลาด Q3"
+                        placeholder="เช่น ตารางแผนงบการตลาด"
                         value={newName}
-                        onChange={(e) => { setNewName(e.target.value); setNameTouched(true); }}
+                        onChange={(e) => {
+                          setNewName(e.target.value);
+                          setNameTouched(true);
+                        }}
                         onBlur={handleNameBlur}
-                        className="w-full p-2.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-[#0066FF]"
+                        className="w-full p-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-[#0066FF]"
                       />
-                      {createRenameNotice && (
-                        <p className="text-xs font-semibold text-[#0066FF] mt-1.5">ℹ️ {createRenameNotice}</p>
-                      )}
+                      {createRenameNotice && <p className="text-xs font-semibold text-[#0066FF] mt-1.5">{createRenameNotice}</p>}
                     </div>
-                    {!currentFolderId ? (
-                      <>
-                        <div>
-                          <label className="block text-[11px] font-bold text-slate-500 mb-1">ประเภทสิทธิ์</label>
-                          <Dropdown<LinkedDoc['scope']>
-                            value={newScope}
-                            onChange={setNewScope}
-                            size="compact"
-                            options={[
-                              { value: 'ส่วนตัว', label: 'ส่วนตัว' },
-                              { value: 'โครงการ', label: 'โครงการ' }
-                            ]}
-                          />
-                        </div>
-                        {newScope === 'โครงการ' && (
-                          <div>
-                            <label className="block text-[11px] font-bold text-slate-500 mb-1">เลือกโครงการ *</label>
-                            <Dropdown<string>
-                              value={newProjectId}
-                              onChange={setNewProjectId}
-                              placeholder="เลือกโครงการ"
-                              size="compact"
-                              options={projects.map((p) => ({ value: p.id, label: p.title }))}
-                            />
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <div className="flex items-center gap-1.5 text-[11px] text-slate-500 bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-2">
-                        <span>สิทธิ์:</span>
-                        <span className={`font-semibold px-1.5 py-0.5 rounded-full text-[11px] ${currentFolder?.scope === 'โครงการ' ? getProjectTagClass(projectById.get(currentFolder?.projectId ?? '')?.title) : 'text-slate-600 bg-slate-200'}`}>
-                          {currentFolder?.scope === 'โครงการ' ? (projectById.get(currentFolder?.projectId ?? '')?.title || 'โครงการ') : 'ส่วนตัว'}
-                        </span>
-                        <span className="text-slate-500">(สืบทอดจากโฟลเดอร์นี้)</span>
-                      </div>
-                    )}
                     <div className="flex justify-end gap-2 pt-1">
-                      <button type="button" onClick={closeAddForm} className="px-4 py-2 border border-slate-200 text-slate-600 rounded-lg text-xs font-semibold cursor-pointer hover:bg-slate-50">ยกเลิก</button>
+                      <button
+                        type="button"
+                        onClick={closeAddForm}
+                        className="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-xs font-semibold cursor-pointer hover:bg-slate-50"
+                      >
+                        ยกเลิก
+                      </button>
                       <button
                         type="submit"
-                        disabled={!newName.trim() || !newUrl.trim() || newProjectPickMissing}
-                        className={`px-5 py-2 rounded-lg text-xs font-bold transition-colors ${newName.trim() && newUrl.trim() && !newProjectPickMissing ? 'bg-[#0066FF] text-white hover:bg-[#0052d6] cursor-pointer' : 'bg-[#5AA8FF] text-white cursor-not-allowed'}`}
+                        disabled={!newName.trim() || !newUrl.trim() || createMissingProject || isSubmittingCreate}
+                        className={`px-5 py-2 rounded-xl text-xs font-bold transition-colors ${
+                          newName.trim() && newUrl.trim() && !createMissingProject && !isSubmittingCreate
+                            ? 'bg-[#0066FF] text-white hover:bg-[#0052d6] cursor-pointer'
+                            : 'bg-[#98C2FF] text-white cursor-not-allowed'
+                        }`}
                       >
-                        แนบลิงก์
+                        {isSubmittingCreate ? 'กำลังบันทึก...' : 'แนบลิงก์'}
                       </button>
                     </div>
                   </form>
@@ -1626,39 +2173,44 @@ export default function DocVault({
             </div>
           )}
         </AnimatePresence>,
-        document.body
+        document.body,
       )}
 
-      {/* Edit modal — rename a folder/file, or rename + change the URL of a link */}
+      {/* Rename / Edit Link modal (clean Google-Drive-style rename — no confusing scope switcher) */}
       {createPortal(
         <AnimatePresence>
           {editDoc && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
               <motion.div
-                className="absolute inset-0 bg-black/15 backdrop-blur-sm"
+                className="absolute inset-0 bg-black/20 backdrop-blur-sm"
                 onClick={closeEdit}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.2 }}
+                transition={{ duration: 0.18 }}
               />
               <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
+                initial={{ opacity: 0, scale: 0.96 }}
                 animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.2 }}
-                role="dialog" aria-modal="true" aria-label="เพิ่มหรือแก้ไขไฟล์และลิงก์" className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md p-5 space-y-4"
+                exit={{ opacity: 0, scale: 0.96 }}
+                transition={{ duration: 0.18 }}
+                role="dialog"
+                aria-modal="true"
+                aria-label="เปลี่ยนชื่อรายการ"
+                className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md p-5 space-y-4"
               >
-                <div className="flex justify-between items-center pb-2 border-b border-slate-100">
-                  <h3 className="text-sm font-bold text-slate-800">
-                    แก้ไข{editDoc.kind === 'folder' ? 'โฟลเดอร์' : editDoc.kind === 'file' ? 'ไฟล์' : 'ลิงก์'}
+                <div className="flex justify-between items-center pb-2.5 border-b border-slate-100">
+                  <h3 className="text-[15px] font-bold text-slate-800">
+                    เปลี่ยนชื่อ{editDoc.kind === 'folder' ? 'โฟลเดอร์' : editDoc.kind === 'file' ? 'ไฟล์' : 'และลิงก์'}
                   </h3>
-                  <button type="button" onClick={closeEdit} className="text-slate-500 hover:text-slate-800 cursor-pointer"><X size={18} /></button>
+                  <button type="button" onClick={closeEdit} className="text-slate-500 hover:text-slate-800 cursor-pointer">
+                    <X size={18} />
+                  </button>
                 </div>
 
-                <form onSubmit={handleSaveEdit} className="space-y-4 text-xs">
+                <form onSubmit={(e) => void handleSaveEdit(e)} className="space-y-3.5 text-xs">
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-500 mb-1">ชื่อ *</label>
+                    <label className="block text-[11.5px] font-bold text-slate-600 mb-1">ชื่อ *</label>
                     <input
                       type="text"
                       required
@@ -1669,72 +2221,41 @@ export default function DocVault({
                         const unique = getUniqueDocName(editName, editSiblingNames);
                         if (unique && unique !== editName.trim()) {
                           setEditName(unique);
-                          setEditRenameNotice(`ชื่อนี้ถูกใช้แล้วในโฟลเดอร์นี้ เปลี่ยนเป็น "${unique}" ให้อัตโนมัติ`);
+                          setEditRenameNotice(`ชื่อนี้มีอยู่แล้ว เปลี่ยนเป็น "${unique}" ให้อัตโนมัติ`);
                           setTimeout(() => setEditRenameNotice(''), 4000);
                         }
                       }}
-                      className="w-full p-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#0066FF]"
+                      className="w-full p-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-[#0066FF]"
                     />
-                    {editRenameNotice && (
-                      <p className="text-xs font-semibold text-[#0066FF] mt-1.5">ℹ️ {editRenameNotice}</p>
-                    )}
+                    {editRenameNotice && <p className="text-xs font-semibold text-[#0066FF] mt-1.5">{editRenameNotice}</p>}
                   </div>
 
                   {editDoc.kind === 'link' && (
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-500 mb-1">ลิงก์ URL</label>
+                      <label className="block text-[11.5px] font-bold text-slate-600 mb-1">ลิงก์ URL</label>
                       <input
                         type="url"
                         value={editUrl}
                         onChange={(e) => setEditUrl(e.target.value)}
-                        className="w-full p-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-[#0066FF]"
-                      />
-                    </div>
-                  )}
-
-                  {editDoc.kind === 'file' && (
-                    <button
-                      type="button"
-                      onClick={() => openFile(editDoc)}
-                      className="text-[12px] text-slate-500 hover:underline hover:text-[#0066FF] flex items-center gap-1 cursor-pointer"
-                    >
-                      <ExternalLink size={12} className="shrink-0" />
-                      <span>เปิด/ดาวน์โหลดไฟล์ {editDoc.fileSize ? `(${formatFileSize(editDoc.fileSize)})` : ''}</span>
-                    </button>
-                  )}
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-500 mb-1">ประเภทสิทธิ์</label>
-                    <Dropdown<LinkedDoc['scope']>
-                      value={editScope}
-                      onChange={setEditScope}
-                      size="compact"
-                      options={[
-                        { value: 'ส่วนตัว', label: 'ส่วนตัว' },
-                        { value: 'โครงการ', label: 'โครงการ' }
-                      ]}
-                    />
-                  </div>
-
-                  {editScope === 'โครงการ' && (
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-500 mb-1">เลือกโครงการ *</label>
-                      <Dropdown<string>
-                        value={editProjectId}
-                        onChange={setEditProjectId}
-                        placeholder="เลือกโครงการ"
-                        size="compact"
-                        options={projects.map((p) => ({ value: p.id, label: p.title }))}
+                        className="w-full p-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-[#0066FF]"
                       />
                     </div>
                   )}
 
                   <div className="flex justify-end gap-2 pt-1">
-                    <button type="button" onClick={closeEdit} className="px-4 py-2 border border-slate-200 text-slate-600 rounded-lg text-xs font-semibold cursor-pointer hover:bg-slate-50">ยกเลิก</button>
+                    <button
+                      type="button"
+                      onClick={closeEdit}
+                      className="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-xs font-semibold cursor-pointer hover:bg-slate-50"
+                    >
+                      ยกเลิก
+                    </button>
                     <button
                       type="submit"
-                      disabled={!editName.trim() || editProjectPickMissing}
-                      className={`px-5 py-2 rounded-lg text-xs font-bold transition-colors ${editName.trim() && !editProjectPickMissing ? 'bg-[#0066FF] text-white hover:bg-[#0052d6] cursor-pointer' : 'bg-[#5AA8FF] text-white cursor-not-allowed'}`}
+                      disabled={!editName.trim()}
+                      className={`px-5 py-2 rounded-xl text-xs font-bold transition-colors ${
+                        editName.trim() ? 'bg-[#0066FF] text-white hover:bg-[#0052d6] cursor-pointer' : 'bg-[#98C2FF] text-white cursor-not-allowed'
+                      }`}
                     >
                       บันทึก
                     </button>
@@ -1744,186 +2265,192 @@ export default function DocVault({
             </div>
           )}
         </AnimatePresence>,
-        document.body
+        document.body,
       )}
 
-      {/* Preview modal for any card — real in-browser rendering for PDFs (printable) and images,
-          an "open/download" fallback for everything else that can't render inline in a browser */}
+      {/* Preview modal (PDF + zoomable/pannable/printable Image + Link/File fallback) */}
       {createPortal(
         <AnimatePresence>
-          {previewDoc && (() => {
-            const { Icon: PreviewIcon, color: previewColor, isPdf: previewIsPdf, isImage: previewIsImage } = getItemVisual(previewDoc);
-            return (
-            <div className={`fixed inset-0 z-50 flex items-center justify-center ${previewIsPdf ? '' : 'p-4'}`}>
-              <motion.div
-                className="absolute inset-0 bg-black/40 backdrop-blur-sm"
-                onClick={() => setPreviewDocId(null)}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.2 }}
-              />
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.2 }}
-                className={`relative bg-white shadow-2xl flex flex-col overflow-hidden ${
-                  previewIsPdf ? 'w-full h-full max-w-none max-h-none rounded-none' : 'w-full max-w-4xl max-h-[88vh] rounded-2xl'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-100 shrink-0">
-                  <h3 className="text-sm font-bold text-slate-800 truncate min-w-0">{previewDoc.name}</h3>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {previewIsImage && previewDoc.fileDataUrl && (
-                      <>
-                        <Tooltip content="ย่อ">
-                          <button
-                            onClick={zoomOut}
-                            disabled={zoomLevel === ZOOM_STEPS[0]}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
-                            aria-label="ย่อ"
-                          >
-                            <ZoomOut size={18} />
-                          </button>
-                        </Tooltip>
-                        <Tooltip content="ขยาย">
-                          <button
-                            onClick={zoomIn}
-                            disabled={zoomLevel === ZOOM_STEPS[ZOOM_STEPS.length - 1]}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
-                            aria-label="ขยาย"
-                          >
-                            <ZoomIn size={18} />
-                          </button>
-                        </Tooltip>
-                        <div className="w-px h-5 bg-slate-200 mx-0.5" />
-                        <Tooltip content="พิมพ์">
-                          <button
-                            onClick={handlePrintPreview}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-                            aria-label="พิมพ์"
-                          >
-                            <Printer size={18} />
-                          </button>
-                        </Tooltip>
-                        <Tooltip content="ดาวน์โหลด">
-                          <button
-                            onClick={() => openFile(previewDoc)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-                            aria-label="ดาวน์โหลด"
-                          >
-                            <Download size={18} />
-                          </button>
-                        </Tooltip>
-                      </>
-                    )}
-                    <Tooltip content="ปิด">
-                      <button
-                        onClick={() => setPreviewDocId(null)}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 cursor-pointer"
-                        aria-label="ปิด"
-                      >
-                        <X size={18} />
-                      </button>
-                    </Tooltip>
-                  </div>
-                </div>
-
-                {previewIsPdf && previewDoc.fileDataUrl ? (
-                  <iframe
-                    ref={previewIframeRef}
-                    src={previewDoc.fileDataUrl}
-                    title={previewDoc.name}
-                    className="flex-1 w-full"
+          {previewDoc &&
+            (() => {
+              const { Icon: PreviewIcon, color: previewColor, isPdf: previewIsPdf, isImage: previewIsImage } = getItemVisual(previewDoc);
+              return (
+                <div className={`fixed inset-0 z-50 flex items-center justify-center ${previewIsPdf ? '' : 'p-4'}`}>
+                  <motion.div
+                    className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+                    onClick={() => setPreviewDocId(null)}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.2 }}
                   />
-                ) : previewIsImage && previewDoc.fileDataUrl ? (
-                  <div
-                    id="preview-image-scroll"
-                    onMouseDown={handlePreviewPanStart}
-                    className={`flex-1 min-h-0 flex items-center justify-center bg-slate-50 p-4 ${
-                      zoomLevel > 1 ? 'overflow-auto' : 'overflow-hidden'
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.95 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.95 }}
+                    transition={{ duration: 0.2 }}
+                    className={`relative bg-white shadow-2xl flex flex-col overflow-hidden ${
+                      previewIsPdf ? 'w-full h-full max-w-none max-h-none rounded-none' : 'w-full max-w-4xl max-h-[88vh] rounded-2xl'
                     }`}
                   >
-                    <img
-                      src={previewDoc.fileDataUrl}
-                      alt=""
-                      draggable={false}
-                      onClick={handlePreviewImageClick}
-                      className={`max-w-full max-h-full object-contain transition-transform duration-150 select-none ${
-                        zoomLevel > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in'
-                      }`}
-                      style={{ transform: `scale(${zoomLevel})`, WebkitUserDrag: 'none' } as React.CSSProperties}
-                    />
-                  </div>
-                ) : previewDoc.kind === 'link' ? (
-                  <div className="flex-1 min-h-[300px] flex flex-col items-center justify-center gap-4 p-8 text-center">
-                    <Link2 size={56} className="text-emerald-600" />
-                    <p className="text-sm text-slate-500 break-all max-w-md">{previewDoc.url}</p>
-                    <a
-                      href={previewDoc.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0066FF] text-white rounded-lg text-sm font-bold hover:bg-[#0052d6] cursor-pointer"
-                    >
-                      <ExternalLink size={16} /> เปิดลิงก์
-                    </a>
-                  </div>
-                ) : (
-                  <div className="flex-1 min-h-[300px] flex flex-col items-center justify-center gap-4 p-8 text-center">
-                    <PreviewIcon size={56} className={previewColor} />
-                    <p className="text-sm text-slate-500">ไม่สามารถแสดงตัวอย่างไฟล์ประเภทนี้ในเบราว์เซอร์ได้</p>
-                    <button
-                      onClick={() => openFile(previewDoc)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0066FF] text-white rounded-lg text-sm font-bold hover:bg-[#0052d6] cursor-pointer"
-                    >
-                      <ExternalLink size={16} /> เปิด/ดาวน์โหลด {previewDoc.fileSize ? `(${formatFileSize(previewDoc.fileSize)})` : ''}
-                    </button>
-                  </div>
-                )}
-              </motion.div>
-            </div>
-            );
-          })()}
+                    <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-100 shrink-0">
+                      <h3 className="text-sm font-bold text-slate-800 truncate min-w-0">{previewDoc.name}</h3>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {previewIsImage && previewDoc.fileDataUrl && (
+                          <>
+                            <Tooltip content="ย่อ">
+                              <button
+                                type="button"
+                                onClick={zoomOut}
+                                disabled={zoomLevel === ZOOM_STEPS[0]}
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                                aria-label="ย่อ"
+                              >
+                                <ZoomOut size={18} />
+                              </button>
+                            </Tooltip>
+                            <Tooltip content="ขยาย">
+                              <button
+                                type="button"
+                                onClick={zoomIn}
+                                disabled={zoomLevel === ZOOM_STEPS[ZOOM_STEPS.length - 1]}
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                                aria-label="ขยาย"
+                              >
+                                <ZoomIn size={18} />
+                              </button>
+                            </Tooltip>
+                            <div className="w-px h-5 bg-slate-200 mx-0.5" />
+                            <Tooltip content="พิมพ์">
+                              <button
+                                type="button"
+                                onClick={handlePrintPreview}
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                aria-label="พิมพ์"
+                              >
+                                <Printer size={18} />
+                              </button>
+                            </Tooltip>
+                            <Tooltip content="ดาวน์โหลด">
+                              <button
+                                type="button"
+                                onClick={() => openFile(previewDoc)}
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                aria-label="ดาวน์โหลด"
+                              >
+                                <Download size={18} />
+                              </button>
+                            </Tooltip>
+                          </>
+                        )}
+                        <Tooltip content="ปิด">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewDocId(null)}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 cursor-pointer"
+                            aria-label="ปิด"
+                          >
+                            <X size={18} />
+                          </button>
+                        </Tooltip>
+                      </div>
+                    </div>
+
+                    {previewIsPdf && previewDoc.fileDataUrl ? (
+                      <iframe src={previewDoc.fileDataUrl} title={previewDoc.name} className="flex-1 w-full" />
+                    ) : previewIsImage && previewDoc.fileDataUrl ? (
+                      <div
+                        id="preview-image-scroll"
+                        onMouseDown={handlePreviewPanStart}
+                        className={`flex-1 min-h-0 flex items-center justify-center bg-slate-50 p-4 ${
+                          zoomLevel > 1 ? 'overflow-auto' : 'overflow-hidden'
+                        }`}
+                      >
+                        <img
+                          src={previewDoc.fileDataUrl}
+                          alt=""
+                          draggable={false}
+                          onClick={handlePreviewImageClick}
+                          className={`max-w-full max-h-full object-contain transition-transform duration-150 select-none ${
+                            zoomLevel > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in'
+                          }`}
+                          style={{ transform: `scale(${zoomLevel})`, WebkitUserDrag: 'none' } as React.CSSProperties}
+                        />
+                      </div>
+                    ) : previewDoc.kind === 'link' ? (
+                      <div className="flex-1 min-h-[300px] flex flex-col items-center justify-center gap-4 p-8 text-center">
+                        <Link2 size={56} className="text-emerald-600" />
+                        <p className="text-sm text-slate-500 break-all max-w-md">{previewDoc.url}</p>
+                        <a
+                          href={previewDoc.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0066FF] text-white rounded-lg text-sm font-bold hover:bg-[#0052d6] cursor-pointer"
+                        >
+                          <ExternalLink size={16} /> เปิดลิงก์
+                        </a>
+                      </div>
+                    ) : (
+                      <div className="flex-1 min-h-[300px] flex flex-col items-center justify-center gap-4 p-8 text-center">
+                        <PreviewIcon size={56} className={previewColor} />
+                        <p className="text-sm text-slate-500">ไม่สามารถแสดงตัวอย่างไฟล์ประเภทนี้ในเบราว์เซอร์ได้</p>
+                        <button
+                          type="button"
+                          onClick={() => openFile(previewDoc)}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0066FF] text-white rounded-lg text-sm font-bold hover:bg-[#0052d6] cursor-pointer"
+                        >
+                          <ExternalLink size={16} /> ดาวน์โหลด {previewDoc.fileSize ? `(${formatFileSize(previewDoc.fileSize)})` : ''}
+                        </button>
+                      </div>
+                    )}
+                  </motion.div>
+                </div>
+              );
+            })()}
         </AnimatePresence>,
-        document.body
+        document.body,
       )}
 
-      {/* Delete confirmation modal */}
+      {/* Single delete confirmation */}
       {createPortal(
         <AnimatePresence>
           {deleteTarget && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
               <motion.div
-                className="absolute inset-0 bg-black/15 backdrop-blur-sm"
+                className="absolute inset-0 bg-black/20 backdrop-blur-sm"
                 onClick={() => setDeleteTarget(null)}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.2 }}
+                transition={{ duration: 0.18 }}
               />
               <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
+                initial={{ opacity: 0, scale: 0.96 }}
                 animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.2 }}
-                role="dialog" aria-modal="true" aria-label="ลบรายการนี้?" className="relative bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 space-y-4"
+                exit={{ opacity: 0, scale: 0.96 }}
+                transition={{ duration: 0.18 }}
+                role="dialog"
+                aria-modal="true"
+                aria-label="ลบรายการนี้?"
+                className="relative bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 space-y-4"
               >
                 <h3 className="text-base font-bold text-slate-900">ลบรายการนี้?</h3>
                 <p className="text-sm text-slate-500">
-                  ต้องการลบ "{deleteTarget.name}" ออกจากระบบใช่หรือไม่
-                  {deleteTarget.hasChildren && ' รวมถึงไฟล์/ลิงก์/โฟลเดอร์ย่อยทั้งหมดที่อยู่ข้างในด้วย'} การลบไม่สามารถย้อนกลับได้
+                  ต้องการลบ “{deleteTarget.name}” ออกจากระบบใช่หรือไม่
+                  {deleteTarget.hasChildren && ' รวมถึงไฟล์และโฟลเดอร์ย่อยทั้งหมดที่อยู่ข้างในด้วย'} การลบไม่สามารถย้อนกลับได้
                 </p>
                 <div className="flex justify-end gap-2 pt-2">
                   <button
+                    type="button"
                     onClick={() => setDeleteTarget(null)}
-                    className="px-4 py-2 border border-slate-200 text-slate-600 rounded-lg text-sm font-semibold cursor-pointer hover:bg-slate-50"
+                    className="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-sm font-semibold cursor-pointer hover:bg-slate-50"
                   >
                     ยกเลิก
                   </button>
                   <button
+                    type="button"
                     onClick={confirmDelete}
-                    className="px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-bold cursor-pointer hover:bg-red-700"
+                    className="px-4 py-2 bg-red-600 text-white rounded-xl text-sm font-bold cursor-pointer hover:bg-red-700"
                   >
                     ลบ
                   </button>
@@ -1932,43 +2459,48 @@ export default function DocVault({
             </div>
           )}
         </AnimatePresence>,
-        document.body
+        document.body,
       )}
 
-      {/* Bulk delete confirmation modal — same shape as the single-item one above */}
+      {/* Bulk delete confirmation */}
       {createPortal(
         <AnimatePresence>
           {bulkDeleteConfirmOpen && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
               <motion.div
-                className="absolute inset-0 bg-black/15 backdrop-blur-sm"
+                className="absolute inset-0 bg-black/20 backdrop-blur-sm"
                 onClick={() => setBulkDeleteConfirmOpen(false)}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.2 }}
+                transition={{ duration: 0.18 }}
               />
               <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
+                initial={{ opacity: 0, scale: 0.96 }}
                 animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.2 }}
-                role="dialog" aria-modal="true" aria-label="ลบรายการที่เลือก" className="relative bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 space-y-4"
+                exit={{ opacity: 0, scale: 0.96 }}
+                transition={{ duration: 0.18 }}
+                role="dialog"
+                aria-modal="true"
+                aria-label="ลบรายการที่เลือก"
+                className="relative bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 space-y-4"
               >
                 <h3 className="text-base font-bold text-slate-900">ลบ {selectedIds.size} รายการที่เลือก?</h3>
                 <p className="text-sm text-slate-500">
-                  ต้องการลบทั้ง {selectedIds.size} รายการที่เลือกไว้ออกจากระบบใช่หรือไม่ รวมถึงไฟล์/ลิงก์/โฟลเดอร์ย่อยทั้งหมดที่อยู่ข้างใน (ถ้ามี) การลบไม่สามารถย้อนกลับได้
+                  ต้องการลบทั้ง {selectedIds.size} รายการที่เลือกไว้ออกจากระบบใช่หรือไม่ การลบไม่สามารถย้อนกลับได้
                 </p>
                 <div className="flex justify-end gap-2 pt-2">
                   <button
+                    type="button"
                     onClick={() => setBulkDeleteConfirmOpen(false)}
-                    className="px-4 py-2 border border-slate-200 text-slate-600 rounded-lg text-sm font-semibold cursor-pointer hover:bg-slate-50"
+                    className="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-sm font-semibold cursor-pointer hover:bg-slate-50"
                   >
                     ยกเลิก
                   </button>
                   <button
+                    type="button"
                     onClick={confirmBulkDelete}
-                    className="px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-bold cursor-pointer hover:bg-red-700"
+                    className="px-4 py-2 bg-red-600 text-white rounded-xl text-sm font-bold cursor-pointer hover:bg-red-700"
                   >
                     ลบ
                   </button>
@@ -1977,15 +2509,16 @@ export default function DocVault({
             </div>
           )}
         </AnimatePresence>,
-        document.body
+        document.body,
       )}
 
-      {/* Action toast — one shared slot for every "you just did X" confirmation */}
+      {/* Action toast */}
       {actionToast && (
         <div className="fixed left-1/2 -translate-x-1/2 bottom-[84px] sm:bottom-auto sm:top-4 z-50 max-w-[calc(100vw-2rem)]">
           <div className="bg-slate-900 text-white rounded-xl shadow-xl px-5 py-3.5 flex items-center gap-4">
             <span className="text-sm">{actionToast}</span>
             <button
+              type="button"
               onClick={() => setActionToast(null)}
               className="text-[#7FB0FF] font-semibold text-sm hover:underline cursor-pointer shrink-0"
             >
@@ -1994,7 +2527,6 @@ export default function DocVault({
           </div>
         </div>
       )}
-
     </div>
   );
 }

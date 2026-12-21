@@ -416,7 +416,7 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
   const { handleSetDeadlineReminder, currentUser } = useAppData();
   // อนุมัติโครงการ: only ผู้บริหาร may create a project straight into a working status.
   const isExecutive = currentUser ? canSeeAllProjects(currentUser) : false;
-  const [createFolder, setCreateFolder] = useState(true);
+  const [createFolder, setCreateFolder] = useState(false);
   const [folderName, setFolderName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
@@ -480,7 +480,7 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
     setStartDate('');
     setEndDate('');
     setPendingReminder(null);
-    setCreateFolder(true);
+    setCreateFolder(false);
     setFolderName('');
     setFormError('');
     onClose();
@@ -889,32 +889,6 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
                           </div>
                         </div>
                       </div>
-
-                      <div>
-                        <label className="flex items-center gap-2 cursor-pointer mb-1">
-                          <input
-                            type="checkbox"
-                            checked={createFolder}
-                            onChange={(e) => {
-                              const checked = e.target.checked;
-                              setCreateFolder(checked);
-                              if (checked && !folderName.trim()) setFolderName(title.trim());
-                            }}
-                            className="rounded border-[#E5E5E5] text-[#0066FF] focus:ring-[#0066FF] cursor-pointer"
-                          />
-                          <Folder size={14} className="text-[#6F6F6F]" />
-                          <span className="text-[#272220] font-bold text-[11px]">สร้างโฟลเดอร์เอกสารใน "เอกสาร Drive"</span>
-                        </label>
-                        {createFolder && (
-                          <input
-                            type="text"
-                            placeholder={title.trim() || 'ชื่อโฟลเดอร์ (ใช้ชื่อโครงการถ้าไม่กรอก)'}
-                            value={folderName}
-                            onChange={(e) => setFolderName(e.target.value)}
-                            className="w-full p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
-                          />
-                        )}
-                      </div>
                     </div>
                   </div>
                 )}
@@ -961,7 +935,6 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate, onCreate
                               {(() => { const st = startsNow ? 'in_progress' : 'draft'; return <span className="inline-flex items-center gap-1.5"><span className="inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold" style={{ backgroundColor: STATUS_PILL[st].bg, color: STATUS_PILL[st].text }}>{STATUS_LABEL[st]}</span>{!startsNow && <span className="text-[12px] text-ink-3">ส่งขออนุมัติได้เมื่อพร้อม</span>}</span>; })()}
                             </ReviewRow>
                             <ReviewRow label="งบประมาณ">{budget.trim() !== '' && !isNaN(Number(budget)) ? `฿${Number(budget).toLocaleString('th-TH')}` : 'ไม่ระบุ'}</ReviewRow>
-                            <ReviewRow label="โฟลเดอร์เอกสาร">{createFolder ? <span className="inline-flex items-center gap-1.5"><Folder size={14} className="text-[#334155]" />{folderName.trim() || title.trim()}</span> : 'ไม่สร้าง'}</ReviewRow>
                           </ReviewCard>
                         </div>
 

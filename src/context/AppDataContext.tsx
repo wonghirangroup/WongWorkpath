@@ -154,6 +154,7 @@ interface AppDataContextValue {
   ) => Promise<void>;
   handleDecideChangeRequest: (requestId: string, decision: 'approve' | 'reject', note?: string) => Promise<void>;
   handleAddDocument: (newDoc: Omit<LinkedDoc, 'id'>) => Promise<LinkedDoc>;
+  handleEnsureProjectFolder: (projectId: string) => Promise<string>;
   handleEditDocument: (docId: string, updates: { name: string; url?: string; scope: LinkedDoc['scope']; projectId?: string }) => Promise<void>;
   handleDeleteDocument: (docId: string) => Promise<void>;
   handleMoveDocument: (docId: string, newParentId: string) => Promise<void>;
@@ -1499,11 +1500,50 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // (e.g. SubmitTaskModal linking a just-attached file into `submissionFileIds`) await this call;
   // callers that don't (DocVault's own create forms) can just fire-and-forget it.
   const handleAddDocument = async (newDoc: Omit<LinkedDoc, 'id'>): Promise<LinkedDoc> => {
-    const created = await createDocument({ ...newDoc, creatorEmployeeId: newDoc.creatorEmployeeId ?? currentUser?.id });
-    setDocuments((prev) => [created, ...prev]);
+    const res = await createDocument({ ...newDoc, creatorEmployeeId: newDoc.creatorEmployeeId ?? currentUser?.id });
+    const { autoProjectFolder, linkedProjectId, ...created } = res;
+    setDocuments((prev) => {
+      let next = prev.some((d) => d.id === created.id) ? prev : [created, ...prev];
+      if (autoProjectFolder && !next.some((d) => d.id === autoProjectFolder.id)) {
+        next = [autoProjectFolder, ...next];
+      }
+      return next;
+    });
+    if (autoProjectFolder && created.projectId) {
+      setProjects((prev) => prev.map((p) => (p.id === created.projectId ? { ...p, docFolderId: autoProjectFolder.id } : p)));
+    } else if (linkedProjectId) {
+      setProjects((prev) => prev.map((p) => (p.id === linkedProjectId ? { ...p, docFolderId: created.id } : p)));
+    }
     const actionLabel = created.kind === 'folder' ? 'สร้างโฟลเดอร์' : created.kind === 'file' ? 'อัปโหลดไฟล์' : 'แนบลิงก์เอกสาร';
     handleLogAudit('ADD_DOCUMENT', `${actionLabel}ใน Drive: "${created.name}"`);
     return created;
+  };
+
+  const handleEnsureProjectFolder = async (projectId: string): Promise<string> => {
+    const proj = projects.find((p) => p.id === projectId);
+    if (proj?.docFolderId && documents.some((d) => d.id === proj.docFolderId)) {
+      return proj.docFolderId;
+    }
+    const stamp = nowTimestamp();
+    const actorName = currentUser?.name || 'ผู้ใช้งานปัจจุบัน';
+    const res = await createDocument({
+      name: proj?.title || 'เอกสารโครงการ',
+      kind: 'folder',
+      parentId: null,
+      scope: 'โครงการ',
+      projectId,
+      creatorEmployeeId: currentUser?.id,
+      version: 1,
+      lastUpdated: stamp,
+      updatedBy: actorName,
+      history: [{ version: 1, updatedBy: actorName, date: stamp, note: 'สร้างโฟลเดอร์เอกสารโครงการ' }],
+      ensureProjectRoot: true,
+    });
+    const { linkedProjectId, autoProjectFolder: _unused, ...folder } = res;
+    setDocuments((prev) => (prev.some((d) => d.id === folder.id) ? prev : [folder, ...prev]));
+    const targetPid = linkedProjectId || projectId;
+    setProjects((prev) => prev.map((p) => (p.id === targetPid ? { ...p, docFolderId: folder.id } : p)));
+    return folder.id;
   };
 
   const handleEditDocument = async (docId: string, updates: { name: string; url?: string; scope: LinkedDoc['scope']; projectId?: string }) => {
@@ -1786,6 +1826,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     handleRequestChange,
     handleDecideChangeRequest,
     handleAddDocument,
+    handleEnsureProjectFolder,
     handleEditDocument,
     handleDeleteDocument,
     handleMoveDocument,

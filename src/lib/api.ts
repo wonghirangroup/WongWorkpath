@@ -670,7 +670,12 @@ export async function fetchDocuments(actorEmployeeId: string): Promise<LinkedDoc
   return res.json();
 }
 
-export async function createDocument(doc: Omit<LinkedDoc, 'id'>): Promise<LinkedDoc> {
+export type CreatedDocumentResult = LinkedDoc & {
+  autoProjectFolder?: LinkedDoc;
+  linkedProjectId?: string;
+};
+
+export async function createDocument(doc: Omit<LinkedDoc, 'id'> & { ensureProjectRoot?: boolean }): Promise<CreatedDocumentResult> {
   let res: Response;
   try {
     res = await authFetch(`${API_BASE_URL}/api/documents`, {
@@ -686,7 +691,7 @@ export async function createDocument(doc: Omit<LinkedDoc, 'id'>): Promise<Linked
   if (!res.ok) {
     throw new ApiError(data.message ?? 'บันทึกเอกสารไม่สำเร็จ', res.status);
   }
-  return data as LinkedDoc;
+  return data as CreatedDocumentResult;
 }
 
 export async function updateDocumentRemote(id: string, updates: Partial<LinkedDoc>): Promise<LinkedDoc> {
