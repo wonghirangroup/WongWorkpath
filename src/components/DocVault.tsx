@@ -1346,32 +1346,38 @@ export default function DocVault({
         </div>
       )}
 
-      {/* Top action bar: clean right-aligned action buttons without redundant description text */}
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <button type="button" onClick={() => openAddMode('folder')} className={BTN}>
-          <FolderPlus size={16} /> สร้างโฟลเดอร์
-        </button>
-        <button type="button" onClick={() => openAddMode('link')} className={BTN}>
-          <Link2 size={16} /> แนบลิงก์
-        </button>
-        <button type="button" onClick={() => openAddMode('file')} className={BTN_PRI}>
-          <Upload size={16} /> อัปโหลดไฟล์
-        </button>
+      {/* Top action bar: borderless back link on the left (when inside a folder) + action buttons on the right */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {currentFolder ? (
+          <button
+            type="button"
+            onClick={() => goToFolder(currentFolder.parentId ?? null)}
+            className="max-lg:hidden inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-ink-2 hover:text-[#0066FF] cursor-pointer transition-colors"
+          >
+            <ArrowLeft size={16} />
+            <span>ย้อนกลับ</span>
+          </button>
+        ) : (
+          <span />
+        )}
+        <div className="flex flex-wrap items-center gap-2 ml-auto">
+          <button type="button" onClick={() => openAddMode('folder')} className={BTN}>
+            <FolderPlus size={16} /> สร้างโฟลเดอร์
+          </button>
+          <button type="button" onClick={() => openAddMode('link')} className={BTN}>
+            <Link2 size={16} /> แนบลิงก์
+          </button>
+          <button type="button" onClick={() => openAddMode('file')} className={BTN_PRI}>
+            <Upload size={16} /> อัปโหลดไฟล์
+          </button>
+        </div>
       </div>
 
       <section className={`${CARD} overflow-hidden`} onContextMenu={openBgContextMenu}>
         {/* Header bar: Filter tabs (or Breadcrumbs when inside a folder) + Search & Sort */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 border-b border-line">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 border-b border-line">
           {currentFolder ? (
-            <div className="flex flex-wrap items-center gap-1.5 py-2.5 text-[13px] text-ink-3 min-w-0">
-              <button
-                type="button"
-                onClick={() => goToFolder(currentFolder.parentId ?? null)}
-                className="mr-1 inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-line-2 bg-white hover:bg-soft text-[12.5px] font-semibold text-ink cursor-pointer transition-colors shrink-0"
-              >
-                <ArrowLeft size={14} />
-                <span>ย้อนกลับ</span>
-              </button>
+            <div className="flex flex-wrap items-center gap-1.5 py-3 text-[13px] text-ink-3 min-w-0">
               <button
                 type="button"
                 onClick={() => goToFolder(null)}
@@ -1564,7 +1570,7 @@ export default function DocVault({
                       </th>
                     )}
                     <th className="px-4 py-2">ชื่อไฟล์</th>
-                    <th className="px-3 py-2">{currentFolder ? 'ที่มา / งาน' : 'โครงการ / ที่มา'}</th>
+                    <th className="px-3 py-2 text-center">{currentFolder ? 'ที่มา / งาน' : 'โครงการ / ที่มา'}</th>
                     <th className="px-3 py-2 text-center">ผู้เกี่ยวข้อง</th>
                     <th className="px-3 py-2 text-center">แก้ไขล่าสุด</th>
                     <th className="px-3 py-2 text-center">ขนาด</th>
@@ -1623,7 +1629,7 @@ export default function DocVault({
                             </button>
                           </span>
                         </td>
-                        <td className="px-3 py-3 text-ink-3 truncate">
+                        <td className="px-3 py-3 text-ink-3 truncate text-center">
                           {ctx.folderId ? (
                             <button
                               type="button"
@@ -1631,7 +1637,7 @@ export default function DocVault({
                                 e.stopPropagation();
                                 goToFolder(ctx.folderId!);
                               }}
-                              className={`inline-flex items-center gap-1 max-w-full px-2 py-0.5 rounded-md text-[12px] font-medium truncate hover:underline cursor-pointer ${
+                              className={`inline-flex items-center justify-center gap-1 max-w-full px-2 py-0.5 rounded-md text-[12px] font-medium truncate hover:underline cursor-pointer ${
                                 ctx.isProject ? getProjectTagClass(ctx.label) : 'bg-soft-2 text-ink-2'
                               }`}
                             >
