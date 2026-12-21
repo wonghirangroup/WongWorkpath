@@ -176,7 +176,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
   // the modal itself decides between saving directly and filing a change request.
   const [isAddOwnerOpen, setIsAddOwnerOpen] = useState(false);
   const [taskFilter, setTaskFilter] = useState<TaskFilter>('all');
-  const { handleProjectApproval, setDocCurrentFolderId, currentUser, projectTasks: allTasks, handleClearTaskFolder, handleEnsureProjectFolder } = useAppData();
+  const { handleProjectApproval, setDocCurrentFolderId, currentUser, projectTasks: allTasks, handleClearTaskFolder, handleEnsureProjectFolder, reloadDocuments } = useAppData();
   // red งานค้าง on the งาน / การประชุม tabs — same rules as the sidebar badge (ผู้ใช้ 2569-12-15)
   const tabPending = useMemo<Partial<Record<DetailTab, number>>>(() => {
     const me = currentUser?.id ?? '';
@@ -269,16 +269,19 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
   const handleCreateTaskFolder = async (name: string) => {
     const created = await createProjectFolder(row.id, name);
     setTaskFolders((prev) => [...prev, created]);
+    reloadDocuments(); // the server made its Drive folder too
     return created;
   };
   const handleRenameTaskFolder = async (folderId: string, name: string) => {
     const updated = await renameProjectFolder(row.id, folderId, name);
     setTaskFolders((prev) => prev.map((f) => (f.id === folderId ? updated : f)));
+    reloadDocuments();
   };
   const handleDeleteTaskFolder = async (folderId: string) => {
     await deleteProjectFolder(row.id, folderId);
     setTaskFolders((prev) => prev.filter((f) => f.id !== folderId));
     handleClearTaskFolder(folderId);
+    reloadDocuments(); // its files moved out to the project's Drive folder
   };
   // Arrived from "สร้างใหม่ → งาน" (lib/createIntent.ts): open the add-task form once.
   useEffect(() => { if (consumeAddTask(row.id)) openAddTask({ mode: 'task' }); }, [row.id]); // eslint-disable-line react-hooks/exhaustive-deps

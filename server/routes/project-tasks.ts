@@ -5,6 +5,7 @@ import { sendLineForNotification } from '../lib/line.ts';
 import { nowBangkokDateTime, formatThaiDateShort, daysUntilBangkokDate, bangkokDateTimeFrom } from '../lib/datetime.ts';
 import { newId } from '../lib/ids.ts';
 import { freeDocName } from '../lib/docNames.ts';
+import { ensureProjectDocRoot, ensureTaskFolderDoc, relocateTaskDocs } from '../lib/taskFolderDrive.ts';
 import { isOwner, isExecutiveActor, resolveValidOwnerIds, isEmployeeManagerActor, canOverrideActor, isSuperadminActor, isProjectDelegate, parseDelegatePerms, type DelegatePerm } from '../lib/ownership.ts';
 import { isApprovalGated, projectStatusOf, taskStatusChangeError, TASK_BLOCKED_BY_APPROVAL_MESSAGE } from '../lib/projectApproval.ts';
 
@@ -606,6 +607,8 @@ export async function applyTaskFields(id: string, t: any, actorId: string) {
   if (folderChanged !== undefined && hasSubtasks) {
     await pool.query('UPDATE project_task SET folder_id = ? WHERE parent_task_id = ?', [folderChanged, id]);
   }
+  // Moved to another โฟลเดอร์งาน — its files follow it in Drive (ผู้ใช้ 2569-12-21).
+  if (folderChanged !== undefined) await relocateTaskDocs(id).catch((e) => console.error('relocate task files failed:', e));
   if (assigneeChange) await logTaskEvent(id, actorId, 'assigned', null, assigneeChange);
 
   const [[row]] = await pool.query<ProjectTaskRowDb[]>(`SELECT ${SELECT_FIELDS} FROM project_task WHERE id = ?`, [actorId, id]);
@@ -762,7 +765,7 @@ async function moveFields(t: RowDataPacket, p: MoveProject, me: string, folderId
   }
   const set: Record<string, unknown> = { project_id: p.id, visibility: 'public', folder_id: folder };
   await pool.query('UPDATE project_task SET project_id = ?, folder_id = ? WHERE parent_task_id = ?', [p.id, folder, t.id]);
-  await moveTaskDocs(t.id, p.id);
+  await moveTaskDocs(t.id, p.id, folder);
   // งานของฉัน (no reviewer) arriving in a project (ผู้ใช้ 2569-12-09): it's work I've been doing — it lands as
   // กำลังทำ with the project's reviewers (ตั้งค่าโครงการ → its ผู้แทน → the executives), ready to send.
   let reviewersNow: string[] = [];
@@ -789,7 +792,7 @@ async function moveFields(t: RowDataPacket, p: MoveProject, me: string, folderId
 // The งานเดี่ยว's files go with it (ผู้ใช้ 2569-12-21): everything tagged with the task or its subtasks that isn't in a
 // project yet (plus what sits inside those folders) becomes the project's — the team can open it, the task still lists it.
 // Top-level ones land in the project's Drive folder; a name already used there becomes "ชื่อ (1).ext".
-async function moveTaskDocs(taskId: string, projectId: string) {
+async function moveTaskDocs(taskId: string, projectId: string, taskFolderId: string | null = null) {
   const [subs] = await pool.query<RowDataPacket[]>('SELECT id FROM project_task WHERE parent_task_id = ?', [taskId]);
   const taskIds = [taskId, ...subs.map((r) => String(r.id))];
   const [tagged] = await pool.query<RowDataPacket[]>(
@@ -802,8 +805,8 @@ async function moveTaskDocs(taskId: string, projectId: string) {
     frontier = [];
     for (const k of kids) if (!all.has(String(k.id))) { all.set(String(k.id), k); if (k.kind === 'folder') frontier.push(String(k.id)); }
   }
-  const [[proj]] = await pool.query<RowDataPacket[]>('SELECT doc_folder_id FROM project WHERE id = ?', [projectId]);
-  const root: string | null = proj?.doc_folder_id ?? null;
+  // Into the picked โฟลเดอร์งาน's Drive folder, else the project's Drive folder (each made when missing).
+  const root: string | null = (taskFolderId ? await ensureTaskFolderDoc(taskFolderId, null) : null) ?? await ensureProjectDocRoot(projectId, null);
   const now = nowBangkokDateTime();
   await pool.query(`UPDATE document SET project_id = ?, scope = 'โครงการ', updated_at = ? WHERE id IN (?)`, [projectId, now, [...all.keys()]]);
   for (const r of all.values()) {

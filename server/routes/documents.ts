@@ -6,6 +6,7 @@ import { newId } from '../lib/ids.ts';
 import { loadActorContext, canSeeDocument, canAddToProject } from '../lib/access.ts';
 import { meetingDocIdsVisibleTo } from './meetings.ts';
 import { freeDocName } from '../lib/docNames.ts';
+import { taskDocHome } from '../lib/taskFolderDrive.ts';
 
 export const documentsRouter = Router();
 
@@ -175,6 +176,14 @@ documentsRouter.post('/', async (req, res) => {
           if (createdRoot) autoProjectFolder = toLinkedDoc(createdRoot);
           effectiveParentId = rootId;
         }
+      }
+
+      // A task's file sent to the project's Drive folder goes into its โฟลเดอร์งาน's Drive folder instead
+      // when the task sits in one (ผู้ใช้ 2569-12-21). A folder picked by hand elsewhere is kept.
+      const projectRootId = rootFolderRow?.id ?? autoProjectFolder?.id ?? null;
+      if (d.kind !== 'folder' && typeof d.taskId === 'string' && d.taskId && effectiveParentId === projectRootId) {
+        const where = await taskDocHome(d.taskId).catch(() => null);
+        if (where?.home && where.projectId === existingProject.id) effectiveParentId = where.home;
       }
     }
 

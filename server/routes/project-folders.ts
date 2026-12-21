@@ -5,6 +5,7 @@ import { sendLineForNotification } from '../lib/line.ts';
 import { nowBangkokDateTime } from '../lib/datetime.ts';
 import { newId } from '../lib/ids.ts';
 import { canOverrideActor } from '../lib/ownership.ts';
+import { dissolveTaskFolderDoc, ensureTaskFolderDoc, renameTaskFolderDoc } from '../lib/taskFolderDrive.ts';
 
 // โฟลเดอร์งานในโครงการ (sql/076) — mounted on /api/projects next to projectsRouter.
 //  · Lists, creates, renames, and deletes folders inside a project's "งาน" tab.
@@ -105,6 +106,8 @@ projectFoldersRouter.post('/:id/folders', async (req, res) => {
       'INSERT INTO project_task_folder (id, project_id, name, sort_order, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       [id, p.id, name, sortOrder, me, now]
     );
+    // Its Drive folder, inside the project's Drive folder — made automatically (ผู้ใช้ 2569-12-21).
+    await ensureTaskFolderDoc(id, me).catch((e) => console.error('task folder → Drive folder failed:', e));
 
     // Notify project owner(s) when someone adds a new topic folder.
     try {
@@ -162,6 +165,10 @@ projectFoldersRouter.patch('/:id/folders/:folderId', async (req, res) => {
     if (dup) return res.status(409).json({ message: 'มีโฟลเดอร์ชื่อนี้อยู่แล้วในโครงการ' });
 
     await pool.query('UPDATE project_task_folder SET name = ? WHERE id = ?', [name, existing.id]);
+    try {
+      const [[link]] = await pool.query<RowDataPacket[]>('SELECT doc_folder_id FROM project_task_folder WHERE id = ?', [existing.id]);
+      await renameTaskFolderDoc(link?.doc_folder_id, name);
+    } catch (e) { console.error('rename Drive folder failed:', e); }
     res.json(toFolder({ ...existing, name }));
   } catch (err) {
     if ((err as { errno?: number; code?: string })?.errno === 1062 || (err as { code?: string })?.code === 'ER_DUP_ENTRY') {
@@ -180,7 +187,7 @@ projectFoldersRouter.delete('/:id/folders/:folderId', async (req, res) => {
     if (['completed', 'cancelled'].includes(p.status)) return res.status(409).json({ message: 'โครงการนี้ปิดแล้ว' });
 
     const [[existing]] = await pool.query<RowDataPacket[]>(
-      'SELECT id, created_by FROM project_task_folder WHERE id = ? AND project_id = ?',
+      'SELECT id, created_by, doc_folder_id FROM project_task_folder WHERE id = ? AND project_id = ?',
       [req.params.folderId, req.params.id]
     );
     if (!existing) return res.status(404).json({ message: 'ไม่พบโฟลเดอร์นี้' });
@@ -192,6 +199,8 @@ projectFoldersRouter.delete('/:id/folders/:folderId', async (req, res) => {
       await conn.query('UPDATE project_task SET folder_id = NULL WHERE project_id = ? AND folder_id = ?', [req.params.id, existing.id]);
       await conn.query('DELETE FROM project_task_folder WHERE id = ?', [existing.id]);
     });
+    // Its tasks are outside now — so are their files (ผู้ใช้ 2569-12-21).
+    await dissolveTaskFolderDoc(existing.doc_folder_id, p.id).catch((e) => console.error('dissolve Drive folder failed:', e));
     res.json({ deleted: existing.id });
   } catch (err) {
     console.error('DELETE /api/projects/:id/folders/:folderId failed:', err);

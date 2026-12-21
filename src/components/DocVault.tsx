@@ -1538,17 +1538,18 @@ export default function DocVault({
           )
         ) : (
           <div className={shownFolders.length > 0 ? 'mt-1 border-t border-line' : ''}>
-            <div className="px-4 pt-3.5 pb-2 flex items-center justify-between">
-              <h3 className="text-[12px] font-bold uppercase tracking-wider text-ink-3">
-                {isSearching
-                  ? `ไฟล์ที่พบ (${shownFiles.length})`
-                  : currentFolder
-                    ? `ไฟล์ในโฟลเดอร์ (${shownFiles.length})`
+            {/* Inside a folder the table's own "ชื่อไฟล์" header says it all — no "ไฟล์ในโฟลเดอร์ (n)" (ผู้ใช้ 2569-12-21). */}
+            {(isSearching || !currentFolder) ? (
+              <div className="px-4 pt-3.5 pb-2 flex items-center justify-between">
+                <h3 className="text-[12px] font-bold uppercase tracking-wider text-ink-3">
+                  {isSearching
+                    ? `ไฟล์ที่พบ (${shownFiles.length})`
                     : driveFilter === 'recent'
                       ? `ไฟล์ล่าสุดทั้งหมด (${shownFiles.length})`
                       : `ไฟล์นอกโฟลเดอร์ (${shownFiles.length})`}
-              </h3>
-            </div>
+                </h3>
+              </div>
+            ) : <div className="pt-1" />}
 
             {/* Desktop table */}
             <div className="hidden md:block overflow-x-auto">

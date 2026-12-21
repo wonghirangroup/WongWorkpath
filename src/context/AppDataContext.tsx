@@ -139,6 +139,8 @@ interface AppDataContextValue {
   handleTaskAction: (taskId: string, action: TaskActionName, body?: TaskActionBody) => Promise<ProjectTaskItem>;
   /** Phase (sql/060): reload tasks after a phase closes/starts (tasks were filed away or created on the server). */
   reloadProjectTasks: () => Promise<void>;
+  /** Re-read Drive — after the server moved files on its own (โฟลเดอร์งาน ↔ its Drive folder). */
+  reloadDocuments: () => void;
   /** Pull projects / tasks / meetings / … again now (the same pull the 30s auto-refresh does). */
   refreshShared: () => void;
   handleTaskCommentCountChange: (taskId: string, commentCount: number) => void;
@@ -1060,6 +1062,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       });
       return updated.parentTaskId ? recomputeAncestorTaskStatuses(next, updated.parentTaskId) : next;
     });
+    // Another โฟลเดอร์งาน → the server moved its files into that folder's Drive folder.
+    if (updates.folderId !== undefined && (before?.folderId ?? null) !== (updated.folderId ?? null)) reloadDocuments();
 
     const projectTitle = projects.find((p) => p.id === updated.projectId)?.title ?? ''; // งานเดี่ยว: no project → no "ในโครงการ …"
     const notifyEach = (ids: string[] | undefined, payload: Omit<CreateNotificationPayload, 'targetEmployeeId'>) => {
@@ -1135,6 +1139,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // วงจรงาน: one step (start / submit / pass / approve / send_back / reopen / flag / unflag) checked by the
   // server, then the same notifications the old status edits sent.
   const reloadProjectTasks = async () => { setProjectTasks(await fetchProjectTasks()); };
+  const reloadDocuments = () => { if (currentUser?.id) fetchDocuments(currentUser.id).then(setDocuments).catch(() => {}); };
 
   const handleTaskAction = async (taskId: string, action: TaskActionName, body: TaskActionBody = {}) => {
     const updated = await taskActionRemote(taskId, action, body);
@@ -1816,6 +1821,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     handleUpdateProjectTask,
     handleTaskAction,
     reloadProjectTasks,
+    reloadDocuments,
     refreshShared: () => liveRefreshRef.current(),
     handleSetDivisionHeads,
     handleDeactivateEmployee,

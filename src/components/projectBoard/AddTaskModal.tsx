@@ -179,12 +179,6 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   const [pendingReminder, setPendingReminder] = useState<number[] | null>(null);
   const savedReminder = useSavedReminder('task', editingTask?.id, isSameDayTask);
   const { handleSetDeadlineReminder, reportAppError, projects: allProjects, orgDivisions } = useAppData();
-  const [createFolder, setCreateFolder] = useState(false);
-  const [folderName, setFolderName] = useState('');
-  // Tracks whether the user has typed into the folder-name field themselves — while untouched, it
-  // keeps mirroring the task title as it's typed; once touched, it stops so a manual edit doesn't
-  // get clobbered by the next keystroke in the title field above it.
-  const [folderNameTouched, setFolderNameTouched] = useState(false);
 
   const [meetingDate, setMeetingDate] = useState('');
   const [meetingStartTime, setMeetingStartTime] = useState('');
@@ -261,10 +255,6 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
       setSelectedFolderId(sanitizeFolder(parentTask?.folderId ?? defaultFolderId));
     }
     setPendingReminder(null);
-    // ผู้ใช้ 14 ธ.ค. 2569: start unticked — a folder for every task cluttered Drive. Tick to make one.
-    setCreateFolder(false);
-    setFolderName('');
-    setFolderNameTouched(false);
     setMeetingDate('');
     setMeetingStartTime('09:00');
     setMeetingEndTime('10:00');
@@ -288,16 +278,8 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
     setReviewerTouched(false);
     setRelayNext([]);
     setIsPrivate(defaultPrivate);
-    if (standalone) setCreateFolder(false);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, editingTask, defaultFolderId, parentTask, initialMode, defaultAssigneeKey, defaultPrivate, delegateMode, currentUserId]);
-
-  // "สร้างโฟลเดอร์เอกสาร" defaults to checked (see the reset effect above) — this keeps the folder
-  // name synced to the task title as it's typed, the same "only if not already set" rule the
-  // checkbox's own onChange used before it defaulted to checked at all.
-  useEffect(() => {
-    if (!isEditing && createFolder && !folderNameTouched) setFolderName(title.trim());
-  }, [title]);
 
   const creator = employees.find((e) => e.id === currentUserId);
   const titleValid = title.trim() !== '';
@@ -562,28 +544,11 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
           // Each step is tried on its own, and whatever fails is reported once the form has closed.
           const notDone: string[] = [];
 
-          // Folder creation is create-only — re-offering it on every edit-save would spawn a fresh
-          // duplicate folder each time, since there's no "already created" flag to check against.
-          let newFolderId: string | undefined;
-          let folderFailed = false;
-          if (createFolder && folderName.trim()) {
-            try {
-              newFolderId = await onCreateFolder(personName ? `${folderName.trim()} — ${personName}` : folderName.trim(), effectiveProjectDocFolderId ?? null, createdTask.id, createdTask.projectId);
-            } catch {
-              folderFailed = true;
-              notDone.push('สร้างโฟลเดอร์ไม่สำเร็จ');
-            }
-          }
-          // Any file/link attached here goes inside this task's own brand-new folder when one was
-          // just created (it's specifically this task's own space); otherwise it falls back to
-          // whatever folder-nesting rule effectiveProjectDocFolderId already resolved above — the
-          // project's root, or the parent task's own folder when this is a subtask.
+          // Files/links go to the project's Drive folder (or a subtask's parent's old folder) — the server
+          // files them into the task's โฟลเดอร์งาน Drive folder when it sits in one (ผู้ใช้ 2569-12-21).
           if (pickedFiles.length > 0 || pickedLinks.length > 0) {
-            if (folderFailed) {
-              // The task's own folder — where these were meant to go — doesn't exist, so none were uploaded.
-              notDone.push('ไฟล์/ลิงก์ที่แนบจึงยังไม่ถูกอัปโหลด');
-            } else {
-              const attachParentId = newFolderId ?? effectiveProjectDocFolderId ?? null;
+            {
+              const attachParentId = effectiveProjectDocFolderId ?? null;
               const date = nowTimestamp();
               const failedFiles: string[] = [];
               for (const file of pickedFiles) {
