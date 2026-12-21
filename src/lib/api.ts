@@ -1195,6 +1195,21 @@ export async function fetchCancelledTasks(): Promise<CancelledTask[]> {
   if (!res.ok) throw new ApiError('โหลดงานที่ลบแล้วไม่สำเร็จ', res.status);
   return res.json();
 }
+export async function purgeCancelledTasks(ids: string[]): Promise<{ deletedIds: string[] }> {
+  let res: Response;
+  try {
+    res = await authFetch(`${API_BASE_URL}/api/project-tasks/cancelled/purge`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids }),
+    });
+  } catch {
+    throw new ApiError('ไม่สามารถเชื่อมต่อระบบได้ กรุณาลองใหม่อีกครั้ง', 0);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.message ?? 'ลบรายการในถังขยะไม่สำเร็จ', res.status);
+  return data as { deletedIds: string[] };
+}
 export async function taskActionRemote(taskId: string, action: TaskActionName, body: TaskActionBody = {}): Promise<ProjectTaskItem> {
   let res: Response;
   try {

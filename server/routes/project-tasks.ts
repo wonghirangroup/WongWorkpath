@@ -258,6 +258,37 @@ projectTasksRouter.get('/cancelled', async (req, res) => {
   }
 });
 
+// ลบถาวรจากถังขยะ (2569-12-21): permanently removes one or more trashed tasks deleted by this user (or Super Admin).
+projectTasksRouter.post('/cancelled/purge', async (req, res) => {
+  const me = req.actorId as string;
+  const rawIds: unknown[] = Array.isArray(req.body?.ids) ? req.body.ids : [];
+  const ids = [...new Set(rawIds.filter((x): x is string => typeof x === 'string' && x.length > 0))];
+  if (ids.length === 0) return res.status(400).json({ message: 'กรุณาเลือกรายการที่ต้องการลบ' });
+
+  try {
+    const superadmin = await isSuperadminActor(me);
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT id, status, cancelled_by FROM project_task WHERE id IN (${ids.map(() => '?').join(',')})`,
+      ids,
+    );
+    const allowedIds = rows
+      .filter((r) => r.status === 'cancelled' && (r.cancelled_by === me || superadmin))
+      .map((r) => String(r.id));
+
+    if (allowedIds.length === 0) {
+      return res.status(403).json({ message: 'ลบถาวรได้เฉพาะรายการที่คุณเป็นคนลบในถังขยะ' });
+    }
+
+    for (const id of allowedIds) {
+      await deleteTaskCascade(id);
+    }
+    res.json({ deletedIds: allowedIds });
+  } catch (err) {
+    console.error('POST /api/project-tasks/cancelled/purge failed:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
+  }
+});
+
 projectTasksRouter.get('/', async (req, res) => {
   try {
     const [rows] = await pool.query<ProjectTaskRowDb[]>(
@@ -1312,6 +1343,10 @@ export async function deleteTaskCascade(taskId: string): Promise<void> {
   }
 
   await withTransaction(async (conn) => {
+    await conn.query(
+      `UPDATE document SET task_id = NULL WHERE task_id IN (${doomedIds.map(() => '?').join(',')})`,
+      doomedIds
+    );
     await conn.query(
       `DELETE FROM change_request WHERE entity_type = 'project_task' AND entity_id IN (${doomedIds.map(() => '?').join(',')})`,
       doomedIds
