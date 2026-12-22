@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { X, Clock, MapPin, Link2, Ban, Pencil, ArrowUpRight, ListChecks, Folder, Paperclip, Send, NotebookPen, Lock, Check, FileText, Repeat, Bell, Plus, Trash2, Eye } from 'lucide-react';
 import { Employee, LinkedDoc, Meeting } from '../../types';
 import { displayName } from '../../lib/people';
@@ -113,7 +113,7 @@ function NoteViewerModal({ note, onClose }: { note: ViewedNote | null; onClose: 
   );
 }
 
-function NoteAttachmentsList({
+export function NoteAttachmentsList({
   links,
   files,
   onRemoveLink,
@@ -189,8 +189,10 @@ function NoteAttachmentsList({
   );
 }
 
-function NoteComposerForm({
+export function NoteComposerForm({
   initialBody = '',
+  placeholder = 'สรุปการประชุม ข้อตกลง สิ่งที่ต้องทำต่อ...',
+  textLabel = 'สรุปการประชุม',
   initialLinks = [],
   initialFileIds = [],
   documents,
@@ -199,12 +201,15 @@ function NoteComposerForm({
   allowEmpty = false,
   meetingMembers = [],
   saveLabel = 'บันทึก',
+  extra,
   onUploadFiles,
   onSubmit,
   onCancel,
   onFeedback,
 }: {
   initialBody?: string;
+  placeholder?: string;
+  textLabel?: string;
   initialLinks?: NoteLink[];
   initialFileIds?: string[];
   documents: LinkedDoc[];
@@ -213,6 +218,8 @@ function NoteComposerForm({
   allowEmpty?: boolean;
   meetingMembers?: MeetingMember[];
   saveLabel?: string;
+  /** Shown under the text box (อัปเดตงาน puts its ติดปัญหา tick here). */
+  extra?: ReactNode;
   onUploadFiles: (files: FileList | null) => Promise<string[]>;
   onSubmit: (payload: { body: string; links: NoteLink[]; fileIds: string[]; notify: boolean; notifyEmployeeIds?: string[] }) => Promise<void>;
   onCancel: () => void;
@@ -294,10 +301,11 @@ function NoteComposerForm({
         autoFocus
         value={body}
         onChange={(e) => setBody(e.target.value)}
-        placeholder="สรุปการประชุม ข้อตกลง สิ่งที่ต้องทำต่อ..."
-        aria-label="สรุปการประชุม"
+        placeholder={placeholder}
+        aria-label={textLabel}
         className="w-full p-2.5 text-[13.5px] leading-relaxed bg-white border border-line-2 rounded-[10px] placeholder:text-[#767676] focus:outline-none focus:border-brand resize-y"
       />
+      {extra}
 
       <NoteAttachmentsList
         links={links}

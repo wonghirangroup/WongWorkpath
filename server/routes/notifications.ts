@@ -16,6 +16,7 @@ interface NotificationRowDb extends RowDataPacket {
   type: 'info' | 'success' | 'warning';
   link_type: string | null;
   link_id: string | null;
+  task_id?: string | null;
   is_read: number;
   created_at: string;
 }
@@ -28,12 +29,13 @@ function toNotification(r: NotificationRowDb) {
     type: r.type,
     linkType: r.link_type ?? undefined,
     linkId: r.link_id ?? undefined,
+    taskId: r.task_id ?? undefined,
     read: Boolean(r.is_read),
     timestamp: r.created_at,
   };
 }
 
-const SELECT_FIELDS = `id, title, message, type, link_type, link_id, is_read, created_at`;
+const SELECT_FIELDS = `id, title, message, type, link_type, link_id, task_id, is_read, created_at`;
 
 // Newest 50 for the current employee — the bell dropdown only ever shows a short recent list, and
 // this also caps how much a single poll transfers.

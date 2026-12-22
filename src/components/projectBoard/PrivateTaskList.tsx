@@ -12,6 +12,7 @@ import EmployeeAvatar from '../EmployeeAvatar';
 import ThaiDatePicker from '../ThaiDatePicker';
 import { attachedFilesOf, getItemVisual } from '../../lib/docFiles';
 import type { ProjectTaskItem } from './types';
+import { NewsDot } from '../ui/NewsDot';
 
 // งานส่วนตัว tab (ผู้ใช้ 2569-12-21: แบบรายการโล่งเกินไป → การ์ดแบบ to-do ตามภาพตัวอย่าง "My day").
 // One card per task: a coloured edge (due state), a ดูงาน button (เสร็จแล้ว is inside the task), and an edit row on the card —
@@ -97,6 +98,7 @@ function Card({ task, me }: { task: ProjectTaskItem; me?: string }) {
       <span aria-hidden className="absolute left-0 top-3 bottom-3 w-[3px] rounded-r-full" style={{ background: due.edge }} />
       <div className="min-w-0 flex-1">
         <button type="button" onClick={() => openTaskPopup(task.id)} className="flex items-center gap-2 min-w-0 max-w-full text-left cursor-pointer">
+          <NewsDot taskId={task.id} />
           <span className={`truncate text-[15px] ${done ? 'line-through text-ink-3' : 'font-semibold text-ink hover:text-brand-ink'}`}>{task.title}</span>
           {pill && <span className={`${PILL} !py-0 !text-[11.5px] shrink-0`} style={{ color: TONE[pill.tone].fg, background: TONE[pill.tone].bg }}>{pill.l}</span>}
         </button>
@@ -177,8 +179,9 @@ export default function PrivateTaskList({ tasks, currentUserId }: { tasks: Proje
   const [showDone, setShowDone] = useState(false);
 
   return (
-    <section className="space-y-2.5">
-      <div className="flex items-center justify-between gap-3 px-1">
+    // A white card with the header row, like งานประจำ (ผู้ใช้ 22 ธ.ค. 2569: the bare list looked empty).
+    <section className="bg-white rounded-2xl border border-line shadow-card overflow-hidden">
+      <div className="flex items-center justify-between gap-3 px-[18px] py-3.5 border-b border-line">
         <h2 className="inline-flex items-center gap-2 whitespace-nowrap text-[15px] font-bold text-ink">
           <Lock size={16} className="text-ink-3" /> งานส่วนตัว
           <span className="text-[12.5px] font-normal text-ink-3 tabular-nums">ค้าง {open.length}{done.length > 0 ? ` · เสร็จ ${done.length}` : ''}</span>
@@ -187,9 +190,9 @@ export default function PrivateTaskList({ tasks, currentUserId }: { tasks: Proje
       </div>
 
       {tasks.length === 0 ? (
-        <p className="px-6 py-10 text-center text-[13px] text-ink-3">ยังไม่มีงานส่วนตัว · เห็นแค่คุณกับคนที่ทำร่วม</p>
+        <p className="px-6 py-12 text-center text-[13px] text-ink-3">ยังไม่มีงานส่วนตัว · เห็นแค่คุณกับคนที่ทำร่วม</p>
       ) : (
-        <>
+        <div className="p-3.5 space-y-2.5">
           {open.length === 0
             ? <p className="px-6 py-6 text-center text-[13px] text-ink-3">ไม่มีงานค้าง</p>
             : <ul className="space-y-2.5">{open.map((t) => <Card key={t.id} task={t} me={currentUserId} />)}</ul>}
@@ -202,7 +205,7 @@ export default function PrivateTaskList({ tasks, currentUserId }: { tasks: Proje
               {showDone && <ul className="space-y-2.5">{done.map((t) => <Card key={t.id} task={t} me={currentUserId} />)}</ul>}
             </>
           )}
-        </>
+        </div>
       )}
     </section>
   );

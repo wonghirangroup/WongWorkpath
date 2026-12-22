@@ -20,12 +20,25 @@ let actions: TaskPopupActions | null = null;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
-export function openTaskPopup(taskId: string) { current = taskId; emit(); }
-export function closeTaskPopup() { current = null; emit(); }
+// ย้อนกลับ (ผู้ใช้ 22 ธ.ค. 2569): opening another task while the popup is open (a sub-task from its main task,
+// the งานหลัก link) remembers the one you came from, so the popup can offer a back button. Closing forgets it.
+let backStack: string[] = [];
+export function openTaskPopup(taskId: string) {
+  if (current && current !== taskId) backStack = [...backStack, current].slice(-20);
+  current = taskId; emit();
+}
+export function closeTaskPopup() { current = null; backStack = []; emit(); }
+export function backTaskPopup() {
+  const prev = backStack[backStack.length - 1];
+  if (!prev) return;
+  backStack = backStack.slice(0, -1);
+  current = prev; emit();
+}
 export function setTaskPopupActions(next: TaskPopupActions | null) { actions = next; emit(); }
 
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 export function useTaskPopupId(): string | null { return useSyncExternalStore(subscribe, () => current); }
+export function useTaskPopupBackId(): string | null { return useSyncExternalStore(subscribe, () => backStack[backStack.length - 1] ?? null); }
 export function useTaskPopupActions(): TaskPopupActions | null { return useSyncExternalStore(subscribe, () => actions); }
 
 // Open a task scrolled to one part of it — the LINE card's รับทราบ button lands on the รับทราบ box (TaskAck.tsx).

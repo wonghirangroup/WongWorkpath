@@ -74,6 +74,28 @@ if (NOTIFY_ONLY_TO) {
   console.log(`⚠️ โหมดทดสอบแจ้งเตือน: ส่งแจ้งเตือนเฉพาะ ${[...NOTIFY_ONLY_TO].join(', ')}`);
 }
 
+// ── จุดแดงของงาน (22 ธ.ค. 2569): after a notification row is written, link it to its task (server/lib/notificationTask.ts).
+// Inside a transaction the ids are collected and linked after commit, when the row is actually visible.
+function insertedNotificationId(args: unknown[]): string | null {
+  const sql = typeof args[0] === 'string' ? args[0] : (args[0] as { sql?: string } | null)?.sql;
+  if (typeof sql !== 'string' || !/^\s*INSERT\s+INTO\s+notification\b/i.test(sql)) return null;
+  const params = Array.isArray(args[1]) ? args[1] : [];
+  return typeof params[0] === 'string' ? params[0] : null;
+}
+function linkLater(ids: string[]) {
+  if (!ids.length) return;
+  void import('./lib/notificationTask.ts').then(({ linkNotificationTask }) => Promise.all(ids.map(linkNotificationTask))).catch(() => {});
+}
+{
+  const q = pool.query;
+  pool.query = (async (...args: unknown[]) => {
+    const result = await (q as (...a: unknown[]) => Promise<unknown>)(...args);
+    const nid = insertedNotificationId(args);
+    if (nid && result !== SKIPPED) linkLater([nid]);
+    return result;
+  }) as typeof pool.query;
+}
+
 // Runs `work` on a single connection inside a transaction — committed if it resolves, rolled back if
 // it throws. For multi-statement changes that must not be left half-applied.
 export async function withTransaction<T>(work: (conn: PoolConnection) => Promise<T>): Promise<T> {
@@ -83,10 +105,19 @@ export async function withTransaction<T>(work: (conn: PoolConnection) => Promise
     conn.query = ((...args: unknown[]) => (blockedNotification(args) ? Promise.resolve(SKIPPED) : cq(...args))) as typeof conn.query;
     (conn as { __nb?: boolean }).__nb = true;
   }
+  const inserted: string[] = [];
+  const baseQuery = conn.query;
+  conn.query = (async (...args: unknown[]) => {
+    const result = await (baseQuery as (...a: unknown[]) => Promise<unknown>).apply(conn, args);
+    const nid = insertedNotificationId(args);
+    if (nid && result !== SKIPPED) inserted.push(nid);
+    return result;
+  }) as typeof conn.query;
   try {
     await conn.beginTransaction();
     const result = await work(conn);
     await conn.commit();
+    linkLater(inserted);
     return result;
   } catch (err) {
     try {
@@ -96,6 +127,7 @@ export async function withTransaction<T>(work: (conn: PoolConnection) => Promise
     }
     throw err;
   } finally {
+    conn.query = baseQuery; // pooled connections are reused — don't stack wrappers
     conn.release();
   }
 }

@@ -1,4 +1,4 @@
-import { Employee, CredentialItem, Meeting, Notification, NotificationCategory, LinkedDoc, AuditLog, TaskComment } from '../types';
+import { Employee, CredentialItem, Meeting, Notification, NotificationCategory, LinkedDoc, AuditLog, TaskComment, TaskUpdate, TaskNews } from '../types';
 import type { ProjectRow, ProjectTaskItem, CustomProjectStatus, CustomProjectType } from '../components/projectBoard/types';
 import type { OrgDivisionData } from '../data/orgStructure';
 import type { ReminderEntityType } from './deadlineReminders';
@@ -630,6 +630,48 @@ export async function fetchTaskComments(taskId: string): Promise<TaskComment[]> 
   const res = await authFetch(`${API_BASE_URL}/api/project-tasks/${encodeURIComponent(taskId)}/comments`);
   if (!res.ok) throw new Error(`Failed to fetch task comments: ${res.status}`);
   return res.json();
+}
+
+// ─── อัปเดตงาน + จุดแดง ───
+async function jsonOr(res: Response, fallback: string) {
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError((data as { message?: string }).message ?? fallback, res.status);
+  return data;
+}
+const taskPath = (taskId: string, rest = '') => `${API_BASE_URL}/api/project-tasks/${encodeURIComponent(taskId)}${rest}`;
+export async function fetchTaskUpdates(taskId: string): Promise<TaskUpdate[]> {
+  return jsonOr(await authFetch(taskPath(taskId, '/updates')), 'โหลดอัปเดตงานไม่สำเร็จ');
+}
+export type TaskUpdateInput = { body: string; links: { label: string; url: string }[]; fileIds: string[]; problem?: boolean };
+export async function createTaskUpdate(taskId: string, input: TaskUpdateInput): Promise<TaskUpdate> {
+  return jsonOr(await authFetch(taskPath(taskId, '/updates'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }), 'บันทึกอัปเดตไม่สำเร็จ');
+}
+export async function editTaskUpdate(taskId: string, updateId: string, input: TaskUpdateInput): Promise<TaskUpdate> {
+  return jsonOr(await authFetch(taskPath(taskId, `/updates/${encodeURIComponent(updateId)}`), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }), 'แก้อัปเดตไม่สำเร็จ');
+}
+export async function deleteTaskUpdate(taskId: string, updateId: string): Promise<void> {
+  const res = await authFetch(taskPath(taskId, `/updates/${encodeURIComponent(updateId)}`), { method: 'DELETE' });
+  if (!res.ok) await jsonOr(res, 'ลบอัปเดตไม่สำเร็จ');
+}
+/** Opening a task: its notifications for me become read and I've seen its updates. */
+export async function markTaskSeenRemote(taskId: string): Promise<void> {
+  await authFetch(taskPath(taskId, '/seen'), { method: 'POST' });
+}
+export type LatestTaskUpdate = { count: number; authorId?: string; body: string; attachments: number; problem?: boolean; createdAt: string };
+/** ตารางอัปเดต: each task's latest update in a project. */
+export async function fetchLatestTaskUpdates(projectId: string): Promise<Record<string, LatestTaskUpdate>> {
+  const res = await authFetch(`${API_BASE_URL}/api/project-tasks/latest-updates?projectId=${encodeURIComponent(projectId)}`);
+  return res.ok ? res.json() : {};
+}
+export type RecentTaskUpdate = { id: string; taskId: string; taskTitle: string; authorId?: string; body: string; at: string; seen: boolean };
+/** หน้าของฉัน → ความเคลื่อนไหวล่าสุด: newest updates on tasks I follow. */
+export async function fetchRecentTaskUpdates(): Promise<RecentTaskUpdate[]> {
+  const res = await authFetch(`${API_BASE_URL}/api/project-tasks/recent-updates`);
+  return res.ok ? res.json() : [];
+}
+export async function fetchTaskNews(): Promise<Record<string, TaskNews>> {
+  const res = await authFetch(`${API_BASE_URL}/api/project-tasks/news`);
+  return res.ok ? res.json() : {};
 }
 
 export async function createTaskComment(taskId: string, content: string, mentionIds: string[] = []): Promise<TaskComment> {

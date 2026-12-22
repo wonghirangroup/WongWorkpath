@@ -20,7 +20,7 @@ import {
 import EmployeeAvatar from './EmployeeAvatar';
 import { EASE_OUT } from './Motion';
 import SidePanel from './ui/SidePanel';
-import { fetchLineStatus } from '../lib/api';
+import { fetchLineStatus, fetchRecentTaskUpdates, RecentTaskUpdate } from '../lib/api';
 import ExecutiveHome from './ExecutiveHome';
 import { HeroBanner, StartRow, TaskRow, WeekCard, dueText, shortDate } from './home/HomeParts';
 import ChangeRequestQueue from './approvals/ChangeRequestQueue';
@@ -345,7 +345,7 @@ export default function MyHome() {
 }
 
 function EmployeeHome() {
-  const { currentUser, projects, projectTasks, meetings, notifications, employees, setTaskSelectedProjectId, setTaskSelectedTab, handleMarkNotificationRead } = useAppData();
+  const { currentUser, projects, projectTasks, meetings, notifications, employees, setTaskSelectedProjectId, setTaskSelectedTab, handleMarkNotificationRead, taskNews } = useAppData();
   const navigate = useNavigate();
   const openNotification = useOpenNotification();
   const me = currentUser?.id ?? '';
@@ -400,7 +400,21 @@ function EmployeeHome() {
     () => projectTasks.filter((t) => t.status === 'review' && (t.reviewerEmployeeIds ?? []).includes(me) && workflowStep(t).step !== 3),
     [projectTasks, me]
   );
-  const recent = useMemo(() => [...notifications].sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 5), [notifications]);
+  // ความเคลื่อนไหวล่าสุด = notifications + อัปเดตงานใหม่ที่ยังไม่ได้เปิดดู (ผู้ใช้ 22 ธ.ค.: เรื่อง "มีอะไรใหม่" อยู่ตรงนี้)
+  type Feed = { key: string; text: string; at: string; unread: boolean; open: () => void };
+  const [recentUpdates, setRecentUpdates] = useState<RecentTaskUpdate[]>([]);
+  const newUpdateCount = Object.values(taskNews).reduce((n, x) => n + x.updates, 0);
+  useEffect(() => { fetchRecentTaskUpdates().then(setRecentUpdates).catch(() => {}); }, [newUpdateCount]);
+  const recent = useMemo<Feed[]>(() => {
+    const byId = new Map(employees.map((e) => [e.id, e]));
+    const items: Feed[] = notifications.map((n) => ({ key: n.id, text: n.message || n.title, at: n.timestamp, unread: !n.read, open: () => openNotification(n) }));
+    for (const u of recentUpdates) {
+      const who = u.authorId && byId.get(u.authorId) ? displayName(byId.get(u.authorId)!) : 'มีคน';
+      items.push({ key: `upd-${u.id}`, text: `${who} อัปเดตงาน "${u.taskTitle}": ${u.body}`, at: u.at, unread: !u.seen && (taskNews[u.taskId]?.updates ?? 0) > 0, open: () => openTaskPopup(u.taskId) });
+    }
+    return items.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notifications, taskNews, employees, recentUpdates]);
   const [lineHidden, setLineHidden] = useState(() => { try { return localStorage.getItem(LINE_BANNER_KEY) === '1'; } catch { return false; } });
   const hideLine = () => { setLineHidden(true); try { localStorage.setItem(LINE_BANNER_KEY, '1'); } catch { /* per-device convenience only */ } };
   // Only for someone who hasn't linked LINE yet (and only once LINE is switched on) — null = still checking, show nothing.
@@ -532,13 +546,13 @@ function EmployeeHome() {
             {recent.length === 0 ? <p className="px-[18px] pb-4 text-sm text-ink-3">ยังไม่มีความเคลื่อนไหว</p> : (
               <ul className="px-2 pb-2">
                 {recent.map((n) => (
-                  <li key={n.id}>
-                    <button type="button" onClick={() => openNotification(n)}
+                  <li key={n.key}>
+                    <button type="button" onClick={n.open}
                       className="group w-full text-left rounded-[10px] px-2.5 py-2.5 hover:bg-soft cursor-pointer flex items-start gap-2.5">
-                      <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${n.read ? 'bg-line-2' : 'bg-brand'}`} aria-label={n.read ? undefined : 'ยังไม่อ่าน'} />
+                      <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${n.unread ? 'bg-[#E5484D]' : 'bg-line-2'}`} aria-label={n.unread ? 'ยังไม่ได้เปิดดู' : undefined} />
                       <span className="min-w-0 flex-1">
-                        <span className="block text-[13px] text-ink line-clamp-2" title={n.message}>{n.message || n.title}</span>
-                        <small className="block text-[11.5px] text-ink-3">{formatRelativeTimeTh(n.timestamp)}</small>
+                        <span className="block text-[13px] text-ink line-clamp-2" title={n.text}>{n.text}</span>
+                        <small className="block text-[11.5px] text-ink-3">{formatRelativeTimeTh(n.at)}</small>
                       </span>
                       <ChevronRight size={15} className="mt-1 text-ink-3 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity" />
                     </button>

@@ -16,6 +16,7 @@ import Tooltip from '../Tooltip';
 import PeopleCell from './PeopleCell';
 import CommentCountBadge from '../CommentCountBadge';
 import { AckChip } from './TaskAck';
+import { NewsDot, NewsWhy } from '../ui/NewsDot';
 
 export type TaskStatusFilter = 'all' | ProjectTaskStatus;
 type AssigneeFilter = string; // 'all' | 'me' | 'none' | employee id
@@ -408,6 +409,7 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
               )}
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 min-w-0">
+                  <NewsDot taskId={t.id} />
                   <Tooltip content={t.description || undefined}>
                     <button type="button" onClick={() => onView(t)} className={`${depth > 0 ? 'font-medium text-[#3F3A37]' : 'font-bold text-[#272220]'} truncate max-w-80 text-left hover:text-[#0041B8] cursor-pointer`}>
                       {t.title}
@@ -422,6 +424,7 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
                   )}
                 </div>
                 {t.isImportant && <p className="text-[11.5px] font-semibold text-[#DC2626] leading-tight mt-0.5">สำคัญ</p>}
+                <NewsWhy taskId={t.id} className="block leading-tight mt-0.5" />
                 {(folderName || parentTitle) && (
                   <p className="text-xs text-[#6F6F6F] truncate mt-0.5">
                     {folderName && <span className="inline-flex items-center gap-1 mr-2"><Folder size={11} className="text-[#0066FF]" /> {folderName}</span>}
@@ -545,9 +548,10 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
           )}
           <div className="min-w-0 flex-1">
             <button type="button" onClick={() => onView(t)} className={`text-sm ${depth > 0 ? 'font-medium text-[#3F3A37]' : 'font-bold text-[#272220]'} line-clamp-2 text-left hover:text-[#0041B8] cursor-pointer`}>
-              {t.title}
+              <NewsDot taskId={t.id} className="mr-1.5 align-middle" />{t.title}
             </button>
             {t.isImportant && <p className="text-[11px] font-semibold text-[#DC2626] mt-0.5">สำคัญ</p>}
+            <NewsWhy taskId={t.id} className="block mt-0.5" />
             {(folderName || parentTitle) && (
               <p className="text-[11.5px] text-[#6F6F6F] mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 {folderName && <span className="inline-flex items-center gap-1"><Folder size={11} className="text-[#0066FF] shrink-0" /> {folderName}</span>}
@@ -616,14 +620,14 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
 
   return (
     <section className="bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] p-5 space-y-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
+      <div className="flex flex-wrap items-center gap-2.5">
         {viewToggle ?? (
           <h3 className="flex items-center gap-2 text-lg font-bold text-[#272220]">
             <ListChecks size={22} className="text-[#0066FF]" />
             {assignee === 'me' ? 'งานของฉันในโปรเจกต์นี้' : 'งานทั้งหมด'}
           </h3>
         )}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="contents">
           <div role="tablist" aria-label="ขอบเขตงาน" className="inline-flex items-center gap-0.5 bg-soft-2 rounded-[10px] p-1">
             {([['all', 'ทั้งหมด', tasks.length], ['me', 'ของฉัน', myTaskCount]] as const).map(([value, label, count]) => {
               const active = value === 'me' ? assignee === 'me' : assignee !== 'me';
@@ -634,11 +638,11 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setAssignee(value)}
-                  className={`inline-flex items-center gap-1.5 px-3 h-8 rounded-lg text-[13px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                  className={`inline-flex items-center gap-1.5 px-3 h-7 rounded-lg text-[12.5px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                     active ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
                   }`}
                 >
-                  {value === 'me' && <UserIcon size={14} />} {label} ({count})
+                  {value === 'me' && <UserIcon size={13} />} {label} ({count})
                 </button>
               );
             })}
@@ -647,7 +651,7 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
             <button
               type="button"
               onClick={() => { setCreatingFolder(true); setFolderError(''); }}
-              className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-[10px] border border-slate-200 bg-white hover:bg-slate-50 text-[#272220] text-[13px] font-semibold cursor-pointer transition-colors"
+              className="ml-auto inline-flex items-center gap-1.5 h-10 px-3.5 rounded-[10px] border border-slate-200 bg-white hover:bg-slate-50 text-[#272220] text-[13px] font-semibold cursor-pointer transition-colors"
             >
               <FolderPlus size={15} className="text-[#0066FF]" />
               สร้างโฟลเดอร์

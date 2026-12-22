@@ -6,10 +6,11 @@ import {
   Meeting,
   Notification,
   AuditLog,
+  TaskNews,
 } from '../types';
 import { DEFAULT_ORG_DIVISIONS, OrgDivisionData } from '../data/orgStructure';
 import { describeRecurrence } from '../data/meetingRecurrence';
-import { ApiError, fetchCurrentUser, getAuthToken, clearAuthToken, setSessionExpiredHandler, fetchEmployees, createEmployee, updateEmployeeRemote, changeSelfPassword, deleteEmployeeRemote, fetchCredentials, createCredential, updateCredentialRemote, deleteCredentialRemote, fetchProjects, createProject, updateProjectRemote, deleteProjectRemote, CreateProjectPayload, fetchMeetings, createMeeting, updateMeetingRemote, fetchProjectTasks, createProjectTask, updateProjectTaskRemote, deleteProjectTaskRemote, fetchProjectCustomStatuses, createProjectCustomStatus, deleteProjectCustomStatusRemote, fetchNotifications, createNotification, markNotificationRead, markAllNotificationsRead, CreateNotificationPayload, fetchChangeRequests, createChangeRequest, decideChangeRequest, ChangeRequest, fetchDocuments, createDocument, updateDocumentRemote, deleteDocumentRemote, fetchOrgStructure, addOrgDivision, renameOrgDivision, deleteOrgDivision, addOrgSection, renameOrgSection, deleteOrgSection, fetchAuditLogs, createAuditLog, fetchProjectCustomTypes, createProjectCustomType, deleteProjectCustomTypeRemote, fetchDeadlineReminders, setDeadlineReminderRemote, submitProjectApproval, withdrawProjectApproval, approveProject, rejectProject, taskActionRemote, saveMeetingNotesRemote, fetchMeetingById, MeetingUpdate, MeetingSaveResult, sendMeetingNotesRemote, TaskActionName, TaskActionBody, setDivisionHeadsRemote, handoverEmployeeRemote, projectApprovalStep, fetchProjectRequests, ProjectApprovalStep, ProjectApprovalLog, setEmployeeActiveRemote, HandoverSummary, updateProjectSettings } from '../lib/api';
+import { ApiError, fetchCurrentUser, getAuthToken, clearAuthToken, setSessionExpiredHandler, fetchEmployees, createEmployee, updateEmployeeRemote, changeSelfPassword, deleteEmployeeRemote, fetchCredentials, createCredential, updateCredentialRemote, deleteCredentialRemote, fetchProjects, createProject, updateProjectRemote, deleteProjectRemote, CreateProjectPayload, fetchMeetings, createMeeting, updateMeetingRemote, fetchProjectTasks, createProjectTask, updateProjectTaskRemote, deleteProjectTaskRemote, fetchProjectCustomStatuses, createProjectCustomStatus, deleteProjectCustomStatusRemote, fetchNotifications, createNotification, markNotificationRead, markAllNotificationsRead, CreateNotificationPayload, fetchChangeRequests, createChangeRequest, decideChangeRequest, ChangeRequest, fetchDocuments, createDocument, updateDocumentRemote, deleteDocumentRemote, fetchOrgStructure, addOrgDivision, renameOrgDivision, deleteOrgDivision, addOrgSection, renameOrgSection, deleteOrgSection, fetchAuditLogs, createAuditLog, fetchProjectCustomTypes, createProjectCustomType, deleteProjectCustomTypeRemote, fetchDeadlineReminders, setDeadlineReminderRemote, submitProjectApproval, withdrawProjectApproval, approveProject, rejectProject, taskActionRemote, saveMeetingNotesRemote, fetchMeetingById, MeetingUpdate, MeetingSaveResult, sendMeetingNotesRemote, TaskActionName, TaskActionBody, setDivisionHeadsRemote, handoverEmployeeRemote, projectApprovalStep, fetchProjectRequests, ProjectApprovalStep, ProjectApprovalLog, setEmployeeActiveRemote, HandoverSummary, updateProjectSettings, fetchTaskNews, markTaskSeenRemote } from '../lib/api';
 import { nowTimestamp, formatThaiDateShort } from '../lib/datetime';
 import {
   ReminderMap,
@@ -139,6 +140,10 @@ interface AppDataContextValue {
   handleTaskAction: (taskId: string, action: TaskActionName, body?: TaskActionBody) => Promise<ProjectTaskItem>;
   /** Phase (sql/060): reload tasks after a phase closes/starts (tasks were filed away or created on the server). */
   reloadProjectTasks: () => Promise<void>;
+  /** จุดแดง: what's new for me per task id (unseen updates + unread notifications about it). */
+  taskNews: Record<string, TaskNews>;
+  /** Opening a task — its dot goes away (and its notifications count as read). */
+  markTaskSeen: (taskId: string) => void;
   /** Re-read Drive — after the server moved files on its own (โฟลเดอร์งาน ↔ its Drive folder). */
   reloadDocuments: () => void;
   /** Pull projects / tasks / meetings / … again now (the same pull the 30s auto-refresh does). */
@@ -244,6 +249,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const [credentials, setCredentials] = useState<CredentialItem[]>([]);
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [taskNews, setTaskNews] = useState<Record<string, TaskNews>>({});
   // The deadline-reminder scan below must know what this person already received (notifications) and
   // which lead times they chose for each item (deadlineReminders) before it decides anything —
   // otherwise it would announce with the defaults and re-send what's already in the inbox.
@@ -369,6 +375,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   // Project tasks live in the real `project_task` table (see server/routes/project-tasks.ts).
   useLoadOnLogin(userId, 'project tasks', fetchProjectTasks, setProjectTasks, () => setProjectTasks([]), reportLoadFailure);
+  useEffect(() => {
+    setTaskNews({});
+    if (userId) fetchTaskNews().then(setTaskNews).catch(() => {});
+  }, [userId]);
 
   // Pending/decided edit-or-delete requests (see server/routes/change-requests.ts) — loaded
   // whole, same as projects/tasks, since this is a small internal-tool dataset. Powers both the
@@ -419,6 +429,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       Promise.allSettled([
         fetchProjects().then(same(setProjects)),
         fetchProjectTasks().then(same(setProjectTasks)),
+        fetchTaskNews().then(same(setTaskNews)),
         fetchMeetings().then(same(setMeetings)),
         fetchChangeRequests().then(same(setChangeRequests)),
         fetchDocuments(userId).then(same(setDocuments)),
@@ -1139,6 +1150,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // วงจรงาน: one step (start / submit / pass / approve / send_back / reopen / flag / unflag) checked by the
   // server, then the same notifications the old status edits sent.
   const reloadProjectTasks = async () => { setProjectTasks(await fetchProjectTasks()); };
+  const markTaskSeen = (taskId: string) => {
+    setTaskNews((prev) => { if (!prev[taskId]) return prev; const next = { ...prev }; delete next[taskId]; return next; });
+    setNotifications((prev) => (prev.some((n) => n.taskId === taskId && !n.read) ? prev.map((n) => (n.taskId === taskId ? { ...n, read: true } : n)) : prev));
+    markTaskSeenRemote(taskId).catch(() => {});
+  };
   const reloadDocuments = () => { if (currentUser?.id) fetchDocuments(currentUser.id).then(setDocuments).catch(() => {}); };
 
   const handleTaskAction = async (taskId: string, action: TaskActionName, body: TaskActionBody = {}) => {
@@ -1821,6 +1837,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     handleUpdateProjectTask,
     handleTaskAction,
     reloadProjectTasks,
+    taskNews,
+    markTaskSeen,
     reloadDocuments,
     refreshShared: () => liveRefreshRef.current(),
     handleSetDivisionHeads,

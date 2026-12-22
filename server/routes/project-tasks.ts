@@ -1341,7 +1341,7 @@ projectTasksRouter.post('/:id/actions', taskActionHandler);
 // ประวัติงาน — newest first.
 // งานส่วนตัว: to anyone but its creator and doers a private task doesn't exist (404) — every route that takes a
 // task id checks this, not just the list (2569-12-01: events/comments were readable by anyone who knew the id).
-async function hiddenFrom(taskId: string, actorId: string | undefined): Promise<boolean> {
+export async function hiddenFrom(taskId: string, actorId: string | undefined): Promise<boolean> {
   const [[t]] = await pool.query<RowDataPacket[]>('SELECT visibility, creator_employee_id, assignee_employee_ids FROM project_task WHERE id = ?', [taskId]);
   if (!t || t.visibility !== 'private') return false;
   const doers: string[] = t.assignee_employee_ids ? JSON.parse(t.assignee_employee_ids) : [];

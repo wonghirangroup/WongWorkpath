@@ -13,6 +13,7 @@ import { useAppData } from '../../context/AppDataContext';
 import { canAccessNavItem, canManageEmployees } from '../../lib/permissions';
 import { buildApprovalQueue } from '../../lib/approvalQueue';
 import { isPendingMeeting, isPendingReceived, isPendingTask } from '../../lib/pendingWork';
+import { hasNews } from '../../lib/taskNews';
 import { setNavPendingTotal } from '../../lib/navPending';
 import { fetchSupportTickets } from '../../lib/api';
 import LogoutConfirmModal from './LogoutConfirmModal';
@@ -57,7 +58,7 @@ const SIDEBAR_COLLAPSED_KEY = 'wongworkpath_sidebar_collapsed';
 const EASE = 'ease-[cubic-bezier(.22,.61,.36,1)]';
 
 export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: SidebarProps) {
-  const { handleLogout, currentUser, projectTasks, projects, employees, projectRequests, meetings } = useAppData();
+  const { handleLogout, currentUser, projectTasks, projects, employees, projectRequests, meetings, taskNews } = useAppData();
   const { pathname } = useLocation();
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
@@ -104,13 +105,13 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
     const me = currentUser.id;
     const now = new Date(clock);
     return {
-      tasks: projectTasks.filter((t) => isPendingTask(t, me, isExec)).length,
+      tasks: projectTasks.filter((t) => isPendingTask(t, me, isExec) || hasNews(taskNews[t.id])).length,
       delegated: projectTasks.filter((t) => isPendingReceived(t, me)).length,
       calendar: meetings.filter((m) => isPendingMeeting(m, me, now)).length,
       inbox: inboxWaiting,
       ...(isExec ? { approvals: buildApprovalQueue(projectTasks, projects, me, employees.filter((e) => e.accountType === 'executive').map((e) => e.id), projectRequests).length } : {}),
     };
-  }, [currentUser, isExec, projectTasks, projects, employees, projectRequests, meetings, clock, inboxWaiting]);
+  }, [currentUser, isExec, projectTasks, projects, employees, projectRequests, meetings, clock, inboxWaiting, taskNews]);
 
   const [isCollapsed, setIsCollapsed] = useState(() => {
     try {

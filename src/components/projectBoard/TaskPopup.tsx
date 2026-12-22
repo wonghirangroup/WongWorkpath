@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { CalendarClock, Check, CheckCircle2, ChevronRight, Clock, FolderInput, Flag, Globe, ListTree, MoreHorizontal, Pencil, Plus, RotateCcw, Share2, Trash2, Undo2, UserRoundCog, X } from 'lucide-react';
+import { CalendarClock, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, FolderInput, Flag, Globe, ListTree, MoreHorizontal, Pencil, Plus, RotateCcw, Share2, Trash2, Undo2, UserRoundCog, X } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
 import { LinkedDoc, Employee } from '../../types';
 import { attachedFilesOf } from '../../lib/docFiles';
 import { ProjectTaskItem } from './types';
-import { closeTaskPopup, openTaskPopup, takeTaskFocus, useTaskPopupActions, useTaskPopupId } from '../../lib/taskPopup';
+import { backTaskPopup, closeTaskPopup, openTaskPopup, takeTaskFocus, useTaskPopupActions, useTaskPopupBackId, useTaskPopupId } from '../../lib/taskPopup';
 import { useTaskKeys } from '../../lib/useTaskKeys';
 import { useEscapeToClose } from '../../lib/useEscapeToClose';
 import { useConfirm } from '../../context/ConfirmContext';
@@ -32,6 +32,8 @@ import { AckChip } from './TaskAck';
 import { CompanyTags } from '../ui/CompanyTags';
 import MoveTaskDialog from './MoveTaskDialog';
 import TaskAttachments from './TaskAttachments';
+import TaskUpdates from './TaskUpdates';
+import { hasNews } from '../../lib/taskNews';
 import { useReviewTemplates } from '../../lib/reviewTemplates';
 import { preloadTaskDetail } from '../../lib/taskDetailCache';
 import { stepConfirm } from '../../lib/stepConfirm';
@@ -98,8 +100,9 @@ type MenuItem = { key: string; label: string; Icon: typeof Flag; onClick?: () =>
 
 export default function TaskPopup() {
   const taskId = useTaskPopupId();
+  const backId = useTaskPopupBackId();
   const actions = useTaskPopupActions();
-  const { projectTasks, projects, employees, documents, currentUser, handleUpdateProjectTask, handleTaskAction, handleDeleteProjectTask, setTaskSelectedProjectId, orgDivisions } = useAppData();
+  const { projectTasks, projects, employees, documents, currentUser, handleUpdateProjectTask, handleTaskAction, handleDeleteProjectTask, setTaskSelectedProjectId, orgDivisions, taskNews, markTaskSeen } = useAppData();
   // One small form at a time above the body: เปิดงานใหม่ · ขอเลื่อน · ขอคืนงาน · เปลี่ยนคนทำ · ลบ (เหตุผล) · ย้ายเข้าโครงการ · ไม่อนุมัติคำขอ.
   type Form = 'reopen' | 'ext' | 'give' | 'reassign' | 'cancel' | 'move' | 'decline_ext' | 'decline_give' | 'relay' | 'relay_back' | 'split';
   const [form, setForm] = useState<Form | null>(null);
@@ -111,6 +114,9 @@ export default function TaskPopup() {
     Promise.race([preloadTaskDetail(taskId), new Promise((r) => setTimeout(r, 800))]).then(() => { if (live) setReadyId(taskId); });
     return () => { live = false; };
   }, [taskId]);
+  // จุดแดง: opening the task clears its dot (and its notifications count as read) — again if something new lands while open.
+  const openNews = taskId ? hasNews(taskNews[taskId]) : false;
+  useEffect(() => { if (taskId && readyId === taskId) markTaskSeen(taskId); }, [taskId, readyId, openNews]); // eslint-disable-line react-hooks/exhaustive-deps
   // แตกงาน rows: title + doer + 🚩 each.
   type SplitRow = { title: string; ids: string[]; important: boolean };
   const [splitRows, setSplitRows] = useState<SplitRow[]>([]);
@@ -172,6 +178,7 @@ export default function TaskPopup() {
     const pill = selfWork ? (status === 'done' ? { l: 'เสร็จแล้ว', ...TONE.done } : { l: 'งานของฉัน', ...TONE.work }) : flow.revising ? { l: 'ต้องแก้ไข', ...TONE.revise } : status === 'done' ? { l: 'เสร็จแล้ว', ...TONE.done } : status === 'review' ? { l: 'รอตรวจ', ...TONE.review } : status === 'blocked' ? { l: 'ติดปัญหา', ...TONE.late } : status === 'todo' ? { l: task.acceptedAt ? 'รับงานแล้ว' : 'ยังไม่เริ่ม', ...TONE.draft } : { l: 'กำลังทำ', ...TONE.work };
     const subtasks = projectTasks.filter((t) => t.parentTaskId === task.id);
     const parent = task.parentTaskId ? projectTasks.find((t) => t.id === task.parentTaskId) : undefined;
+    const backTask = backId ? projectTasks.find((t) => t.id === backId) : undefined;
     const files = attachedFilesOf(task, documents);
     const chk = task.checklist ?? [];
     const owners = project ? resolveValidIds(project.ownerEmployeeIds, employees) : [];
@@ -290,6 +297,11 @@ export default function TaskPopup() {
       <>
         <header className="flex items-start justify-between gap-3 px-5 sm:px-6 pt-4 pb-3.5 border-b border-line shrink-0">
           <div className="min-w-0">
+            {backTask && (
+              <button type="button" onClick={backTaskPopup} className="mb-1.5 -ml-1.5 inline-flex max-w-full items-center gap-0.5 h-7 pl-1 pr-2.5 rounded-lg text-[12.5px] font-semibold text-ink-3 hover:text-ink hover:bg-soft cursor-pointer">
+                <ChevronLeft size={16} className="shrink-0" /> <span className="truncate">ย้อนกลับ · {backTask.title}</span>
+              </button>
+            )}
             <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px] text-ink-3">
               <span className="tabular-nums">{keys.get(task.id)}</span>
               <span aria-hidden>·</span>
@@ -499,6 +511,7 @@ export default function TaskPopup() {
               ) : (
                 <TaskWorkflowView taskId={task.id} footerEl={footerEl} onNotice={setNotice} onSplit={canSplit ? () => openForm('split') : undefined} />
               )}
+              {!selfWork && <TaskUpdates key={task.id} task={task} className={box} />}
               <section className={box}>
                 <h4 className={h4}>ความคิดเห็น</h4>
                 <TaskComments taskId={task.id} employees={employees} maxHeightClass="max-h-80" mentionable={mentionableFor(task, project, employees, currentUser?.id)} />

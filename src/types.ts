@@ -125,6 +125,26 @@ export interface TaskComment {
   createdAt: string; // Bangkok wall-clock "YYYY-MM-DD HH:mm:ss", same shape as AuditLog.timestamp
 }
 
+// อัปเดตงาน (22 ธ.ค. 2569) — a progress note the task's assignee writes whenever. seenBy = who has opened it.
+export interface TaskUpdate {
+  id: string;
+  authorId?: string;
+  body: string;
+  links: { label: string; url: string }[];
+  fileIds: string[];
+  /** ติดปัญหา ticked when it was written — red chip on the update, the task shows ติดปัญหา while it is the newest. */
+  problem?: boolean;
+  createdAt: string;
+  updatedAt: string;
+  seenBy: { id: string; at: string }[];
+}
+
+/** What's new for me in one task (red dot): unseen updates + titles of unread notifications about it. */
+export interface TaskNews {
+  updates: number;
+  notes: string[];
+}
+
 // A scheduled meeting — optionally tied to a project (from the "จัดการงานและโครงการ" module's
 // "เพิ่มงาน" modal's new "การประชุม" tab), but not required to be, so it can also work as a
 // standalone/company-wide meeting shown only on the calendar. Kept as a real AppDataContext/
@@ -182,4 +202,6 @@ export interface Notification {
   // always a project id and 'project' is the only linkType there is today.
   linkType?: 'project' | 'meeting';
   linkId?: string;
+  /** The task this notification is about (set by the server — drives that task's red dot). */
+  taskId?: string;
 }

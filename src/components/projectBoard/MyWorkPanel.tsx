@@ -14,6 +14,7 @@ import CommentCountBadge from '../CommentCountBadge';
 import PageFooter from '../PageFooter';
 import { BTN_PRI, TONE } from '../ui/wp';
 import { openStandaloneTask } from './StandaloneTaskHost';
+import { NewsDot, NewsWhy } from '../ui/NewsDot';
 
 // "งานทั้งหมด" tab of จัดการงานและโครงการ (SYNCZAG mockup 2569-11-26): quick chips + three selects over
 // one table — เลขงาน · งาน · สถานะ · ผู้รับผิดชอบ · เร่งด่วน · กำหนดส่ง. The whole row opens the task popup,
@@ -138,7 +139,9 @@ export default function MyWorkPanel({ search, scope, presetFilter }: MyWorkPanel
         <button type="button" onClick={() => openStandaloneTask()} className={`${BTN_PRI} h-10 whitespace-nowrap`}><Plus size={15} /> เพิ่มงาน</button>
       </div>
       {/* Desktop: underline tabs with counts, same as the โครงการ tab's status tabs (ผู้ใช้ 2569-12-09). */}
-      <div className="max-sm:hidden flex items-center gap-1 px-3.5 border-b border-line overflow-x-auto scrollbar-none" role="tablist" aria-label="ตัวกรองด่วน">
+      {/* เพิ่มงาน sits on the tab row's right (ผู้ใช้ 22 ธ.ค. 2569: the row of its own under the tabs looked empty — same header as งานประจำ). */}
+      <div className="max-sm:hidden flex items-center gap-3 pl-3.5 pr-3.5 border-b border-line">
+      <div className="flex items-center gap-1 min-w-0 overflow-x-auto scrollbar-none" role="tablist" aria-label="ตัวกรองด่วน">
         {chips.map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={chip === k} onClick={() => { setChip(k); setPreset(null); }}
             className={`relative px-3 py-3 text-[13px] font-medium whitespace-nowrap cursor-pointer transition-colors ${chip === k ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
@@ -147,8 +150,11 @@ export default function MyWorkPanel({ search, scope, presetFilter }: MyWorkPanel
           </button>
         ))}
       </div>
+        {/* เพิ่มงาน = a งานเดี่ยว of mine, like จดงานส่วนตัว on the งานส่วนตัว tab (ผู้ใช้ 2569-12-09) */}
+        <button type="button" onClick={() => openStandaloneTask()} className={`${BTN_PRI} h-9 ml-auto shrink-0 whitespace-nowrap`}><Plus size={15} /> เพิ่มงาน</button>
+      </div>
       {/* งานของฉัน (ผู้ใช้ 17 ธ.ค. 2569): only my own work → no ทุกคน / ความเร่งด่วน filters. */}
-      <div className={`flex flex-wrap items-center gap-2 px-3.5 py-3 ${showFilters ? 'max-sm:grid max-sm:grid-cols-2' : ''} ${!showFilters && !preset ? 'max-sm:hidden' : ''}`}>
+      <div className={`flex flex-wrap items-center gap-2 px-3.5 py-3 ${showFilters ? 'max-sm:grid max-sm:grid-cols-2' : ''} ${!showFilters && !preset ? 'hidden' : ''}`}>
         {showFilters && (
           <>
             <select aria-label="ผู้รับผิดชอบ" value={personId} onChange={(e) => setPersonId(e.target.value)} className={`${selectCls} max-sm:w-full max-sm:min-w-0 max-sm:pl-2 max-sm:pr-5 max-sm:text-[12px]`}>
@@ -164,8 +170,6 @@ export default function MyWorkPanel({ search, scope, presetFilter }: MyWorkPanel
         {preset && (
           <button type="button" onClick={() => setPreset(null)} className="max-sm:col-span-3 max-sm:justify-self-start h-8 px-3 rounded-full bg-soft-2 text-[12px] font-semibold text-ink cursor-pointer">ตัวกรองจากหน้าของฉัน ✕</button>
         )}
-        {/* เพิ่มงาน = a งานเดี่ยว of mine, like จดงานส่วนตัว on the งานส่วนตัว tab (ผู้ใช้ 2569-12-09) */}
-        <button type="button" onClick={() => openStandaloneTask()} className={`${BTN_PRI} max-sm:hidden ml-auto whitespace-nowrap`}><Plus size={15} /> เพิ่มงาน</button>
       </div>
 
       {list.length === 0 ? (
@@ -178,7 +182,8 @@ export default function MyWorkPanel({ search, scope, presetFilter }: MyWorkPanel
               <li key={t.id}>
                 <button type="button" onClick={() => openTaskPopup(t.id)} className="w-full text-left px-4 py-3 flex items-center gap-3 active:bg-soft cursor-pointer">
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[14px] font-semibold text-ink truncate">{t.title}</span>
+                    <span className="flex items-center gap-1.5 text-[14px] font-semibold text-ink min-w-0"><NewsDot taskId={t.id} /><span className="truncate">{t.title}</span></span>
+                    <NewsWhy taskId={t.id} className="block" />
                     <span className="block text-[12px] text-ink-3 truncate">{isImportant(t) && <b className="text-[#B42318] font-semibold">สำคัญ · </b>}{projectById.get(t.projectId)?.title ?? ''}{t.dueDate ? ` · ${t.dueDate}` : ''}</span>
                     <span className="mt-1 inline-flex"><TaskStatusPill task={t} /></span>
                   </span>
@@ -187,7 +192,8 @@ export default function MyWorkPanel({ search, scope, presetFilter }: MyWorkPanel
               </li>
             ))}
           </ul>
-          <div className="hidden md:block overflow-x-auto">
+          {/* Breathing room under the tab row, like the โครงการ table sits under its toolbar (ผู้ใช้ 22 ธ.ค. 2569). */}
+          <div className={`hidden md:block overflow-x-auto ${!showFilters && !preset ? "mt-3" : ""}`}>
             <table className="w-full table-fixed text-sm border-collapse min-w-[860px]">
               <colgroup><col className="w-[10%]" /><col className="w-[36%]" /><col className="w-[14%]" /><col className="w-[16%]" /><col className="w-[10%]" /><col className="w-[14%]" /></colgroup>
               <thead>
@@ -210,10 +216,12 @@ export default function MyWorkPanel({ search, scope, presetFilter }: MyWorkPanel
                       <td className="pl-5 pr-3 py-3 text-[12px] text-ink-3 tabular-nums">{keys.get(t.id)}</td>
                       <td className="px-3 py-3">
                         <span className="relative flex items-center gap-2 min-w-0">
+                          <NewsDot taskId={t.id} />
                           <span className="truncate font-semibold text-ink group-hover:text-brand-ink">{t.title}</span>
                           {!!t.commentCount && <span className="relative w-5 h-5 shrink-0"><CommentCountBadge count={t.commentCount} /></span>}
                         </span>
                         <span className="block text-[12px] text-ink-3 truncate">{isImportant(t) && <b className="text-[#B42318] font-semibold">สำคัญ · </b>}{projectById.get(t.projectId)?.title ?? ''}</span>
+                        <NewsWhy taskId={t.id} className="block truncate" />
                       </td>
                       <td className="px-3 py-3 text-center"><TaskStatusPill task={t} /></td>
                       <td className="px-3 py-3">

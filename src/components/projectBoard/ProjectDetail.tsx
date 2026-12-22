@@ -23,6 +23,7 @@ import { StatusPill } from './ProjectTable';
 import { isProjectOverdue } from './ProjectOverview';
 import ProjectTasksPanel from './ProjectTasksPanel';
 import ProjectTracker from './ProjectTracker';
+import ProjectUpdateSheet from './ProjectUpdateSheet';
 import ProjectPhaseTab from './ProjectPhaseTab';
 import { NOT_READY } from '../ui/wp';
 import { isApprovalGated } from '../../lib/projectApproval';
@@ -42,6 +43,7 @@ import ProjectSettingsModal from './ProjectSettingsModal';
 import MoveTaskDialog from './MoveTaskDialog';
 import RedCount from '../ui/RedCount';
 import { isPendingMeeting, isPendingTask } from '../../lib/pendingWork';
+import { hasNews } from '../../lib/taskNews';
 import { PriorityBadge } from './PriorityPicker';
 
 type DetailTab = 'overview' | 'tasks' | 'team' | 'meetings' | 'phase' | 'timeline';
@@ -157,7 +159,14 @@ const DETAIL_TABS: DetailTab[] = ['overview', 'tasks', 'team', 'meetings', 'phas
 export default function ProjectDetail({ row, tasks, meetings, employees, currentUserId, onAddTask, onUpdateTask, onDeleteTask, onAddMeeting, onUpdateMeeting, onCreateFolder, onUpdateProject, existingProjectTitles, customStatuses, customTypes, projects, onSelectProject, changeRequests, onRequestChange, onDecideChangeRequest, documents, onAddDocument, orgSections, isExecutive, initialTab, initialTaskId, initialMeetingId, onConsumedInitialMeeting }: ProjectDetailProps) {
   // 'add-task' is a deep-link from the Calendar's "+ เพิ่ม → เพิ่มงาน": land on the งาน tab with the
   // add-task form already open.
-  const [taskView, setTaskView] = useState<'list' | 'track'>('list');
+  const [taskView, setTaskView] = useState<'list' | 'track' | 'updates'>('list');
+  // Switching รายการ / ติดตามสถานะ / ตารางอัปเดต used to jump the page up when the new view was shorter (or still
+  // loading) — the page got too short for the scroll spot. Keep the area at least down to the bottom of the screen.
+  const [taskViewMinH, setTaskViewMinH] = useState(0);
+  const keepTaskViewSpace = (el: HTMLElement) => {
+    const area = el.closest('[data-task-view]');
+    if (area) setTaskViewMinH(Math.max(0, Math.round(window.innerHeight - area.getBoundingClientRect().top)));
+  };
   const [tab, setTab] = useState<DetailTab>(() => (
     initialMeetingId ? 'meetings'
       : initialTab === 'add-task' ? 'tasks'
@@ -176,17 +185,17 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
   // the modal itself decides between saving directly and filing a change request.
   const [isAddOwnerOpen, setIsAddOwnerOpen] = useState(false);
   const [taskFilter, setTaskFilter] = useState<TaskFilter>('all');
-  const { handleProjectApproval, setDocCurrentFolderId, currentUser, projectTasks: allTasks, handleClearTaskFolder, handleEnsureProjectFolder, reloadDocuments } = useAppData();
+  const { handleProjectApproval, setDocCurrentFolderId, currentUser, projectTasks: allTasks, handleClearTaskFolder, handleEnsureProjectFolder, reloadDocuments, taskNews } = useAppData();
   // red งานค้าง on the งาน / การประชุม tabs — same rules as the sidebar badge (ผู้ใช้ 2569-12-15)
   const tabPending = useMemo<Partial<Record<DetailTab, number>>>(() => {
     const me = currentUser?.id ?? '';
     if (!me) return {};
     const exec = currentUser?.accountType === 'executive';
     return {
-      tasks: tasks.filter((t) => isPendingTask(t, me, exec)).length,
+      tasks: tasks.filter((t) => isPendingTask(t, me, exec) || hasNews(taskNews[t.id])).length,
       meetings: meetings.filter((m) => m.projectId === row.id && isPendingMeeting(m, me)).length,
     };
-  }, [tasks, meetings, row.id, currentUser]);
+  }, [tasks, meetings, row.id, currentUser, taskNews]);
   const isSuper = currentUser?.accountType === 'superadmin';
   // Short notice above the tabs (project requests, delete-request clash, …).
   const [handoffNotice, setHandoffNotice] = useState('');
@@ -364,7 +373,12 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
 
   // ภาพรวม's "งานล่าสุด": the task array is already newest-first (server ORDER BY created_at DESC,
   // and handleAddProjectTask prepends new tasks — same assumption as the งาน tab's "สร้างล่าสุด" sort).
-  const latestTasks = useMemo(() => filteredTasks.slice(0, LATEST_TASK_COUNT), [filteredTasks]);
+  // Only real work (ผู้ใช้ 22 ธ.ค. 2569): a parent task that has sub-tasks is just a heading, so it's left out — its sub-tasks show instead.
+  useEffect(() => { setTaskViewMinH(0); }, [tab, row.id]);
+  const latestTasks = useMemo(() => {
+    const parents = new Set(tasks.map((t) => t.parentTaskId).filter(Boolean));
+    return filteredTasks.filter((t) => !parents.has(t.id)).slice(0, LATEST_TASK_COUNT);
+  }, [filteredTasks, tasks]);
 
   const upcomingMeetings = useMemo(
     () => projectMeetings.filter((m) => m.status !== 'cancelled' && !isPastMeeting(m)).slice(0, UPCOMING_MEETING_COUNT),
@@ -825,24 +839,32 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
       {tab === 'tasks' && (() => {
         const viewToggle = (
           <div className="inline-flex p-1 rounded-[10px] bg-soft-2" role="tablist" aria-label="มุมมองงาน">
-            {([['list', 'รายการ'], ['track', 'ติดตามสถานะ']] as const).map(([k, l]) => (
-              <button key={k} type="button" role="tab" aria-selected={taskView === k} onClick={() => setTaskView(k)}
+            {([['list', 'รายการ'], ['track', 'ติดตามสถานะ'], ['updates', 'ตารางอัปเดต']] as const).map(([k, l]) => (
+              <button key={k} type="button" role="tab" aria-selected={taskView === k} onClick={(e) => { keepTaskViewSpace(e.currentTarget); setTaskView(k); }}
                 className={`relative h-8 px-3.5 rounded-lg text-[13px] font-semibold cursor-pointer ${taskView === k ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
                 {taskView === k && <motion.span layoutId="task-view" className="absolute inset-0 rounded-lg bg-white shadow-[0_1px_2px_rgba(16,24,40,.12)]" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
-                <span className="relative">{l}</span>
+                <span className="relative inline-flex items-center gap-1.5">{l}{k === 'updates' && <RedCount n={tasks.filter((t) => (taskNews[t.id]?.updates ?? 0) > 0).length} label="งานที่มีอัปเดตใหม่" />}</span>
               </button>
             ))}
           </div>
         );
+        if (taskView === 'updates') return (
+          <div className="space-y-3" data-task-view style={taskViewMinH ? { minHeight: taskViewMinH } : undefined}>
+            {viewToggle}
+            <ProjectUpdateSheet projectId={row.id} tasks={tasks} employees={employees} onOpen={openTask} />
+          </div>
+        );
         return taskView === 'track' ? (
-          <div className="space-y-3">
+          <div className="space-y-3" data-task-view style={taskViewMinH ? { minHeight: taskViewMinH } : undefined}>
             {viewToggle}
             <ProjectTracker tasks={tasks} employees={employees} onOpen={openTask} />
           </div>
         ) : (
+          <div className="space-y-3" data-task-view style={taskViewMinH ? { minHeight: taskViewMinH } : undefined}>
+          {viewToggle}
           <ProjectTasksPanel
             key={row.id}
-            viewToggle={viewToggle}
+            viewToggle={false}
             tasks={tasks}
             folders={taskFolders}
             employees={employees}
@@ -881,6 +903,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
             onRequestDelete={setDeleteReasonTarget}
             onRequestChange={onRequestChange}
           />
+          </div>
         );
       })()}
 

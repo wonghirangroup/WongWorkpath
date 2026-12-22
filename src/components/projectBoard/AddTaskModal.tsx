@@ -409,7 +409,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
     : '';
 
   const reasonValid = canEditDirectly || reason.trim() !== '';
-  const blockedReasonValid = !blocked || blockedReason.trim() !== '';
+  const blockedReasonValid = true; // ติดปัญหา moved to อัปเดตงาน — the form only keeps the task's current state
 
   const delegateAssigneeValid = !delegateMode || isEditing || assigneeIds.length > 0;
   const isFormValid = (standalone || effectiveProjectId !== '') && !pendingRequest && reasonValid && blockedReasonValid && delegateAssigneeValid && (mode !== 'meeting'
@@ -823,15 +823,10 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                   {mode !== 'meeting' ? (
                     <>
                         {isEditing && editingTask && (
-                          <div className="sm:col-span-2 flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
-                            <div>
-                              <p className="text-[#272220] font-bold text-[11px] mb-1">สถานะงาน</p>
-                              <p className="text-[11px] text-[#6F6F6F]">
-                                {hasSubtasks
-                                  ? 'งานนี้มีงานย่อยแล้ว — สถานะคำนวณอัตโนมัติจากงานย่อยทั้งหมด (ดำเนินการอยู่จนกว่างานย่อยทุกงานจะเสร็จ) ไม่สามารถแก้ไขเองได้'
-                                  : 'เปลี่ยนตามขั้นตอนอัตโนมัติ — ยังไม่เริ่ม/กำลังทำตามผู้รับผิดชอบ, รอตรวจ/เสร็จแล้วผ่านการ "ส่งงาน"/"ตรวจงาน"'}
-                              </p>
-                            </div>
+                          <div className="sm:col-span-2 flex items-center gap-3 border-t border-slate-100 pt-3">
+                            {/* สถานะงาน = just the current status (ผู้ใช้ 22 ธ.ค. 2569): the long explanation and the ติดปัญหา tick are gone —
+                                ติดปัญหา is now ticked while writing an อัปเดตงาน (TaskUpdates.tsx). */}
+                            <p className="text-[#272220] font-bold text-[11px]">สถานะงาน</p>
                             {(() => {
                               const previewStatus = hasSubtasks ? editingTask.status : computeTaskStatus(editingTask.status, assigneeIds, blocked, startDate);
                               const color = TASK_STATUS_COLOR[previewStatus];
@@ -844,31 +839,6 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                                 </span>
                               );
                             })()}
-                          </div>
-                        )}
-
-                        {isEditing && !hasSubtasks && editingTask?.status !== 'done' && (
-                          <div className="sm:col-span-2">
-                            <label className="flex items-center gap-2 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={blocked}
-                                onChange={(e) => setBlocked(e.target.checked)}
-                                className="rounded border-[#E5E5E5] text-[#0066FF] focus:ring-[#0066FF] cursor-pointer"
-                              />
-                              <span className="text-[#272220] font-bold text-[11px]">ติดปัญหา</span>
-                              <span className="text-[11px] text-[#6F6F6F]">— ทุกคนที่เกี่ยวข้องกับโปรเจคนี้จะได้รับแจ้งเตือน</span>
-                            </label>
-                            {blocked && (
-                              <textarea
-                                rows={2}
-                                autoFocus
-                                value={blockedReason}
-                                onChange={(e) => setBlockedReason(e.target.value)}
-                                placeholder="ติดปัญหาอะไร? (บังคับกรอก — จะโชว์ให้คนอื่นเห็นด้วย)"
-                                className="w-full mt-2 p-2.5 text-sm border border-[#E5E5E5] rounded-lg placeholder:text-[#767676] focus:outline-none focus:border-[#0066FF]"
-                              />
-                            )}
                           </div>
                         )}
 
