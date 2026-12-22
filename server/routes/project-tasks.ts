@@ -1474,13 +1474,35 @@ projectTasksRouter.get('/:id/comments', async (req, res) => {
   }
 });
 
+// Who a comment may tag (same list the box offers): a project task → the project team + the task's own
+// people · a public task outside any project → anyone · a private task → only its own people.
+// Deactivated accounts, Super Admin and the author are never tagged. At most 20 per comment.
+async function mentionTargets(raw: unknown, task: RowDataPacket, taskPeople: string[], me: string): Promise<string[]> {
+  if (!Array.isArray(raw)) return [];
+  const asked = [...new Set(raw.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 64))].filter((x) => x !== me).slice(0, 20);
+  if (asked.length === 0) return [];
+  let allowed: Set<string> | null = new Set(taskPeople);
+  if (task.project_id) {
+    const [[p]] = await pool.query<RowDataPacket[]>('SELECT owner_employee_ids, member_employee_ids FROM project WHERE id = ?', [task.project_id]);
+    for (const id of [...(p?.owner_employee_ids ? JSON.parse(p.owner_employee_ids) : []), ...(p?.member_employee_ids ? JSON.parse(p.member_employee_ids) : [])]) allowed.add(String(id));
+  } else if (task.visibility !== 'private') {
+    allowed = null;
+  }
+  const ids = allowed ? asked.filter((x) => allowed!.has(x)) : asked;
+  if (ids.length === 0) return [];
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT e.id FROM employee e LEFT JOIN login l ON l.employee_id = e.id
+     WHERE e.id IN (?) AND e.account_type <> 'superadmin' AND (l.is_active IS NULL OR l.is_active = 1)`, [ids]);
+  return rows.map((r) => String(r.id));
+}
+
 projectTasksRouter.post('/:id/comments', async (req, res) => {
   const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
   if (!content) return res.status(400).json({ message: 'กรุณากรอกข้อความ' });
 
   try {
     if (await hiddenFrom(req.params.id, req.actorId)) return res.status(404).json(NOT_FOUND);
-    const [[task]] = await pool.query<RowDataPacket[]>('SELECT id, title, project_id, assignee_employee_ids, reviewer_employee_ids, creator_employee_id FROM project_task WHERE id = ?', [req.params.id]);
+    const [[task]] = await pool.query<RowDataPacket[]>('SELECT id, title, project_id, assignee_employee_ids, reviewer_employee_ids, creator_employee_id, visibility FROM project_task WHERE id = ?', [req.params.id]);
     if (!task) return res.status(404).json({ message: 'ไม่พบงานนี้' });
 
     const id = newId('TCMT');
@@ -1498,9 +1520,13 @@ projectTasksRouter.post('/:id/comments', async (req, res) => {
     // would show as "1 unread" to themselves the next time they load the task list.
     await markCommentsRead(req.actorId, req.params.id);
     // ความคิดเห็นใหม่ (3 ธ.ค. 2569): the task's doers, reviewers and creator hear about it — not the author.
+    // แท็กชื่อ @ (22 ธ.ค. 2569): people picked in the box get "คุณถูกกล่าวถึง…" instead (never both).
     const [[author]] = await pool.query<RowDataPacket[]>('SELECT COALESCE(nickname, name) n FROM employee WHERE id = ?', [req.actorId]);
-    const people = [...(task.assignee_employee_ids ? JSON.parse(task.assignee_employee_ids) : []), ...(task.reviewer_employee_ids ? JSON.parse(task.reviewer_employee_ids) : []), task.creator_employee_id];
-    await notifyTask(people, req.actorId as string, 'มีความคิดเห็นใหม่', `${author?.n ?? 'มีคน'} ในงาน "${task.title}": ${content.slice(0, 120)}`, task.project_id);
+    const people: string[] = [...(task.assignee_employee_ids ? JSON.parse(task.assignee_employee_ids) : []), ...(task.reviewer_employee_ids ? JSON.parse(task.reviewer_employee_ids) : []), task.creator_employee_id].filter(Boolean);
+    const mentioned = await mentionTargets(req.body?.mentionIds, task, people, req.actorId as string);
+    const message = `${author?.n ?? 'มีคน'} ในงาน "${task.title}": ${content.slice(0, 120)}`;
+    await notifyTask(mentioned, req.actorId as string, 'คุณถูกกล่าวถึงในความคิดเห็น', message, task.project_id);
+    await notifyTask(people.filter((p) => !mentioned.includes(p)), req.actorId as string, 'มีความคิดเห็นใหม่', message, task.project_id);
     res.status(201).json(toTaskComment(row));
   } catch (err) {
     console.error('POST /api/project-tasks/:id/comments failed:', err);

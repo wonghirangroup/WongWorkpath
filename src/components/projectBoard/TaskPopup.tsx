@@ -16,7 +16,7 @@ import { isOwner, resolveValidIds } from '../../lib/ownership';
 import { displayName } from '../../lib/people';
 import { TASK_STATUS_COLOR, resolveTaskDisplayStatus } from './statusMeta';
 import TaskWorkflowView, { TaskHistory, useTaskFlow } from './TaskWorkflowView';
-import TaskComments from './TaskComments';
+import TaskComments, { mentionableFor } from './TaskComments';
 import { DocRow } from './DocRow';
 import { ImageThumbs, isImageDoc } from '../ui/ImageViewer';
 import EmployeeAvatar from '../EmployeeAvatar';
@@ -501,7 +501,7 @@ export default function TaskPopup() {
               )}
               <section className={box}>
                 <h4 className={h4}>ความคิดเห็น</h4>
-                <TaskComments taskId={task.id} employees={employees} maxHeightClass="max-h-80" />
+                <TaskComments taskId={task.id} employees={employees} maxHeightClass="max-h-80" mentionable={mentionableFor(task, project, employees, currentUser?.id)} />
               </section>
             </div>
 

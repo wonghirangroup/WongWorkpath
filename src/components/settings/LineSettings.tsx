@@ -17,7 +17,7 @@ const TOPICS: [LineTopic, string, LucideIcon][] = [
   ['approved', 'งาน คำขอ หรือโครงการได้รับอนุมัติ', ThumbsUp],
   ['meeting', 'นัดประชุม', CalendarDays],
   ['deadline', 'ใกล้ถึงวันส่งงาน', CalendarClock],
-  ['comment', 'มีคนคอมเมนต์ในงาน', MessageSquare],
+  ['comment', 'มีคนคอมเมนต์ในงาน / แท็กชื่อคุณ', MessageSquare],
   ['task_update', 'งานหรือโครงการของฉันมีการเปลี่ยนแปลง', PencilLine],
   ['project_added', 'ถูกเพิ่มเข้าโครงการ', FolderPlus],
   ['project_approval', 'โครงการรออนุมัติ · ขอปิด/เปิดอีกครั้ง', FolderCheck],

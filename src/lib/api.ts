@@ -632,13 +632,13 @@ export async function fetchTaskComments(taskId: string): Promise<TaskComment[]> 
   return res.json();
 }
 
-export async function createTaskComment(taskId: string, content: string): Promise<TaskComment> {
+export async function createTaskComment(taskId: string, content: string, mentionIds: string[] = []): Promise<TaskComment> {
   let res: Response;
   try {
     res = await authFetch(`${API_BASE_URL}/api/project-tasks/${encodeURIComponent(taskId)}/comments`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content }),
+      body: JSON.stringify({ content, mentionIds }),
     });
   } catch {
     throw new ApiError('ไม่สามารถเชื่อมต่อระบบได้ กรุณาลองใหม่อีกครั้ง', 0);
