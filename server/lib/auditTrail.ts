@@ -38,6 +38,7 @@ function targetOf(method: string, path: string, body: any): Target | undefined {
     case 'project-tasks':
       if (sub === 'actions') return { area: 'task', table: 'project_task', id, nameCol: 'title', label: TASK_ACTIONS[body?.action] ?? 'เปลี่ยนสถานะงาน', kind: body?.action === 'cancel' ? 'DELETE' : 'UPDATE' };
       if (sub === 'comments') return { area: 'task', table: 'project_task', id, nameCol: 'title', label: subId ? 'ลบความคิดเห็น' : 'แสดงความคิดเห็น', kind: subId ? 'DELETE' : 'CREATE', noDiff: true };
+      if (sub === 'problem-solved') return { area: 'task', table: 'project_task', id, nameCol: 'title', label: 'แก้ปัญหาได้แล้ว', kind: 'UPDATE', noDiff: true };
       if (sub === 'updates') return { area: 'task', table: 'project_task', id, nameCol: 'title', label: method === 'DELETE' ? 'ลบอัปเดตงาน' : subId ? 'แก้อัปเดตงาน' : 'เขียนอัปเดตงาน', kind: method === 'DELETE' ? 'DELETE' : subId ? 'UPDATE' : 'CREATE', noDiff: true };
       if (sub) return undefined;
       return { area: 'task', table: 'project_task', id, nameCol: 'title', kind };

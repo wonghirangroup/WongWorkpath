@@ -32,7 +32,7 @@ import { AckChip } from './TaskAck';
 import { CompanyTags } from '../ui/CompanyTags';
 import MoveTaskDialog from './MoveTaskDialog';
 import TaskAttachments from './TaskAttachments';
-import TaskUpdates from './TaskUpdates';
+import TaskUpdates, { ProblemChip } from './TaskUpdates';
 import { hasNews } from '../../lib/taskNews';
 import { useReviewTemplates } from '../../lib/reviewTemplates';
 import { preloadTaskDetail } from '../../lib/taskDetailCache';
@@ -317,7 +317,7 @@ export default function TaskPopup() {
               {isImportant(task) && <span className="px-1.5 rounded-md border border-[#F3C1C8] bg-[#FDF2F3] text-[#B42318] text-[11.5px] font-semibold">สำคัญ</span>}
               <AckChip task={task} />
             </p>
-            <h2 className="mt-0.5 text-[19px] font-bold text-ink leading-snug break-words">{task.title}</h2>
+            <h2 className="mt-0.5 text-[19px] font-bold text-ink leading-snug break-words">{task.title} <ProblemChip task={task} /></h2>
             <p className="mt-1.5 flex flex-wrap items-center gap-2 text-[13px]">
               {subtasks.length > 0 ? (() => {
                 const subDone = subtasks.filter((s) => s.status === 'done').length;
@@ -511,7 +511,8 @@ export default function TaskPopup() {
               ) : (
                 <TaskWorkflowView taskId={task.id} footerEl={footerEl} onNotice={setNotice} onSplit={canSplit ? () => openForm('split') : undefined} />
               )}
-              {!selfWork && <TaskUpdates key={task.id} task={task} className={box} />}
+              {/* งานของฉัน too (ผู้ใช้ 22 ธ.ค. 2569) — public = everyone sees, private = only the task's people */}
+              <TaskUpdates key={task.id} task={task} className={box} />
               <section className={box}>
                 <h4 className={h4}>ความคิดเห็น</h4>
                 <TaskComments taskId={task.id} employees={employees} maxHeightClass="max-h-80" mentionable={mentionableFor(task, project, employees, currentUser?.id)} />

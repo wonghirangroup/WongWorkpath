@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Eye, Pencil, PenLine, Trash2 } from 'lucide-react';
+import { AlertTriangle, Eye, Pencil, PenLine, Trash2, X } from 'lucide-react';
+import RedCount from '../ui/RedCount';
 import { useAppData } from '../../context/AppDataContext';
 import { useConfirm } from '../../context/ConfirmContext';
 import { Employee, LinkedDoc, TaskUpdate } from '../../types';
 import { ProjectTaskItem } from './types';
-import { ApiError, createTaskUpdate, deleteTaskUpdate, editTaskUpdate, fetchTaskUpdates, TaskUpdateInput } from '../../lib/api';
+import { ApiError, markTaskProblemSolved, createTaskUpdate, deleteTaskUpdate, editTaskUpdate, fetchTaskUpdates, TaskUpdateInput } from '../../lib/api';
 import { MAX_FILE_BYTES, formatFileSize, readFileAsDataUrl } from '../../lib/docFiles';
 import { formatRelativeTimeTh, formatThaiDateShort, nowTimestamp } from '../../lib/datetime';
 import { displayName } from '../../lib/people';
@@ -35,6 +36,29 @@ function SeenLine({ u, byId, me }: { u: TaskUpdate; byId: Map<string, Employee>;
       <span className="flex -space-x-1.5">{people.slice(0, 5).map((e) => <Avatar key={e.id} e={e} size={18} />)}</span>
       <span className="truncate">{text}</span>
     </p>
+  );
+}
+
+/** ติดปัญหา chip beside the task title (ผู้ใช้ 22 ธ.ค. 2569) · its × = แก้ได้แล้ว (assignee / creator), no new update needed. */
+export function ProblemChip({ task }: { task: ProjectTaskItem }) {
+  const { currentUser, reloadProjectTasks } = useAppData();
+  const confirm = useConfirm();
+  const [busy, setBusy] = useState(false);
+  if (task.status !== 'blocked') return null;
+  const me = currentUser?.id ?? '';
+  const canClear = task.assigneeEmployeeIds.includes(me) || task.creatorEmployeeId === me;
+  const clear = async () => {
+    if (!(await confirm({ title: 'แก้ปัญหาได้แล้ว?', message: 'งานจะกลับเป็น กำลังทำ', confirmLabel: 'แก้ได้แล้ว' }))) return;
+    setBusy(true);
+    try { await markTaskProblemSolved(task.id); await reloadProjectTasks(); } catch { /* the chip stays — try again */ } finally { setBusy(false); }
+  };
+  return (
+    <span className="inline-flex items-center gap-1 h-6 pl-2 pr-1 rounded-full bg-[#FDECEC] text-[12px] font-semibold text-[#B42318] align-middle" title={task.blockedReason ? `ติดปัญหา: ${task.blockedReason}` : 'ติดปัญหา'}>
+      <AlertTriangle size={13} /> ติดปัญหา
+      {canClear
+        ? <button type="button" disabled={busy} onClick={() => void clear()} aria-label="แก้ได้แล้ว (เอาติดปัญหาออก)" title="แก้ได้แล้ว" className="grid place-items-center w-5 h-5 rounded-full hover:bg-[#F9D0D0] cursor-pointer disabled:opacity-50"><X size={12} /></button>
+        : <span className="w-1" />}
+    </span>
   );
 }
 
@@ -135,7 +159,7 @@ export default function TaskUpdates({ task, className }: { task: ProjectTaskItem
         <label className="flex items-center gap-2 w-fit cursor-pointer select-none text-[12.5px]">
           <input type="checkbox" checked={problem} onChange={(e) => setProblem(e.target.checked)} className="w-4 h-4 accent-[#DC2626] cursor-pointer" />
           <span className="font-semibold text-[#B42318]">ติดปัญหา</span>
-          <span className="text-ink-3">{task.status === 'blocked' ? 'เอาติ๊กออก = แก้ได้แล้ว งานกลับเป็นกำลังทำ' : 'งานจะขึ้นว่าติดปัญหา และแจ้งเจ้าของโครงการ/ผู้ตรวจ'}</span>
+          <span className="text-ink-3">{task.status === 'blocked' ? 'เอาติ๊กออก = แก้ได้แล้ว งานกลับเป็นกำลังทำ' : task.projectId || task.reviewerEmployeeIds?.length ? 'งานจะขึ้นว่าติดปัญหา และแจ้งเจ้าของโครงการ/ผู้ตรวจ' : 'งานจะขึ้นว่าติดปัญหา'}</span>
         </label>
       )}
       onSubmit={({ body, links, fileIds }) => save({ body, links, fileIds, problem })}
@@ -150,7 +174,7 @@ export default function TaskUpdates({ task, className }: { task: ProjectTaskItem
       <div className="flex items-center justify-between gap-2 mb-2.5">
         <h4 className="text-[13.5px] font-bold text-ink flex items-center gap-1.5">
           อัปเดตงาน {list.length > 0 && <span className="font-normal text-ink-3 tabular-nums">{list.length}</span>}
-          {newIds.size > 0 && <span className="text-[11.5px] font-semibold text-[#C4323A]">· ใหม่ {newIds.size}</span>}
+          <RedCount n={newIds.size} label={`อัปเดตใหม่ ${newIds.size}`} />
         </h4>
         {canWrite && mode !== 'new' && <button type="button" className={BTN_SM} onClick={() => { setMode('new'); setMsg(null); setProblem(task.status === 'blocked'); }}><PenLine size={14} /> เขียนอัปเดต</button>}
       </div>

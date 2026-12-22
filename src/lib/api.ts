@@ -642,6 +642,10 @@ const taskPath = (taskId: string, rest = '') => `${API_BASE_URL}/api/project-tas
 export async function fetchTaskUpdates(taskId: string): Promise<TaskUpdate[]> {
   return jsonOr(await authFetch(taskPath(taskId, '/updates')), 'โหลดอัปเดตงานไม่สำเร็จ');
 }
+/** ติดปัญหา → แก้ได้แล้ว without a new update. */
+export async function markTaskProblemSolved(taskId: string): Promise<void> {
+  await jsonOr(await authFetch(taskPath(taskId, '/problem-solved'), { method: 'POST' }), 'บันทึกไม่สำเร็จ');
+}
 export type TaskUpdateInput = { body: string; links: { label: string; url: string }[]; fileIds: string[]; problem?: boolean };
 export async function createTaskUpdate(taskId: string, input: TaskUpdateInput): Promise<TaskUpdate> {
   return jsonOr(await authFetch(taskPath(taskId, '/updates'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }), 'บันทึกอัปเดตไม่สำเร็จ');

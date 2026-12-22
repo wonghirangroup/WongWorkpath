@@ -252,6 +252,21 @@ taskUpdatesRouter.post('/:id/updates', async (req, res) => {
   } catch (err) { fail(res, 'POST /api/project-tasks/:id/updates', err); }
 });
 
+// ติดปัญหา chip by the task title → "แก้ได้แล้ว" (ผู้ใช้ 22 ธ.ค. 2569): untick without writing a new update.
+// The task's assignee or creator · only while it is blocked · the updates keep their ติดปัญหา chip as history.
+taskUpdatesRouter.post('/:id/problem-solved', async (req, res) => {
+  const me = req.actorId as string;
+  try {
+    if (await hiddenFrom(req.params.id, me)) return res.status(404).json({ message: 'ไม่พบงานนี้' });
+    const [[t]] = await pool.query<RowDataPacket[]>(`SELECT ${TASK_COLS} FROM project_task WHERE id = ?`, [req.params.id]);
+    if (!t) return res.status(404).json({ message: 'ไม่พบงานนี้' });
+    if (!ids(t.assignee_employee_ids).includes(me) && t.creator_employee_id !== me) return res.status(403).json({ message: 'เฉพาะผู้รับผิดชอบงานนี้' });
+    if (t.status !== 'blocked') return res.status(409).json({ message: 'งานนี้ไม่ได้ติดปัญหาแล้ว' });
+    await applyProblem(t, false, '', me);
+    res.json({ ok: true });
+  } catch (err) { fail(res, 'POST /api/project-tasks/:id/problem-solved', err); }
+});
+
 async function ownUpdate(req: any, res: any): Promise<RowDataPacket | null> {
   if (await hiddenFrom(req.params.id, req.actorId)) { res.status(404).json({ message: 'ไม่พบงานนี้' }); return null; }
   const [[u]] = await pool.query<RowDataPacket[]>('SELECT * FROM task_update WHERE id = ? AND task_id = ?', [req.params.updateId, req.params.id]);
