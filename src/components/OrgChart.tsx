@@ -1,7 +1,7 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, ReactNode } from 'react';
+import { createContext, forwardRef, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Users2, Pencil, Trash2, Plus, X, ZoomIn, ZoomOut, Maximize2, Minimize2, Search, Crown, Building2, Hand, Scan, ImageDown, Loader2 } from 'lucide-react';
+import { Users2, Pencil, Trash2, Plus, X, Search, Crown, Building2, Hand, Scan, ImageDown, Loader2, Eye, EyeOff } from 'lucide-react';
 import { Employee } from '../types';
 import { COMPANY_NAME, OrgDivisionData, resolveOrgPlacement } from '../data/orgStructure';
 import { getAvatarColor } from '../lib/avatarColor';
@@ -11,6 +11,20 @@ import { useConfirm } from '../context/ConfirmContext';
 
 function displayName(emp: Employee) {
   return emp.nickname || emp.name;
+}
+
+// "ซ่อนรายชื่อ" toggle — temporary, never saved: the chart shows only the company/division/section
+// boxes, with no people, names or head counts (e.g. to export a PNG of the bare structure).
+const HideNamesContext = createContext(false);
+
+function PersonAvatar({ employee, size }: { employee: Employee; size: 'sm' | 'lg' }) {
+  const box = size === 'sm' ? 'w-6 h-6 text-[11px]' : 'w-10 h-10';
+  if (employee.avatar) return <img src={employee.avatar} alt="" className={`${box} rounded-full object-cover shrink-0`} />;
+  return (
+    <span className={`${box} rounded-full flex items-center justify-center text-white font-bold shrink-0`} style={{ backgroundColor: getAvatarColor(employee.name) }}>
+      {employee.name.trim().charAt(0).toUpperCase()}
+    </span>
+  );
 }
 
 // A single person row embedded inside a division/section card — same shape as the task rows
@@ -24,16 +38,7 @@ function MemberRow({ employee, highlighted }: { employee: Employee; highlighted?
       data-employee-id={employee.id}
       className={`flex items-center gap-2 text-left rounded-lg transition-shadow ${highlighted ? 'ring-2 ring-[#0066FF] ring-offset-2' : ''}`}
     >
-      {employee.avatar ? (
-        <img src={employee.avatar} alt="" className="w-6 h-6 rounded-full object-cover shrink-0" />
-      ) : (
-        <span
-          className="w-6 h-6 rounded-full flex items-center justify-center text-white text-[11px] font-bold shrink-0"
-          style={{ backgroundColor: getAvatarColor(employee.name) }}
-        >
-          {employee.name.trim().charAt(0).toUpperCase()}
-        </span>
-      )}
+      <PersonAvatar employee={employee} size="sm" />
       <div className="min-w-0">
         <p className="text-xs text-[#272220] truncate">{displayName(employee)}</p>
         <p className="text-[11px] text-[#6F6F6F] truncate">{employee.role}</p>
@@ -43,7 +48,8 @@ function MemberRow({ employee, highlighted }: { employee: Employee; highlighted?
 }
 
 function MemberList({ members, highlightedEmployeeId }: { members: Employee[]; highlightedEmployeeId?: string | null }) {
-  if (members.length === 0) return null;
+  const hidden = useContext(HideNamesContext);
+  if (members.length === 0 || hidden) return null;
   return (
     <div className="w-full pt-3 mt-1 border-t border-slate-50 space-y-2">
       {members.map((m) => (
@@ -61,16 +67,7 @@ function MemberChip({ employee, highlighted }: { employee: Employee; highlighted
       data-employee-id={employee.id}
       className={`flex items-center gap-1.5 bg-[#F9F9F9] border border-slate-100 rounded-xl pl-1 pr-2.5 py-1 transition-shadow ${highlighted ? 'ring-2 ring-[#0066FF] ring-offset-2' : ''}`}
     >
-      {employee.avatar ? (
-        <img src={employee.avatar} alt="" className="w-6 h-6 rounded-full object-cover shrink-0" />
-      ) : (
-        <span
-          className="w-6 h-6 rounded-full flex items-center justify-center text-white text-[11px] font-bold shrink-0"
-          style={{ backgroundColor: getAvatarColor(employee.name) }}
-        >
-          {employee.name.trim().charAt(0).toUpperCase()}
-        </span>
-      )}
+      <PersonAvatar employee={employee} size="sm" />
       <div className="min-w-0">
         <p className="text-[11px] font-semibold text-[#272220] leading-tight truncate max-w-24">{displayName(employee)}</p>
         <p className="text-[11px] text-[#6F6F6F] leading-tight truncate max-w-24">{employee.role}</p>
@@ -470,10 +467,6 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
   const contentRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
-  // "ขยายเต็มจอ": the same canvas lifted into a fixed overlay over the whole window; Esc or the
-  // button again drops back. Re-fits on every switch since the viewport size changes completely.
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  useEscapeToClose(isFullscreen, () => setIsFullscreen(false));
   const executives = useMemo(() => employees.filter((e) => e.accountType === 'executive'), [employees]);
 
   // Natural (unscaled) content size — `ResizeObserver`'s `contentRect` reports layout size, which
@@ -574,7 +567,6 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
   // the fit until that fresh measurement lands, instead of fitting against the previous filter's
   // now-stale size.
   const [shouldAutoFit, setShouldAutoFit] = useState(true);
-  useEffect(() => { setShouldAutoFit(true); }, [isFullscreen]);
   useEffect(() => {
     setShouldAutoFit(true);
   }, [filterDivision]);
@@ -722,11 +714,6 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
     clearTimeout(zoomAnimTimer.current);
     zoomAnimTimer.current = setTimeout(() => setIsAnimatingZoom(false), 260);
   };
-  const handleZoomButton = (factor: number) => {
-    const rect = viewportRef.current?.getBoundingClientRect();
-    animateZoom();
-    zoomAt(rect ? rect.width / 2 : 0, rect ? rect.height / 2 : 0, factor);
-  };
 
   const resetView = () => { animateZoom(); if (!fitToView()) setView({ x: 24, y: 24, scale: 1 }); };
 
@@ -734,9 +721,26 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
   // background, edit buttons left out. html-to-image is fetched only when pressed, like SheetJS for วันหยุด.
   const HTML_TO_IMAGE: string = 'https://cdn.jsdelivr.net/npm/html-to-image@1.11.13/+esm';
   const [exporting, setExporting] = useState(false);
+  const [hideNames, setHideNames] = useState(false);
   const exportPng = async () => {
     const node = contentRef.current?.firstElementChild as HTMLElement | null;
     if (!node || exporting) return;
+    const d = new Date();
+    const fileName = `โครงสร้างองค์กร-${d.getFullYear() + 543}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.png`;
+    // Chrome/Edge on desktop: ask where to save first ("บันทึกเป็น…", ผู้ใช้ 2569-12-22). It has to be
+    // opened right on the click, before the slow render. Other browsers (Safari, Firefox, mobile)
+    // have no such dialog and fall back to a normal download.
+    type SaveHandle = { createWritable: () => Promise<{ write: (b: Blob) => Promise<void>; close: () => Promise<void> }> };
+    const w = window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<SaveHandle> };
+    let handle: SaveHandle | null = null;
+    if (typeof w.showSaveFilePicker === 'function') {
+      try {
+        handle = await w.showSaveFilePicker({ suggestedName: fileName, types: [{ description: 'รูป PNG', accept: { 'image/png': ['.png'] } }] });
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return; // กดยกเลิก
+        handle = null;
+      }
+    }
     setExporting(true);
     try {
       const { toPng } = await import(/* @vite-ignore */ HTML_TO_IMAGE) as {
@@ -749,11 +753,16 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
         cacheBust: true,
         filter: (el: HTMLElement) => !(el instanceof HTMLElement && el.tagName === 'BUTTON'),
       });
-      const d = new Date();
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `โครงสร้างองค์กร-${d.getFullYear() + 543}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.png`;
-      a.click();
+      if (handle) {
+        const file = await handle.createWritable();
+        await file.write(await (await fetch(url)).blob());
+        await file.close();
+      } else {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        a.click();
+      }
     } catch (err) {
       console.error('org chart PNG export failed:', err);
       window.alert('บันทึกรูปไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
@@ -790,19 +799,11 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
 
   return (
     <>
-    {isFullscreen && <div className="fixed inset-0 z-40 bg-black/30 backdrop-blur-sm" onClick={() => setIsFullscreen(false)} aria-hidden />}
-    <div
-      className={`bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] overflow-hidden ${
-        isFullscreen ? 'fixed inset-3 sm:inset-6 z-50 flex flex-col shadow-2xl' : ''
-      }`}
-      role={isFullscreen ? 'dialog' : undefined}
-      aria-modal={isFullscreen || undefined}
-      aria-label={isFullscreen ? 'โครงสร้างองค์กร (เต็มจอ)' : undefined}
-    >
+    <div className="bg-white rounded-2xl border border-slate-100 shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.1)] overflow-hidden">
       <div
         ref={viewportRef}
-        className={`relative overflow-hidden bg-[#FAFAFA] touch-none ${isFullscreen ? 'flex-1' : canvasHeight === undefined ? 'h-140' : ''} ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
-        style={!isFullscreen && canvasHeight !== undefined ? { height: canvasHeight } : undefined}
+        className={`relative overflow-hidden bg-[#FAFAFA] touch-none ${canvasHeight === undefined ? 'h-140' : ''} ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+        style={canvasHeight !== undefined ? { height: canvasHeight } : undefined}
         onMouseDown={(e) => {
           dragRef.current = { startX: e.clientX, startY: e.clientY, origX: view.x, origY: view.y };
           setIsDragging(true);
@@ -813,30 +814,25 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
           className={`absolute top-0 left-0 select-none ${isAnimatingZoom ? 'transition-transform duration-[250ms] ease-out motion-reduce:transition-none' : ''}`}
           style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`, transformOrigin: '0 0' }}
         >
+          <HideNamesContext.Provider value={hideNames}>
           <div className="flex flex-col items-center p-8">
             {/* Top of the tree: the company, with the ผู้บริหาร accounts listed underneath. */}
             <div className="relative bg-[#272220] text-white rounded-2xl pl-5 pr-6 py-3 shadow-[0px_6px_18px_-4px_rgba(0,0,0,0.35)] border-2 border-[#0066FF] flex items-center gap-3">
               <span className="absolute -top-3 -left-3 w-7 h-7 rounded-full bg-[#0066FF] text-white flex items-center justify-center shadow">
                 <Crown size={14} className="fill-current" />
               </span>
-              {executives.length > 0 && (
+              {!hideNames && executives.length > 0 && (
                 <span className="flex -space-x-2">
                   {executives.slice(0, 3).map((e) => (
                     <span key={e.id} data-employee-id={e.id} className={`rounded-full ring-2 ring-[#272220] ${highlightedEmployeeId === e.id ? 'ring-[#0066FF]' : ''}`}>
-                      {e.avatar ? (
-                        <img src={e.avatar} alt="" className="w-10 h-10 rounded-full object-cover" />
-                      ) : (
-                        <span className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold" style={{ backgroundColor: getAvatarColor(e.name) }}>
-                          {e.name.trim().charAt(0).toUpperCase()}
-                        </span>
-                      )}
+                      <PersonAvatar employee={e} size="lg" />
                     </span>
                   ))}
                 </span>
               )}
-              <div className={executives.length > 0 ? 'pl-3 border-l border-white/20' : ''}>
+              <div className={!hideNames && executives.length > 0 ? 'pl-3 border-l border-white/20' : ''}>
                 <p className="font-bold text-sm whitespace-nowrap">{COMPANY_NAME}</p>
-                {executives.length > 0 && (
+                {!hideNames && executives.length > 0 && (
                   <p className="text-xs text-white/80 whitespace-nowrap">ผู้บริหาร: {executives.map((e) => `คุณ${displayName(e)}`).join(', ')}</p>
                 )}
               </div>
@@ -865,7 +861,7 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
                           </span>
                           <div className="min-w-0">
                             <p className="font-bold text-[#272220] text-sm whitespace-nowrap">{col.division.name}</p>
-                            <p className="text-[11px] text-[#6F6F6F]">{memberCount} คน · {col.division.sections.length} แผนก</p>
+                            {!hideNames && <p className="text-[11px] text-[#6F6F6F]">{memberCount} คน · {col.division.sections.length} แผนก</p>}
                           </div>
                         </div>
                         <MemberList members={col.generalMembers} highlightedEmployeeId={highlightedEmployeeId} />
@@ -889,15 +885,15 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
                             )}
                             <div className="w-60 bg-white border border-slate-200 rounded-2xl shadow-[0px_2px_7px_-1px_rgba(0,0,0,0.08)] overflow-hidden">
                               <Tooltip content={section}>
-                                <p className="font-bold text-[#272220] text-[13px] truncate px-4 py-2 bg-[#F4F5F7] border-b border-slate-200">
+                                <p className={`font-bold text-[#272220] text-[13px] truncate px-4 py-2 bg-[#F4F5F7] ${hideNames ? '' : 'border-b border-slate-200'}`}>
                                   {section}
                                 </p>
                               </Tooltip>
-                              <div className="px-4 pb-3">
+                              {!hideNames && <div className="px-4 pb-3">
                                 {membersHere.length > 0
                                   ? <MemberList members={membersHere} highlightedEmployeeId={highlightedEmployeeId} />
                                   : <p className="text-[11px] text-[#6F6F6F] pt-3">ยังไม่มีพนักงาน</p>}
-                              </div>
+                              </div>}
                             </div>
                           </div>
                         );
@@ -918,7 +914,7 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
               }}
             />
 
-            {unassigned.length > 0 && (
+            {!hideNames && unassigned.length > 0 && (
               <div className="mt-8 pt-5 border-t border-slate-200 w-full max-w-md">
                 <p className="flex items-center gap-1.5 text-[11px] font-semibold text-[#6F6F6F] mb-2">
                   <Users2 size={13} /> ยังไม่ระบุฝ่าย
@@ -931,26 +927,22 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
               </div>
             )}
           </div>
+          </HideNamesContext.Provider>
         </div>
 
         {/* How-to hint (bottom-left) and the view controls (bottom-right), as in the design. */}
         <div className="absolute bottom-4 left-4 hidden md:flex items-center gap-2 bg-white/95 border border-slate-200 rounded-xl px-3 py-1.5 text-xs text-[#515151] shadow-sm pointer-events-none">
           <Hand size={14} /> ลากเพื่อเลื่อนดูโครงสร้าง
           <span className="w-px h-3.5 bg-slate-200" />
-          ใช้ปุ่ม + / − เพื่อขยาย/ย่อ
-          <span className="w-px h-3.5 bg-slate-200" />
-          กด <Maximize2 size={13} /> {isFullscreen ? 'อีกครั้งเพื่อออกจากเต็มจอ' : 'เพื่อดูเต็มจอ'}
+          หมุนลูกกลิ้งเมาส์เพื่อขยาย/ย่อ
         </div>
         <div className="absolute top-3 left-3 md:hidden flex items-center gap-1.5 bg-white/95 border border-slate-200 rounded-lg px-2.5 py-1 text-[12px] text-[#515151] shadow-sm pointer-events-none">
           <Hand size={13} /> ลากนิ้วเพื่อเลื่อน · ใช้สองนิ้วถ่างเพื่อขยาย
         </div>
         <div className="absolute bottom-4 right-4 flex items-center gap-2" onMouseDown={(e) => e.stopPropagation()}>
-          <span className="h-10 min-w-[52px] px-2 rounded-xl bg-white border border-slate-200 shadow-sm flex items-center justify-center text-[12px] font-semibold text-[#515151] tabular-nums" aria-live="polite">{Math.round(view.scale * 100)}%</span>
           {([
-            ['ซูมเข้า', () => handleZoomButton(1.4), <ZoomIn size={17} key="i" />],
-            ['ซูมออก', () => handleZoomButton(1 / 1.4), <ZoomOut size={17} key="o" />],
             ['จัดให้พอดีกรอบ', resetView, <Scan size={16} key="f" />],
-            [isFullscreen ? 'ออกจากเต็มจอ (Esc)' : 'ขยายเต็มจอ', () => setIsFullscreen((v) => !v), isFullscreen ? <Minimize2 size={16} key="m" /> : <Maximize2 size={16} key="m" />],
+            [hideNames ? 'แสดงรายชื่อ' : 'ซ่อนรายชื่อ (เหลือแค่โครงสร้าง)', () => setHideNames((v) => !v), hideNames ? <Eye size={16} key="h" /> : <EyeOff size={16} key="h" />],
             [exporting ? 'กำลังบันทึกรูป…' : 'บันทึกเป็นรูป PNG', exportPng, exporting ? <Loader2 size={16} key="p" className="animate-spin" /> : <ImageDown size={16} key="p" />],
           ] as const).map(([label, onClick, icon]) => (
             <Tooltip key={label} content={label}>
@@ -958,7 +950,8 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
                 type="button"
                 onClick={onClick}
                 aria-label={label}
-                className="w-10 h-10 rounded-xl bg-white border border-slate-200 shadow-sm flex items-center justify-center text-[#272220] hover:bg-slate-50 cursor-pointer"
+                aria-pressed={label === 'แสดงรายชื่อ' ? true : undefined}
+                className={`w-10 h-10 rounded-xl border shadow-sm flex items-center justify-center cursor-pointer ${label === 'แสดงรายชื่อ' ? 'bg-brand-soft border-brand text-brand' : 'bg-white border-slate-200 text-[#272220] hover:bg-slate-50'}`}
               >
                 {icon}
               </button>

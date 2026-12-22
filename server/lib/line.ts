@@ -1,6 +1,6 @@
 import type { RowDataPacket } from 'mysql2';
 import { pool, notifyAllowed } from '../db.ts';
-import { cardFactsFor, type CardFacts } from './lineCard.ts';
+import { cardFactsFor, meetingIdFor, type CardFacts } from './lineCard.ts';
 
 // แจ้งเตือนผ่าน LINE (3 ธ.ค. 2569) — the same notifications the site shows, pushed to the person's LINE when they
 // linked it (Settings → การแจ้งเตือน) and haven't switched that topic off. Messaging API + LINE Login sit under the
@@ -217,12 +217,14 @@ export async function lineButtonsFor(title: string, message: string, targetId: s
 }
 
 /** A meeting invite/reminder: join straight from LINE when the meeting has an online link. */
-async function meetingButtons(title: string, message: string, targetId: string, url: string): Promise<CardButton[] | undefined> {
+async function meetingButtons(title: string, message: string, targetId: string, url: string, notificationId: string): Promise<CardButton[] | undefined> {
   const name = /"([^"]{1,200})"/.exec(message)?.[1];
   if (!name || /ยกเลิก|บันทึก/.test(title)) return undefined;
+  const meetingId = await meetingIdFor(notificationId, name).catch(() => null);
+  if (!meetingId) return undefined;
   const [[m]] = await pool.query<RowDataPacket[]>(
-    `SELECT meeting_link FROM meeting WHERE title = ? AND (status IS NULL OR status <> 'cancelled') AND (created_by = ? OR ${has('attendee_ids')})
-     ORDER BY date DESC LIMIT 1`, [name, targetId, targetId]).catch(() => [[undefined]] as never);
+    `SELECT meeting_link FROM meeting WHERE id = ? AND (status IS NULL OR status <> 'cancelled') AND (created_by = ? OR ${has('attendee_ids')})`,
+    [meetingId, targetId, targetId]).catch(() => [[undefined]] as never);
   const link = typeof m?.meeting_link === 'string' ? m.meeting_link.trim() : '';
   return /^https?:\/\//i.test(link) ? [{ kind: 'act', label: 'เข้าร่วมประชุม', uri: link }, { kind: 'link', label: 'ดูรายละเอียด', uri: url }] : undefined;
 }
@@ -323,10 +325,10 @@ export async function sendLineForNotification(n: { id: string; targetEmployeeId:
     if (n.lineText) { await pushLineMessages(emp.line_user_id, [{ type: 'text', text: n.lineText.slice(0, 4900) }]); return; }
     const url = notificationLink(n.id);
     const buttons = topic === 'meeting'
-      ? await meetingButtons(n.title, n.message, n.targetEmployeeId, url)
+      ? await meetingButtons(n.title, n.message, n.targetEmployeeId, url, n.id)
       : await lineButtonsFor(n.title, n.message, n.targetEmployeeId, url, webLink(`/notifications/${encodeURIComponent(n.id)}?go=1&focus=ack`)).catch(() => undefined);
     const sender = await senderName(n.actorId, n.targetEmployeeId);
-    const facts = await cardFactsFor(topic, n.title, n.message, n.targetEmployeeId, sender, n.actorId);
+    const facts = await cardFactsFor(topic, n.title, n.message, n.targetEmployeeId, sender, n.actorId, n.id);
     await pushLineMessages(emp.line_user_id, [buildNotificationFlex(topic, n.title, n.message, url, sender, buttons, facts)]);
   } catch (err) {
     console.error('sendLineForNotification failed:', (err as Error).message);

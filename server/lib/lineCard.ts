@@ -76,10 +76,29 @@ async function taskFacts(name: string, topic: LineTopic, targetId: string, sende
   return { headline: String(t.title), rows, note };
 }
 
-async function meetingFacts(name: string, sender: string | null): Promise<CardFacts | null> {
+/**
+ * Which meeting a notification is about. Every round of a นัดประจำ shares one title, so the title
+ * alone picked the wrong round (ผู้ใช้ 2569-12-22: เตือนนัดวันที่ 23 แต่การ์ดขึ้นวันที่ 16) — use the
+ * notification's own link_id first, and only fall back to the title (next upcoming round first).
+ */
+export async function meetingIdFor(notificationId: string | null | undefined, name: string): Promise<string | null> {
+  if (notificationId) {
+    const [[n]] = await pool.query<RowDataPacket[]>("SELECT link_id FROM notification WHERE id = ? AND link_type = 'meeting'", [notificationId]);
+    if (n?.link_id) return String(n.link_id);
+  }
+  const today = nowBangkokDateTime().slice(0, 10);
+  const [[m]] = await pool.query<RowDataPacket[]>(
+    `SELECT id FROM meeting WHERE title = ?
+     ORDER BY (date >= ?) DESC, CASE WHEN date >= ? THEN date END ASC, date DESC, start_time ASC LIMIT 1`, [name, today, today]);
+  return m?.id ? String(m.id) : null;
+}
+
+async function meetingFacts(name: string, sender: string | null, notificationId?: string | null): Promise<CardFacts | null> {
+  const meetingId = await meetingIdFor(notificationId, name);
+  if (!meetingId) return null;
   const [[m]] = await pool.query<RowDataPacket[]>(
     `SELECT m.title, m.date, m.start_time, m.end_time, m.location, m.meeting_link, m.attendee_ids, m.created_by, m.status, m.cancellation_reason, p.code AS p_code, p.title AS p_title
-     FROM meeting m LEFT JOIN project p ON p.id = m.project_id WHERE m.title = ? ORDER BY m.updated_at DESC LIMIT 1`, [name]);
+     FROM meeting m LEFT JOIN project p ON p.id = m.project_id WHERE m.id = ?`, [meetingId]);
   if (!m) return null;
   const rows: CardRow[] = [];
   const [host] = await people([String(m.created_by ?? '')].filter(Boolean));
@@ -108,11 +127,11 @@ async function projectFacts(name: string, sender: string | null): Promise<CardFa
   return { headline: String(p.title), rows };
 }
 
-export async function cardFactsFor(topic: LineTopic, title: string, message: string, targetId: string, sender: string | null, actorId?: string | null): Promise<CardFacts | null> {
+export async function cardFactsFor(topic: LineTopic, title: string, message: string, targetId: string, sender: string | null, actorId?: string | null, notificationId?: string | null): Promise<CardFacts | null> {
   const name = /"([^"]{1,200})"/.exec(message)?.[1];
   if (!name || topic === 'announcement' || topic === 'support') return null;
   try {
-    if (topic === 'meeting') return await meetingFacts(name, sender);
+    if (topic === 'meeting') return await meetingFacts(name, sender, notificationId);
     if (topic === 'project_added' || topic === 'project_approval' || (/โครงการ/.test(title) && !/งาน/.test(title)) || /Phase/.test(title)) return await projectFacts(name, sender);
     return await taskFacts(name, topic, targetId, sender, actorId);
   } catch (err) {
