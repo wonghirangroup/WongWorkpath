@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Users2, Pencil, Trash2, Plus, X, ZoomIn, ZoomOut, Maximize2, Minimize2, Search, Crown, Building2, Hand, Scan } from 'lucide-react';
+import { Users2, Pencil, Trash2, Plus, X, ZoomIn, ZoomOut, Maximize2, Minimize2, Search, Crown, Building2, Hand, Scan, ImageDown, Loader2 } from 'lucide-react';
 import { Employee } from '../types';
 import { COMPANY_NAME, OrgDivisionData, resolveOrgPlacement } from '../data/orgStructure';
 import { getAvatarColor } from '../lib/avatarColor';
@@ -730,6 +730,38 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
 
   const resetView = () => { animateZoom(); if (!fitToView()) setView({ x: 24, y: 24, scale: 1 }); };
 
+  // บันทึกผังเป็นรูป PNG (ผู้ใช้ 2569-12-22): the whole tree at 100% (not just what's on screen), white
+  // background, edit buttons left out. html-to-image is fetched only when pressed, like SheetJS for วันหยุด.
+  const HTML_TO_IMAGE: string = 'https://cdn.jsdelivr.net/npm/html-to-image@1.11.13/+esm';
+  const [exporting, setExporting] = useState(false);
+  const exportPng = async () => {
+    const node = contentRef.current?.firstElementChild as HTMLElement | null;
+    if (!node || exporting) return;
+    setExporting(true);
+    try {
+      const { toPng } = await import(/* @vite-ignore */ HTML_TO_IMAGE) as {
+        toPng: (n: HTMLElement, o: Record<string, unknown>) => Promise<string>;
+      };
+      await document.fonts?.ready;
+      const url = await toPng(node, {
+        backgroundColor: '#FFFFFF',
+        pixelRatio: 2,
+        cacheBust: true,
+        filter: (el: HTMLElement) => !(el instanceof HTMLElement && el.tagName === 'BUTTON'),
+      });
+      const d = new Date();
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `โครงสร้างองค์กร-${d.getFullYear() + 543}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.png`;
+      a.click();
+    } catch (err) {
+      console.error('org chart PNG export failed:', err);
+      window.alert('บันทึกรูปไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   // A hardcoded canvas height left dead gray space below the card (too short) or spilled the
   // canvas past the sidebar's bottom edge (too tall) whenever the toolbar above it changed
   // height — same problem, and same fix, as EmployeeManagement's own employee/log table
@@ -919,6 +951,7 @@ const OrgChart = forwardRef<OrgChartHandle, OrgChartProps>(function OrgChart({
             ['ซูมออก', () => handleZoomButton(1 / 1.4), <ZoomOut size={17} key="o" />],
             ['จัดให้พอดีกรอบ', resetView, <Scan size={16} key="f" />],
             [isFullscreen ? 'ออกจากเต็มจอ (Esc)' : 'ขยายเต็มจอ', () => setIsFullscreen((v) => !v), isFullscreen ? <Minimize2 size={16} key="m" /> : <Maximize2 size={16} key="m" />],
+            [exporting ? 'กำลังบันทึกรูป…' : 'บันทึกเป็นรูป PNG', exportPng, exporting ? <Loader2 size={16} key="p" className="animate-spin" /> : <ImageDown size={16} key="p" />],
           ] as const).map(([label, onClick, icon]) => (
             <Tooltip key={label} content={label}>
               <button
