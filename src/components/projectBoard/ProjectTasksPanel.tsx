@@ -909,7 +909,8 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
                       return (
                         <Fragment key={folder.id}>
                           <tr className="group/folder">
-                            <td colSpan={5} className="px-3 py-2.5 bg-[#F7F9FC] hover:bg-[#EFF4FB] border border-slate-200/80 rounded-xl transition-colors">
+                            {/* แบ่งช่องให้ตรงคอลัมน์ (ผู้ใช้ 23 ธ.ค. 2569): ความคืบหน้าอยู่กลางคอลัมน์ สถานะ · เพิ่มงาน อยู่คอลัมน์ปุ่ม */}
+                            <td colSpan={3} className="px-3 py-2.5 bg-[#F7F9FC] group-hover/folder:bg-[#EFF4FB] border-y border-l border-slate-200/80 rounded-l-xl transition-colors">
                               <div className="flex items-center justify-between gap-3">
                                 <div className="flex items-center gap-2 min-w-0 flex-1">
                                   <button
@@ -979,7 +980,10 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
                                   )}
                                 </div>
 
-                                <div className="flex items-center gap-3 shrink-0">
+                              </div>
+                            </td>
+                            <td className="px-3 py-2.5 bg-[#F7F9FC] group-hover/folder:bg-[#EFF4FB] border-y border-slate-200/80 whitespace-nowrap transition-colors">
+                                <div className="flex items-center justify-center gap-3">
                                   {complete && (
                                     <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F9D58]">
                                       <Check size={14} /> เสร็จครบแล้ว
@@ -994,6 +998,10 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
                                       style={{ width: `${pct}%`, backgroundColor: complete ? '#0F9D58' : '#0066FF' }}
                                     />
                                   </div>
+                                </div>
+                            </td>
+                            <td className="pl-3 pr-2 py-2.5 bg-[#F7F9FC] group-hover/folder:bg-[#EFF4FB] border-y border-r border-slate-200/80 rounded-r-xl whitespace-nowrap transition-colors">
+                                <div className="flex items-center justify-end">
                                   {onAddTaskInFolder && (
                                     <button
                                       type="button"
@@ -1004,7 +1012,6 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
                                     </button>
                                   )}
                                 </div>
-                              </div>
                             </td>
                           </tr>
                           {isOpen && (
