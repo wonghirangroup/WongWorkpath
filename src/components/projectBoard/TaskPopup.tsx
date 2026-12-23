@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { CalendarClock, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, FolderInput, Flag, Globe, ListTree, MoreHorizontal, Pencil, Plus, RotateCcw, Share2, Trash2, Undo2, UserRoundCog, X } from 'lucide-react';
+import { CalendarClock, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, FolderInput, Flag, Globe, ListTree, MoreHorizontal, Pencil, Play, Plus, RotateCcw, Share2, Trash2, Undo2, UserRoundCog, X } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
 import { LinkedDoc, Employee } from '../../types';
 import { attachedFilesOf } from '../../lib/docFiles';
@@ -68,7 +68,7 @@ function TaskReminder({ task, isAssignee }: { task: ProjectTaskItem; isAssignee:
 const box = 'rounded-[14px] border border-line bg-white p-4';
 const h4 = 'text-[13px] font-bold text-ink mb-2.5';
 const iconBtn = 'w-9 h-9 rounded-[10px] flex items-center justify-center text-ink-2 hover:bg-soft cursor-pointer';
-// งานของฉัน's bottom bar: เสร็จแล้ว (close_self) ↔ ทำต่อ (reopen — the doer may, no reason needed when nobody reviews).
+// งานของฉัน's bottom bar: เริ่มงาน (start, ผู้ใช้ 23 ธ.ค.: ต้องกดเริ่มก่อนเหมือนงานอื่น) → เสร็จแล้ว (close_self) ↔ ทำต่อ (reopen — the doer may, no reason needed when nobody reviews).
 // Someone else's งานของฉัน (ผู้ใช้ 23 ธ.ค. 2569: งานใครงานมัน) — read only, just ปิด. The server refuses
 // close_self / reopen from anyone but the doer anyway.
 function SelfWorkBar({ task, onNotice, ownerName }: { task: ProjectTaskItem; onNotice: (msg: string) => void; ownerName?: string }) {
@@ -77,18 +77,20 @@ function SelfWorkBar({ task, onNotice, ownerName }: { task: ProjectTaskItem; onN
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const done = task.status === 'done';
+  const notStarted = task.status === 'todo';
   if (ownerName !== undefined) return (
     <>
       <span className="text-[12.5px] text-ink-3">งานของ {ownerName} · ดูได้อย่างเดียว</span>
       <button type="button" className={BTN} onClick={closeTaskPopup}>ปิด</button>
     </>
   );
+  const step = done ? 'reopen_self' : notStarted ? 'start' : 'close_self';
   const go = async () => {
-    if (!(await confirm(stepConfirm(done ? 'reopen_self' : 'close_self', task.title)))) return;
+    if (!(await confirm(stepConfirm(step, task.title)))) return;
     setBusy(true); setError('');
     try {
-      await handleTaskAction(task.id, done ? 'reopen' : 'close_self', done ? {} : undefined);
-      onNotice(done ? 'กลับมาทำต่อแล้ว' : 'เสร็จแล้ว');
+      await handleTaskAction(task.id, done ? 'reopen' : notStarted ? 'start' : 'close_self', done ? {} : undefined);
+      onNotice(done ? 'กลับมาทำต่อแล้ว' : notStarted ? 'เริ่มงานแล้ว' : 'เสร็จแล้ว');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'ทำรายการไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
     } finally { setBusy(false); }
@@ -98,7 +100,9 @@ function SelfWorkBar({ task, onNotice, ownerName }: { task: ProjectTaskItem; onN
       <span className={`text-[12.5px] ${error ? 'text-[#B42318]' : 'text-ink-3'}`} role={error ? 'alert' : undefined}>{error || 'งานของคุณเอง · ย้ายเข้าโครงการได้ที่ ⋯'}</span>
       {done
         ? <button type="button" className={BTN} disabled={busy} onClick={go}><RotateCcw size={15} /> ทำต่อ</button>
-        : <button type="button" className={BTN_PRI} disabled={busy} onClick={go}><Check size={15} /> เสร็จแล้ว</button>}
+        : notStarted
+          ? <button type="button" className={BTN_PRI} disabled={busy} onClick={go}><Play size={15} /> เริ่มงาน</button>
+          : <button type="button" className={BTN_PRI} disabled={busy} onClick={go}><Check size={15} /> เสร็จแล้ว</button>}
     </>
   );
 }
@@ -190,7 +194,7 @@ export default function TaskPopup() {
     // Only the doer works it — anyone else sees it as someone else's task (ผู้ใช้ 23 ธ.ค. 2569).
     const selfMine = selfWork && task.assigneeEmployeeIds.includes(currentUser?.id ?? '');
     const selfOwner = byId.get(task.creatorEmployeeId ?? '');
-    const pill = selfWork ? (status === 'done' ? { l: 'เสร็จแล้ว', ...TONE.done } : selfMine ? { l: 'งานของฉัน', ...TONE.work } : { l: 'กำลังทำ', ...TONE.work }) : flow.revising ? { l: 'ต้องแก้ไข', ...TONE.revise } : status === 'done' ? { l: 'เสร็จแล้ว', ...TONE.done } : status === 'review' ? { l: 'รอตรวจ', ...TONE.review } : status === 'blocked' ? { l: 'ติดปัญหา', ...TONE.late } : status === 'todo' ? { l: task.acceptedAt ? 'รับงานแล้ว' : 'ยังไม่เริ่ม', ...TONE.draft } : { l: 'กำลังทำ', ...TONE.work };
+    const pill = selfWork ? (status === 'done' ? { l: 'เสร็จแล้ว', ...TONE.done } : status === 'todo' ? { l: 'ยังไม่เริ่ม', ...TONE.draft } : { l: 'กำลังทำ', ...TONE.work }) : flow.revising ? { l: 'ต้องแก้ไข', ...TONE.revise } : status === 'done' ? { l: 'เสร็จแล้ว', ...TONE.done } : status === 'review' ? { l: 'รอตรวจ', ...TONE.review } : status === 'blocked' ? { l: 'ติดปัญหา', ...TONE.late } : status === 'todo' ? { l: task.acceptedAt ? 'รับงานแล้ว' : 'ยังไม่เริ่ม', ...TONE.draft } : { l: 'กำลังทำ', ...TONE.work };
     const subtasks = projectTasks.filter((t) => t.parentTaskId === task.id);
     const parent = task.parentTaskId ? projectTasks.find((t) => t.id === task.parentTaskId) : undefined;
     const backTask = backId ? projectTasks.find((t) => t.id === backId) : undefined;
