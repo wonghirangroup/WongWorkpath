@@ -80,6 +80,8 @@ export function isNavAllowedByRole(actor: Pick<Employee, 'accountType'>, navId: 
   // Executive-only menus (redesign 2569-11-24): the approval queue, assigning work, and the
   // department submission routes executives define.
   if (EXECUTIVE_ONLY_NAV.includes(navId)) return actor.accountType === 'executive';
+  // งานมอบหมาย (ผู้ใช้ 23 ธ.ค. 2569): executives see ฉันมอบหมาย | มอบหมายให้ฉัน inside มอบงานใหม่ instead.
+  if (navId === 'delegated') return actor.accountType !== 'executive';
   return true;
 }
 

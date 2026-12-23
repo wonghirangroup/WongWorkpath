@@ -127,16 +127,26 @@ export function DelegatedTable({ tasks, compact, received }: { tasks: T[]; compa
   );
 }
 
-type Tab = 'open' | 'late' | 'review' | 'done' | 'all';
+type Tab = 'open' | 'late' | 'review' | 'done' | 'all' | 'todo' | 'doing' | 'revise' | 'work';
+// มอบหมายให้ฉัน (ผู้ใช้ 23 ธ.ค. 2569): tabs from the doer's side — what I still have to do with it.
+const isRevise = (t: T) => t.status === 'in_progress' && !!t.reviewNote;
+// Just the main ones (ผู้ใช้ 23 ธ.ค.: เยอะไป) — กำลังทำ also holds the not-started ones.
+const RECEIVED_TABS: [Tab, string][] = [['all', 'ทั้งหมด'], ['doing', 'กำลังทำ'], ['revise', 'แก้ไข'], ['review', 'รอตรวจ'], ['done', 'เสร็จแล้ว']];
+// ฉันมอบหมาย (ผู้ใช้ 23 ธ.ค. 2569): what someone handing work out wants to know — not picked up yet? being worked on? waiting
+// for review? late? done.
+const DELEGATED_TABS: [Tab, string][] = [['all', 'ทั้งหมด'], ['todo', 'ยังไม่เริ่ม'], ['work', 'กำลังทำ'], ['review', 'รอตรวจ'], ['late', 'เลยกำหนด'], ['done', 'เสร็จแล้ว']];
+const isWorking = (t: T) => t.status === 'in_progress' || t.status === 'blocked';
+const isDoing = (t: T) => (t.status === 'todo' || t.status === 'in_progress' || t.status === 'blocked') && !isRevise(t);
 
-export default function DelegatedView() {
+// embedded = inside มอบงานใหม่ (executives, ผู้ใช้ 23 ธ.ค. 2569): no stat cards, no มอบหมายงานใหม่ button (that page has its own).
+export default function DelegatedView({ embedded = false }: { embedded?: boolean }) {
   const { projectTasks, employees, currentUser } = useAppData();
   const me = currentUser?.id ?? '';
   const [params, setParams] = useSearchParams();
   const received = params.get('view') === 'received';
   const setReceived = (on: boolean) => setParams((p) => { if (on) p.set('view', 'received'); else p.delete('view'); return p; }, { replace: true });
   const all = useMemo(() => (received ? receivedTasks(projectTasks, me) : delegatedTasks(projectTasks, me)), [projectTasks, me, received]);
-  const [tab, setTab] = useState<Tab>('open');
+  const [tab, setTab] = useState<Tab>('all');
   const [where, setWhere] = useState<'all' | 'standalone' | 'project'>('all');
   const [who, setWho] = useState('all');
   const [q, setQ] = useState('');
@@ -147,6 +157,10 @@ export default function DelegatedView() {
     review: all.filter((t) => t.status === 'review').length,
     done: all.filter((t) => t.status === 'done').length,
     all: all.length,
+    todo: all.filter((t) => t.status === 'todo').length,
+    doing: all.filter(isDoing).length,
+    revise: all.filter(isRevise).length,
+    work: all.filter(isWorking).length,
   };
   const people = [...new Set(received ? all.map((t) => (t.fromExecutiveId ?? t.creatorEmployeeId) as string) : all.flatMap((t) => t.assigneeEmployeeIds))]
     .map((id) => employees.find((e) => e.id === id)).filter((e): e is Employee => !!e)
@@ -157,6 +171,10 @@ export default function DelegatedView() {
     if (tab === 'late' && daysLate(t) === 0) return false;
     if (tab === 'review' && t.status !== 'review') return false;
     if (tab === 'done' && t.status !== 'done') return false;
+    if (tab === 'todo' && t.status !== 'todo') return false;
+    if (tab === 'doing' && !isDoing(t)) return false;
+    if (tab === 'revise' && !isRevise(t)) return false;
+    if (tab === 'work' && !isWorking(t)) return false;
     if (where === 'standalone' && t.projectId) return false;
     if (where === 'project' && !t.projectId) return false;
     if (who !== 'all' && (received ? (t.fromExecutiveId ?? t.creatorEmployeeId) !== who : !t.assigneeEmployeeIds.includes(who))) return false;
@@ -165,16 +183,16 @@ export default function DelegatedView() {
 
   // red งานค้าง on มอบหมายให้ฉัน — handed to me, not started yet (same rule as the sidebar badge, ผู้ใช้ 2569-12-15)
   const receivedPending = currentUser ? projectTasks.filter((t) => isPendingReceived(t, currentUser.id)).length : 0;
-  const stats: [string, number, keyof typeof TONE][] = [
-    ['ยังไม่เสร็จ', count.open, 'work'], ['เลยกำหนด', count.late, 'late'], ['รอตรวจ', count.review, 'review'], ['เสร็จแล้ว', count.done, 'done'],
+  const stats: [string, number, keyof typeof TONE][] = received ? [['กำลังทำ', count.doing, 'work'], ['แก้ไข', count.revise, 'revise'], ['รอตรวจ', count.review, 'review'], ['เสร็จแล้ว', count.done, 'done']] : [
+    ['ยังไม่เริ่ม', count.todo, 'draft'], ['กำลังทำ', count.work, 'work'], ['รอตรวจ', count.review, 'review'], ['เลยกำหนด', count.late, 'late'],
   ];
-  const TABS: [Tab, string][] = [['open', 'ยังไม่เสร็จ'], ['late', 'เลยกำหนด'], ['review', 'รอตรวจ'], ['done', 'เสร็จแล้ว'], ['all', 'ทั้งหมด']];
+  const TABS: [Tab, string][] = received ? RECEIVED_TABS : DELEGATED_TABS;
 
   return (
     <PageEnter className="space-y-3.5">
       {/* Summary — display only (CLAUDE.md §9.2); filtering is the tabs below. */}
       {/* มือถือ: ซ่อนการ์ดตัวเลข — ตัวเลขอยู่ในช่องเลือกสถานะแล้ว (ผู้ใช้ 14 ธ.ค. 2569: ดูเยอะ) */}
-      <section className="grid grid-cols-2 xl:grid-cols-4 gap-3 max-sm:hidden">
+      {!embedded && <section className="grid grid-cols-2 xl:grid-cols-4 gap-3 max-sm:hidden">
         {stats.map(([label, n, tone]) => (
           <div key={label} className={`${CARD} px-4 py-3.5 flex items-center gap-3`}>
             <i className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: TONE[tone].dot }} />
@@ -182,25 +200,25 @@ export default function DelegatedView() {
             <b className="text-[22px] font-bold text-ink tabular-nums">{n}</b>
           </div>
         ))}
-      </section>
+      </section>}
 
       <section className={`${CARD} overflow-hidden`}>
         <div className={`${CARD_H} max-sm:gap-2`}>
           {/* ฉันมอบหมาย | มอบหมายให้ฉัน (ผู้ใช้ 11 ธ.ค. 2569) */}
           <div role="tablist" aria-label="ทิศทาง" className="grid grid-cols-2 gap-1 p-1 rounded-[11px] bg-soft border border-line sm:w-80 max-sm:flex-1 max-sm:min-w-0">
             {([[false, 'ฉันมอบหมาย'], [true, 'มอบหมายให้ฉัน']] as const).map(([v, l]) => (
-              <button key={l} type="button" role="tab" aria-selected={received === v} onClick={() => { setReceived(v); setTab('open'); setWho('all'); }}
+              <button key={l} type="button" role="tab" aria-selected={received === v} onClick={() => { setReceived(v); setTab('all'); setWho('all'); }}
                 className={`h-8 inline-flex items-center justify-center gap-1.5 rounded-lg text-[13px] font-semibold transition-colors ${received === v ? 'bg-white text-brand-ink shadow-[0_1px_3px_rgba(11,27,54,.12)]' : 'text-ink-2 hover:text-ink cursor-pointer'}`}>{l}{v && <RedCount n={receivedPending} label={`ยังไม่เริ่ม ${receivedPending} งาน`} />}</button>
             ))}
           </div>
-          {!received && <button type="button" aria-label="มอบหมายงานใหม่" className={`${BTN_PRI} max-sm:w-10 max-sm:px-0 max-sm:justify-center shrink-0`} onClick={() => openStandaloneTask({ delegate: true })}><Send size={15} /> <span className="max-sm:hidden">มอบหมายงานใหม่</span></button>}
+          {!received && !embedded && <button type="button" aria-label="มอบหมายงานใหม่" className={`${BTN_PRI} max-sm:w-10 max-sm:px-0 max-sm:justify-center shrink-0`} onClick={() => openStandaloneTask({ delegate: true })}><Send size={15} /> <span className="max-sm:hidden">มอบหมายงานใหม่</span></button>}
         </div>
 
         <div className="flex gap-1 px-3.5 border-b border-line max-sm:hidden" role="tablist">
           {TABS.map(([k, l]) => (
             <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
               className={`relative px-3 py-2.5 text-[13px] font-medium whitespace-nowrap cursor-pointer ${tab === k ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
-              {l} <span className={`ml-1 rounded-full px-1.5 text-[11px] tabular-nums ${k === 'late' && count.late ? 'bg-[#FBEFF1] text-[#9E3A4B]' : 'bg-soft-2'}`}>{count[k]}</span>
+              {l} <span className={`ml-1 rounded-full px-1.5 text-[11px] tabular-nums ${(k === 'late' && count.late) || (received && k === 'revise' && count.revise) ? 'bg-[#FBEFF1] text-[#9E3A4B]' : 'bg-soft-2'}`}>{count[k]}</span>
               {tab === k && <span className="absolute left-2.5 right-2.5 -bottom-px h-0.5 rounded bg-brand" />}
             </button>
           ))}
@@ -236,13 +254,14 @@ export default function DelegatedView() {
 export function DelegatedCard() {
   const { projectTasks, currentUser } = useAppData();
   const navigate = useNavigate();
+  const listPath = currentUser?.accountType === 'executive' ? '/assign' : '/delegated';
   const open = delegatedTasks(projectTasks, currentUser?.id ?? '').filter((t) => t.status !== 'done');
   if (open.length === 0) return null;
   return (
     <section className={`${CARD} overflow-hidden`}>
       <div className={CARD_H}>
         <h2 className={CARD_TITLE}>งานที่ฉันมอบหมาย <span className="ml-1 text-[12px] font-normal text-ink-3 tabular-nums">{open.length}</span></h2>
-        <button type="button" onClick={() => navigate('/delegated')} className={LINK}>ดูทั้งหมด <ChevronRight size={15} /></button>
+        <button type="button" onClick={() => navigate(listPath)} className={LINK}>ดูทั้งหมด <ChevronRight size={15} /></button>
       </div>
       <DelegatedTable tasks={open.slice(0, 4)} compact />
     </section>

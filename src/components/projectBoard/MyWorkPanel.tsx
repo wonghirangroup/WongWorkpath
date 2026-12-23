@@ -15,6 +15,7 @@ import PageFooter from '../PageFooter';
 import { BTN_PRI, TONE } from '../ui/wp';
 import { openStandaloneTask } from './StandaloneTaskHost';
 import { NewsDot, NewsWhy } from '../ui/NewsDot';
+import { isHandedOverStandalone } from '../../lib/pendingWork';
 
 // "งานทั้งหมด" tab of จัดการงานและโครงการ (SYNCZAG mockup 2569-11-26): quick chips + three selects over
 // one table — เลขงาน · งาน · สถานะ · ผู้รับผิดชอบ · เร่งด่วน · กำหนดส่ง. The whole row opens the task popup,
@@ -32,7 +33,8 @@ export const isTaskOverdue = (t: ProjectTaskItem) => t.status !== 'done' && !!t.
 // userId = null → every task (the board's "ทั้งหมด" scope).
 // แท็บ "งานทั้งหมด" = only tasks outside any project (ผู้ใช้ 2569-12-09: งานในโครงการอยู่ในหน้าโครงการแล้ว).
 // Private ones live on the งานส่วนตัว tab.
-export const isLooseTask = (t: ProjectTaskItem) => !t.projectId && t.visibility !== 'private';
+// งานมอบหมาย (someone made it for someone else) is kept apart on งานมอบหมาย — ผู้ใช้ 23 ธ.ค. 2569
+export const isLooseTask = (t: ProjectTaskItem) => !t.projectId && t.visibility !== 'private' && !isHandedOverStandalone(t);
 
 export function myAssignedTasks(tasks: ProjectTaskItem[], userId: string | null, search: string, projectById: Map<string, ProjectRow>, keys?: Map<string, string>) {
   const q = search.trim().toLowerCase();

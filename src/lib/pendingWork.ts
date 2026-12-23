@@ -8,6 +8,11 @@ import { workflowStep } from './taskWorkflow';
 
 /** จัดการงานและโครงการ: my urgent work (near/past due, sent back to fix) + work waiting for me to review.
  *  Executives' reviews are counted under รออนุมัติ instead, so not here. */
+/** A งานเดี่ยว someone made for somebody else (งานมอบหมาย) — it lives on งานมอบหมาย, not in งานทั้งหมด (ผู้ใช้ 23 ธ.ค. 2569). */
+export function isHandedOverStandalone(t: ProjectTaskItem): boolean {
+  return !t.projectId && !!t.creatorEmployeeId && t.assigneeEmployeeIds.length > 0 && !t.assigneeEmployeeIds.includes(t.creatorEmployeeId);
+}
+
 export function isPendingTask(t: ProjectTaskItem, me: string, isExec: boolean): boolean {
   if (t.assigneeEmployeeIds.includes(me) && (isOverdue(t) || isDueSoon(t) || needsRevision(t))) return true;
   return !isExec && t.status === 'review' && (t.reviewerEmployeeIds ?? []).includes(me) && workflowStep(t).step !== 3;

@@ -12,7 +12,7 @@ import CreateChooser from './CreateChooser';
 import { useAppData } from '../../context/AppDataContext';
 import { canAccessNavItem, canManageEmployees } from '../../lib/permissions';
 import { buildApprovalQueue } from '../../lib/approvalQueue';
-import { isPendingMeeting, isPendingReceived, isPendingTask } from '../../lib/pendingWork';
+import { isHandedOverStandalone, isPendingMeeting, isPendingReceived, isPendingTask } from '../../lib/pendingWork';
 import { hasNews } from '../../lib/taskNews';
 import { setNavPendingTotal } from '../../lib/navPending';
 import { fetchSupportTickets } from '../../lib/api';
@@ -30,7 +30,7 @@ export const NAV_ITEMS: { id: string; label: string; icon: LucideIcon }[] = [
   // ข้อความจากพนักงาน (ติดต่อแอดมิน) — admin/superadmin, own page (ผู้ใช้ 2569-12-15)
   { id: 'inbox', label: 'ข้อความจากพนักงาน', icon: Inbox },
   { id: 'approvals', label: 'รออนุมัติ', icon: CheckCircle2 },
-  { id: 'assign', label: 'มอบงานใหม่', icon: Send },
+  { id: 'assign', label: 'งานมอบหมาย', icon: Send },
   { id: 'tasks', label: 'จัดการงานและโครงการ', icon: FolderKanban },
   { id: 'delegated', label: 'งานมอบหมาย', icon: UserCheck },
   { id: 'reports', label: 'ภาพรวม / รายงาน', icon: BarChart3 },
@@ -105,8 +105,9 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
     const me = currentUser.id;
     const now = new Date(clock);
     return {
-      tasks: projectTasks.filter((t) => isPendingTask(t, me, isExec) || hasNews(taskNews[t.id])).length,
+      tasks: projectTasks.filter((t) => !isHandedOverStandalone(t) && (isPendingTask(t, me, isExec) || hasNews(taskNews[t.id]))).length,
       delegated: projectTasks.filter((t) => isPendingReceived(t, me)).length,
+      ...(isExec ? { assign: projectTasks.filter((t) => isPendingReceived(t, me)).length } : {}),
       calendar: meetings.filter((m) => isPendingMeeting(m, me, now)).length,
       inbox: inboxWaiting,
       ...(isExec ? { approvals: buildApprovalQueue(projectTasks, projects, me, employees.filter((e) => e.accountType === 'executive').map((e) => e.id), projectRequests).length } : {}),

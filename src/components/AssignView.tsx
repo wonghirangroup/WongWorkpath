@@ -15,7 +15,7 @@ import { isApprovalGated } from '../lib/projectApproval';
 import PriorityPicker from './projectBoard/PriorityPicker';
 import EmployeeAvatar from './EmployeeAvatar';
 import { BTN, BTN_PRI, CARD, CARD_H, CARD_TITLE, LINK, PILL, TONE } from './ui/wp';
-import { DelegatedTable, delegatedTasks } from './DelegatedView';
+import DelegatedView from './DelegatedView';
 import PeoplePicker, { LoadMeta } from './ui/PeoplePicker';
 import { divisionContacts } from '../lib/divisionHead';
 import ThaiDatePicker from './ThaiDatePicker';
@@ -153,8 +153,6 @@ export default function AssignView() {
 
   const avatar = (e: Employee, size: number) => (e.avatar ? <img src={e.avatar} alt="" className="rounded-full object-cover shrink-0" style={{ width: size, height: size }} /> : <EmployeeAvatar name={e.name} sizePx={size} />);
 
-  // Table rows: work I assigned to someone else, still open first.
-  const assigned = delegatedTasks(projectTasks, me);
   // โปรเจกต์ที่ฉันมอบหมาย: made by me, owned by someone else.
   const assignedProjects = projects
     .filter((p) => p.createdByEmployeeId === me && !p.ownerEmployeeIds.includes(me))
@@ -224,10 +222,8 @@ export default function AssignView() {
         </section>
       )}
 
-      <section className={`${CARD} overflow-hidden`}>
-        <div className={CARD_H}><h2 className={CARD_TITLE}>งานที่ฉันมอบหมาย <span className="ml-1 text-[12px] font-normal text-ink-3 tabular-nums">{assigned.length}</span></h2><button type="button" onClick={() => navigate('/delegated')} className={LINK}>ดูทั้งหมด <ChevronRight size={15} /></button></div>
-        {assigned.length === 0 ? <p className="px-[18px] pb-5 text-sm text-ink-3">ยังไม่มีงานที่คุณมอบหมาย</p> : <DelegatedTable tasks={assigned.slice(0, 20)} />}
-      </section>
+      {/* ฉันมอบหมาย | มอบหมายให้ฉัน — the งานมอบหมาย list lives here for executives (ผู้ใช้ 23 ธ.ค. 2569: e.g. HR sends papers to sign) */}
+      <DelegatedView embedded />
 
       {createPortal(
         <AnimatePresence>

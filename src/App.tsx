@@ -82,7 +82,7 @@ function AppRoutes() {
         <Route path="/approvals" element={<NavGuardRoute navId="approvals"><ApprovalsPage /></NavGuardRoute>} />
         <Route path="/assign" element={<NavGuardRoute navId="assign"><AssignPage /></NavGuardRoute>} />
         <Route path="/flows" element={<NavGuardRoute navId="flows"><FlowsPage /></NavGuardRoute>} />
-        <Route path="/delegated" element={<NavGuardRoute navId="delegated"><DelegatedPage /></NavGuardRoute>} />
+        <Route path="/delegated" element={currentUser?.accountType === 'executive' ? <Navigate to={`/assign${window.location.search}`} replace /> : <NavGuardRoute navId="delegated"><DelegatedPage /></NavGuardRoute>} />
         <Route path="/trash" element={<NavGuardRoute navId="trash"><TrashPage /></NavGuardRoute>} />
         <Route path="/companies" element={<NavGuardRoute navId="companies"><CompaniesPage /></NavGuardRoute>} />
         <Route path="/vault" element={<Navigate to="/dashboard" replace />} />

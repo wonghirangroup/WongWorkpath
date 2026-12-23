@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useAppData } from '../context/AppDataContext';
-import { isPendingTask } from './pendingWork';
+import { isHandedOverStandalone, isPendingTask } from './pendingWork';
 import { hasNews } from './taskNews';
 
 /** Where the red "งานค้าง" number on จัดการงานและโครงการ comes from: per project, งานทั้งหมด (loose), งานส่วนตัว. */
@@ -16,7 +16,7 @@ export function usePendingTasks() {
       if (!me || !(isPendingTask(t, me, isExec) || hasNews(taskNews[t.id]))) continue;
       if (t.projectId) { inProjects++; byProject.set(t.projectId, (byProject.get(t.projectId) ?? 0) + 1); }
       else if (t.visibility === 'private') priv++;
-      else loose++;
+      else if (!isHandedOverStandalone(t)) loose++; // งานมอบหมาย counts on its own menu
     }
     return { byProject, inProjects, loose, priv };
   }, [projectTasks, currentUser, taskNews]);
