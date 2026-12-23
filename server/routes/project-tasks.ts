@@ -636,8 +636,13 @@ projectTasksRouter.put('/:id', async (req, res) => {
     const [[existing]] = await pool.query<RowDataPacket[]>('SELECT assignee_employee_ids, reviewer_employee_ids, parent_task_id, project_id, folder_id, creator_employee_id, from_executive_id FROM project_task WHERE id = ?', [req.params.id]);
     if (!existing) return res.status(404).json({ message: 'ไม่พบงานนี้' });
     const currentAssigneeIds: string[] = existing.assignee_employee_ids ? JSON.parse(existing.assignee_employee_ids) : [];
+    let ownerFolderMove = false;
     if (!(await isTaskDoer(existing, t.actorEmployeeId)) && !(await mayOverrideTask(existing, t.actorEmployeeId))) {
-      return res.status(403).json({ message: 'แก้ไขได้เฉพาะผู้รับผิดชอบงานนี้' });
+      // จัดโฟลเดอร์ (ผู้ใช้ 23 ธ.ค. 2569): the project's ผู้รับผิดชอบหลัก may move anyone's main task in / out of a folder —
+      // only that, nothing else about the task. The doer gets a web notification (no LINE).
+      const onlyFolder = 'folderId' in t && Object.keys(t).every((k) => k === 'folderId' || k === 'actorEmployeeId');
+      if (onlyFolder && existing.project_id && !existing.parent_task_id && (await isProjectMainOwner(existing.project_id, req.actorId))) ownerFolderMove = true;
+      else return res.status(403).json({ message: 'แก้ไขได้เฉพาะผู้รับผิดชอบงานนี้' });
     }
 
     if ('folderId' in t) {
@@ -657,8 +662,9 @@ projectTasksRouter.put('/:id', async (req, res) => {
 
     const blocked = await taskStatusChangeError(req.params.id, t.status);
     if (blocked) return res.status(403).json({ message: blocked });
-    const row = await applyTaskFields(req.params.id, t, req.actorId);
+    const row = await applyTaskFields(req.params.id, ownerFolderMove ? { folderId: t.folderId } : t, req.actorId);
     if (!row) return res.status(400).json({ message: 'ไม่มีข้อมูลที่จะอัปเดต' });
+    if (ownerFolderMove && (existing.folder_id ?? null) !== (row.folderId ?? null)) await notifyFolderMove(req.params.id, existing, row.folderId ?? null, req.actorId as string);
     res.json(row);
   } catch (err) {
     console.error('PUT /api/project-tasks/:id failed:', err);
@@ -704,6 +710,36 @@ async function managesTask(t: RowDataPacket, me: string, override: boolean, noRe
   const [[p]] = await pool.query<RowDataPacket[]>('SELECT owner_employee_ids FROM project WHERE id = ?', [t.project_id]);
   return (p?.owner_employee_ids ? JSON.parse(p.owner_employee_ids) as string[] : []).includes(me);
 }
+// Is this person one of the project's ผู้รับผิดชอบหลัก? (a project with none = nobody, unlike isOwner)
+async function isProjectMainOwner(projectId: string, actorId: string | undefined | null): Promise<boolean> {
+  if (!actorId) return false;
+  const [[p]] = await pool.query<RowDataPacket[]>('SELECT owner_employee_ids FROM project WHERE id = ?', [projectId]);
+  const owners = await resolveValidOwnerIds(p?.owner_employee_ids ? JSON.parse(p.owner_employee_ids) as string[] : []);
+  return owners.includes(actorId);
+}
+
+// เจ้าของโครงการย้ายงานของคนอื่นเข้า/ออกโฟลเดอร์ → tell its doer (nobody assigned = its creator) · web only, no LINE.
+async function notifyFolderMove(taskId: string, existing: RowDataPacket, folderId: string | null, me: string) {
+  const [[task]] = await pool.query<RowDataPacket[]>('SELECT title FROM project_task WHERE id = ?', [taskId]);
+  const assignees: string[] = existing.assignee_employee_ids ? JSON.parse(existing.assignee_employee_ids) : [];
+  const targets = [...new Set((assignees.length ? assignees : [existing.creator_employee_id]).filter((x) => x && x !== me))];
+  if (!task || !targets.length) return;
+  const [[who]] = await pool.query<RowDataPacket[]>('SELECT name, nickname FROM employee WHERE id = ?', [me]);
+  const name = who ? (who.nickname || who.name) : 'เจ้าของโครงการ';
+  let where = 'ออกจากโฟลเดอร์';
+  if (folderId) {
+    const [[f]] = await pool.query<RowDataPacket[]>('SELECT name FROM project_task_folder WHERE id = ?', [folderId]);
+    where = `ไปโฟลเดอร์ "${f?.name ?? ''}"`;
+  }
+  const now = nowBangkokDateTime();
+  for (const target of targets) {
+    await pool.query(
+      `INSERT INTO notification (id, target_employee_id, title, message, type, category, link_type, link_id, task_id, is_read, created_at)
+       VALUES (?, ?, 'งานถูกย้ายโฟลเดอร์', ?, 'info', 'assignment', 'project', ?, ?, FALSE, ?)`,
+      [newId('notif'), target, `${name} ย้ายงาน "${task.title}" ${where}`, existing.project_id, taskId, now]);
+  }
+}
+
 async function notifyTask(targets: string[], me: string, title: string, message: string, projectId: string | null, type: 'info' | 'success' | 'warning' = 'info') {
   const now = nowBangkokDateTime();
   for (const target of new Set(targets.filter((x) => x && x !== me))) {

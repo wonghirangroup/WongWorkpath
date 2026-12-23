@@ -65,6 +65,8 @@ interface ProjectTasksPanelProps {
   onEdit: (t: ProjectTaskItem) => void;
   // Who sees แก้ไข on a row (ผู้ใช้ 9 ธ.ค.: ไม่ควรเห็นปุ่มแก้ไขงานของคนอื่น) — default: everyone.
   canEdit?: (t: ProjectTaskItem) => boolean;
+  /** Move in / out of a folder — wider than canEdit: the project's ผู้รับผิดชอบหลัก may move anyone's task. */
+  canMoveFolder?: (t: ProjectTaskItem) => boolean;
   // ลบ on each row (ผู้ใช้ 2569-12-21: ต้องเข้าไปหา ⋯ ในงาน บางคนไม่รู้) — same rules as the popup's ลบงาน.
   canDeleteRow?: (t: ProjectTaskItem) => boolean;
   onDeleteRow?: (t: ProjectTaskItem) => void;
@@ -89,7 +91,7 @@ interface ProjectTasksPanelProps {
 export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
   const {
     viewToggle, tasks, folders = [], employees, currentUserId, statusFilter, onStatusFilterChange,
-    onView, onEdit, canEdit, canDeleteRow, onDeleteRow, onAddSubtask, onAddTaskInFolder, onCreateFolder, onRenameFolder, onDeleteFolder, canManageFolder, onMoveTaskToFolder,
+    onView, onEdit, canEdit, canDeleteRow, onDeleteRow, onAddSubtask, onAddTaskInFolder, onCreateFolder, onRenameFolder, onDeleteFolder, canManageFolder, onMoveTaskToFolder, canMoveFolder,
   } = props;
   const confirm = useConfirm();
   const [search, setSearch] = useState('');
@@ -384,7 +386,7 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
     const assignees = t.assigneeEmployeeIds.map((id) => employeeById.get(id)).filter((e): e is Employee => Boolean(e));
     const overdue = t.status !== 'done' && t.daysUntilDue !== undefined && t.daysUntilDue < 0;
     const baseIndent = (indentedUnderFolder ? 18 : 0) + depth * 24;
-    const canMove = depth === 0 && !t.parentTaskId && folders.length > 0 && Boolean(onMoveTaskToFolder) && (!canEdit || canEdit(t));
+    const canMove = depth === 0 && !t.parentTaskId && folders.length > 0 && Boolean(onMoveTaskToFolder) && (canMoveFolder ? canMoveFolder(t) : !canEdit || canEdit(t));
 
     return (
       <Fragment key={t.id}>
@@ -534,7 +536,7 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
     const parentTitle = (isHardFiltering || orphanSubtask) && t.parentTaskId ? taskById.get(t.parentTaskId)?.title : undefined;
     const effFolderId = effectiveFolderOf(t);
     const folderName = isHardFiltering && effFolderId ? folderById.get(effFolderId)?.name : undefined;
-    const canMove = depth === 0 && !t.parentTaskId && folders.length > 0 && Boolean(onMoveTaskToFolder) && (!canEdit || canEdit(t));
+    const canMove = depth === 0 && !t.parentTaskId && folders.length > 0 && Boolean(onMoveTaskToFolder) && (canMoveFolder ? canMoveFolder(t) : !canEdit || canEdit(t));
     return (
       <li key={t.id} className={`rounded-xl border bg-white px-3.5 py-3 ${depth > 0 ? 'border-slate-100 border-l-2 border-l-slate-200' : 'border-slate-100'}`} style={{ marginLeft: depth * 14 }}>
         <div className="flex items-start gap-2">

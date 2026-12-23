@@ -894,6 +894,8 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
             onDeleteFolder={handleDeleteTaskFolder}
             canManageFolder={(f) => isSuper || f.createdBy === currentUserId || isOwner(resolveValidIds(row.ownerEmployeeIds ?? [], employees), currentUserId)}
             onMoveTaskToFolder={(taskId, folderId) => onUpdateTask(taskId, { folderId })}
+            // จัดโฟลเดอร์ (ผู้ใช้ 23 ธ.ค. 2569): the doer, Super Admin, or a ผู้รับผิดชอบหลัก of this project (anyone's task).
+            canMoveFolder={(t) => isSuper || (t.assigneeEmployeeIds.length > 0 ? t.assigneeEmployeeIds.includes(currentUserId) : t.creatorEmployeeId === currentUserId) || resolveValidIds(row.ownerEmployeeIds ?? [], employees).includes(currentUserId)}
             onSubmit={openTask}
             onReview={openTask}
             onDelete={onDeleteTask}
