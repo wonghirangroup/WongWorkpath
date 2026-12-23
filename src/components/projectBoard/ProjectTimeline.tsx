@@ -197,7 +197,7 @@ export default function ProjectTimeline({ tasks, employees, onOpenTask }: Projec
                 <div key={t.id} className="flex border-b border-slate-100 last:border-b-0 bg-white">
                   <button
                     type="button"
-                    onClick={() => onOpenTask(t)}
+                    onClick={() => onOpenTask(t)} data-task-id={t.id}
                     className="sticky left-0 z-10 bg-white flex shrink-0 text-left cursor-pointer hover:bg-[#FAFAFA]"
                     style={{ width: LEFT }}
                   >

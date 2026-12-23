@@ -79,7 +79,7 @@ export function DelegatedTable({ tasks, compact, received }: { tasks: T[]; compa
         const st = delegatedStatus(t);
         return (
           <li key={t.id}>
-            <button type="button" onClick={() => openTaskPopup(t.id)} className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-soft cursor-pointer">
+            <button type="button" onClick={() => openTaskPopup(t.id)} data-task-id={t.id} className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-soft cursor-pointer">
               {holder ? avatar(holder, 28) : <span className="w-7 h-7 rounded-full bg-soft shrink-0" />}
               <span className="min-w-0 flex-1">
                 <b className="block text-[13.5px] font-semibold text-ink truncate">{t.title}</b>
@@ -110,7 +110,7 @@ export function DelegatedTable({ tasks, compact, received }: { tasks: T[]; compa
               const st = delegatedStatus(t);
               const late = daysLate(t) > 0;
               return (
-                <tr key={t.id} onClick={() => openTaskPopup(t.id)} className="border-t border-line hover:bg-soft cursor-pointer">
+                <tr key={t.id} onClick={() => openTaskPopup(t.id)} data-task-id={t.id} className="border-t border-line hover:bg-soft cursor-pointer">
                   <td className="px-[18px] py-2.5"><b className="block font-semibold text-ink truncate">{t.title}</b><small className="block text-[12px] text-ink-3 truncate">{projectTitle(t)}{subs(t, projectTasks)}</small></td>
                   <td className="px-3 py-2.5"><span className="block text-ink truncate">{to ? displayName(to) : '—'}{more > 0 ? ` +${more}` : ''}</span><small className="block text-[12px] text-ink-3 truncate">{to?.department ?? ''}</small></td>
                   <td className="px-3 py-2.5">{holder ? <span className="flex items-center gap-2 min-w-0">{avatar(holder, 24)}<span className="truncate text-ink">{displayName(holder)}</span></span> : '—'}</td>

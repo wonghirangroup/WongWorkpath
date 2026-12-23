@@ -153,7 +153,7 @@ export default function MyReport() {
                   {recent.map((t) => {
                     const r = resultOf(t);
                     return (
-                      <tr key={t.id} onClick={() => openTaskPopup(t.id)} className="border-b border-line last:border-b-0 hover:bg-soft cursor-pointer">
+                      <tr key={t.id} onClick={() => openTaskPopup(t.id)} data-task-id={t.id} className="border-b border-line last:border-b-0 hover:bg-soft cursor-pointer">
                         <td className="pl-[18px] pr-3 py-3"><span className="block truncate font-semibold text-ink" title={keys.get(t.id)}>{t.title}</span></td>
                         <td className="px-3 py-3 text-[12.5px] text-ink-3 truncate max-sm:hidden">{isLead ? (byId.get(t.assigneeEmployeeIds[0]) ? displayName(byId.get(t.assigneeEmployeeIds[0])!) : '—') : projectById.get(t.projectId)?.title ?? ''}</td>
                         <td className="px-3 py-3 text-center text-[12.5px] text-ink-3 max-sm:hidden">{t.dueDateISO ? shortDate(t.dueDateISO) : '—'}</td>
@@ -208,7 +208,7 @@ export default function MyReport() {
               <div className={CARD_H}><h2 className={CARD_TITLE}>ความเห็นจากผู้ตรวจ</h2><span className="text-[12px] text-ink-3">ต้องแก้ {feedback.length} งาน</span></div>
               <div className="px-[18px] pb-4 flex flex-col gap-2.5">
                 {feedback.length === 0 ? <p className="text-sm text-ink-3">ไม่มีงานที่ถูกส่งกลับให้แก้ไข</p> : feedback.slice(0, 3).map((t) => (
-                  <button key={t.id} type="button" onClick={() => openTaskPopup(t.id)} className="flex gap-2.5 items-start w-full text-left rounded-xl bg-soft px-3 py-2.5 hover:bg-soft-2 cursor-pointer">
+                  <button key={t.id} type="button" onClick={() => openTaskPopup(t.id)} data-task-id={t.id} className="flex gap-2.5 items-start w-full text-left rounded-xl bg-soft px-3 py-2.5 hover:bg-soft-2 cursor-pointer">
                     {t.reviewerEmployeeIds?.[0] && avatar(t.reviewerEmployeeIds[0], 30)}
                     <span className="min-w-0 flex-1">
                       <b className="block text-[13px] text-ink truncate">{t.title}</b>

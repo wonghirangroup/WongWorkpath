@@ -52,7 +52,7 @@ export default function ProjectTimelineMobile({ tasks, employees, onOpenTask }: 
               const st = COMPANY_STATUS_META[taskStatus(t, today)];
               return (
                 <li key={t.id}>
-                  <button type="button" onClick={() => onOpenTask(t)} className="w-full px-3 py-2.5 text-left cursor-pointer">
+                  <button type="button" onClick={() => onOpenTask(t)} data-task-id={t.id} className="w-full px-3 py-2.5 text-left cursor-pointer">
                     <span className="flex items-center gap-2">
                       <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: st.color }} />
                       <span className="min-w-0 flex-1 text-[13px] font-semibold text-[#272220] truncate">{t.title}</span>

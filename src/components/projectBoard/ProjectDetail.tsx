@@ -774,7 +774,7 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
                       <span className="hidden md:block w-28 shrink-0"><PeopleCell people={assignees} size={22} /></span>
                       <button
                         type="button"
-                        onClick={() => openTask(t)}
+                        onClick={() => openTask(t)} data-task-id={t.id}
                         className="inline-flex items-center gap-1 h-8 px-3 rounded-full border border-slate-200 bg-white text-xs font-medium text-[#6F6F6F] hover:text-[#272220] hover:border-slate-300 hover:bg-slate-50 cursor-pointer transition-colors shrink-0"
                       >
                         ดูงาน <ArrowRight size={13} />
@@ -876,15 +876,12 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
             onStatusFilterChange={setTaskFilter}
             onView={openTask}
             onEdit={openEditTask}
-            canEdit={(t) => isSuper || t.creatorEmployeeId === currentUserId || t.assigneeEmployeeIds.includes(currentUserId)
-              || t.fromExecutiveId === currentUserId || isOwner(resolveValidIds(row.ownerEmployeeIds ?? [], employees), currentUserId)}
+            // งานใครงานมัน (ผู้ใช้ 23 ธ.ค. 2569): only the doer (nobody assigned = its creator) or Super Admin edits / moves / deletes.
+            canEdit={(t) => isSuper || (t.assigneeEmployeeIds.length > 0 ? t.assigneeEmployeeIds.includes(currentUserId) : t.creatorEmployeeId === currentUserId)}
             canDeleteRow={(t) => {
               // Same as the popup's ลบงาน: creator / project owner / who handed it down / Super Admin · a worked-on task
               // also its reviewer (not an executive reviewer). A worked-on one opens the task on the เหตุผล form.
-              const worked = t.status !== 'todo' || Boolean(t.submissionFileIds?.length);
-              return isSuper || t.creatorEmployeeId === currentUserId || t.fromExecutiveId === currentUserId
-                || isOwner(resolveValidIds(row.ownerEmployeeIds ?? [], employees), currentUserId)
-                || (worked && !isExecutive && (t.reviewerEmployeeIds ?? []).includes(currentUserId));
+              return isSuper || (t.assigneeEmployeeIds.length > 0 ? t.assigneeEmployeeIds.includes(currentUserId) : t.creatorEmployeeId === currentUserId);
             }}
             onDeleteRow={(t) => {
               const worked = t.status !== 'todo' || Boolean(t.submissionFileIds?.length);

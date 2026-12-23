@@ -120,7 +120,7 @@ export default function WorkTimingView() {
     const sub = it.kind === 'stale' ? `ได้รับ ${day(it.s.assignedAt)} · ยังไม่กดเริ่ม`
       : `${it.kind === 'waiting' ? `ของ${nm(doer)} · ` : ''}ได้รับ ${day(it.s.assignedAt)}${started}${it.kind === 'doing' && needsRevision(it.t) ? ' · ถูกส่งกลับให้แก้' : ''}`;
     return (
-      <button type="button" onClick={() => openTaskPopup(it.t.id)}
+      <button type="button" onClick={() => openTaskPopup(it.t.id)} data-task-id={it.t.id}
         className="w-full grid grid-cols-[28px_minmax(0,1fr)_auto] gap-2.5 items-center px-4 py-2.5 border-b border-line last:border-b-0 text-left hover:bg-soft cursor-pointer"
         style={stuck ? { backgroundColor: TONE.late.bg } : undefined}>
         <Avatar e={byId.get(doer)} size={28} />

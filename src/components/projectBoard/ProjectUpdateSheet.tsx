@@ -65,7 +65,7 @@ export default function ProjectUpdateSheet({ projectId, tasks, employees, onOpen
           <ul className="md:hidden divide-y divide-line">
             {rows.map((t) => (
               <li key={t.id}>
-                <button type="button" onClick={() => onOpen(t)} className="w-full text-left px-4 py-3 space-y-1.5 active:bg-soft cursor-pointer">
+                <button type="button" onClick={() => onOpen(t)} data-task-id={t.id} className="w-full text-left px-4 py-3 space-y-1.5 active:bg-soft cursor-pointer">
                   <span className="flex items-center justify-between gap-2"><span className="flex items-center gap-1.5 min-w-0 font-semibold text-ink"><NewsDot taskId={t.id} /><span className="truncate">{t.title}</span></span><TaskStatusPill task={t} /></span>
                   <span className="flex items-center gap-2 text-[12.5px] text-ink-2">{person(t)}{latest[t.id] && <span className="ml-auto shrink-0 text-[11.5px] text-ink-3">{formatRelativeTimeTh(latest[t.id].createdAt)}</span>}</span>
                   <span className="block text-[13px]">{summary(t)}</span>
@@ -87,7 +87,7 @@ export default function ProjectUpdateSheet({ projectId, tasks, employees, onOpen
               </thead>
               <tbody>
                 {rows.map((t) => (
-                  <tr key={t.id} tabIndex={0} onClick={() => onOpen(t)} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(t); }}
+                  <tr key={t.id} tabIndex={0} onClick={() => onOpen(t)} data-task-id={t.id} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(t); }}
                     className="border-b border-line last:border-b-0 hover:bg-soft cursor-pointer focus-visible:outline-none focus-visible:bg-soft">
                     <td className="pl-4 pr-3 py-3"><span className="flex items-center gap-1.5 min-w-0"><NewsDot taskId={t.id} /><span className={`truncate ${(taskNews[t.id]?.updates ?? 0) > 0 ? 'font-semibold' : 'font-medium'} text-ink`}>{t.title}</span></span></td>
                     <td className="px-3 py-3 text-ink-2">{person(t)}</td>

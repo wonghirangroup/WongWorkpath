@@ -388,7 +388,7 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
 
     return (
       <Fragment key={t.id}>
-        <tr onDoubleClick={() => onView(t)} className="group">
+        <tr onDoubleClick={() => onView(t)} data-task-id={t.id} className="group">
           <td className="px-3.5 py-2.5 border-y border-l border-slate-100 rounded-l-xl group-hover:bg-[#F7FAFF]">
             <div className="flex items-center gap-2 min-w-0" style={{ paddingLeft: baseIndent }}>
               {depth > 0 ? (
@@ -411,7 +411,7 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
                 <div className="flex items-center gap-1.5 min-w-0">
                   <NewsDot taskId={t.id} />
                   <Tooltip content={t.description || undefined}>
-                    <button type="button" onClick={() => onView(t)} className={`${depth > 0 ? 'font-medium text-[#3F3A37]' : 'font-bold text-[#272220]'} truncate max-w-80 text-left hover:text-[#0041B8] cursor-pointer`}>
+                    <button type="button" onClick={() => onView(t)} data-task-id={t.id} className={`${depth > 0 ? 'font-medium text-[#3F3A37]' : 'font-bold text-[#272220]'} truncate max-w-80 text-left hover:text-[#0041B8] cursor-pointer`}>
                       {t.title}
                     </button>
                   </Tooltip>
@@ -482,7 +482,7 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
                   <Plus size={14} /> งานย่อย
                 </button>
               ) : (
-                <button type="button" onClick={() => onView(t)} className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-[#6F6F6F] hover:text-[#272220] hover:border-slate-300 hover:bg-slate-50 cursor-pointer transition-colors">
+                <button type="button" onClick={() => onView(t)} data-task-id={t.id} className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-[#6F6F6F] hover:text-[#272220] hover:border-slate-300 hover:bg-slate-50 cursor-pointer transition-colors">
                   <Eye size={14} /> ดูงาน
                 </button>
               )}
@@ -547,7 +547,7 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
             <FileText size={14} className="mt-0.5 text-slate-400 shrink-0" aria-hidden />
           )}
           <div className="min-w-0 flex-1">
-            <button type="button" onClick={() => onView(t)} className={`text-sm ${depth > 0 ? 'font-medium text-[#3F3A37]' : 'font-bold text-[#272220]'} line-clamp-2 text-left hover:text-[#0041B8] cursor-pointer`}>
+            <button type="button" onClick={() => onView(t)} data-task-id={t.id} className={`text-sm ${depth > 0 ? 'font-medium text-[#3F3A37]' : 'font-bold text-[#272220]'} line-clamp-2 text-left hover:text-[#0041B8] cursor-pointer`}>
               <NewsDot taskId={t.id} className="mr-1.5 align-middle" />{t.title}
             </button>
             {t.isImportant && <p className="text-[11px] font-semibold text-[#DC2626] mt-0.5">สำคัญ</p>}
@@ -575,7 +575,7 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
           )}
         </div>
         <div className="mt-2.5 flex items-center gap-2">
-          <button type="button" onClick={() => onView(t)} className="flex-1 h-9 rounded-lg border border-slate-200 bg-white text-xs font-medium text-[#6F6F6F] inline-flex items-center justify-center gap-1 cursor-pointer">
+          <button type="button" onClick={() => onView(t)} data-task-id={t.id} className="flex-1 h-9 rounded-lg border border-slate-200 bg-white text-xs font-medium text-[#6F6F6F] inline-flex items-center justify-center gap-1 cursor-pointer">
             <Eye size={14} /> ดูงาน
           </button>
           {canMove && (

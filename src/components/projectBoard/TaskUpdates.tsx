@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Eye, Pencil, PenLine, Trash2, X } from 'lucide-react';
 import RedCount from '../ui/RedCount';
 import { useAppData } from '../../context/AppDataContext';
 import { useConfirm } from '../../context/ConfirmContext';
 import { Employee, LinkedDoc, TaskUpdate } from '../../types';
 import { ProjectTaskItem } from './types';
+import { justLoaded, rememberTaskUpdates, takeTaskUpdates } from '../../lib/taskDetailCache';
 import { ApiError, markTaskProblemSolved, createTaskUpdate, deleteTaskUpdate, editTaskUpdate, fetchTaskUpdates, TaskUpdateInput } from '../../lib/api';
 import { MAX_FILE_BYTES, formatFileSize, readFileAsDataUrl } from '../../lib/docFiles';
 import { formatRelativeTimeTh, formatThaiDateShort, nowTimestamp } from '../../lib/datetime';
@@ -68,7 +69,8 @@ export default function TaskUpdates({ task, className }: { task: ProjectTaskItem
   const confirm = useConfirm();
   const me = currentUser?.id ?? '';
   const byId = useMemo(() => new Map(employees.map((e) => [e.id, e])), [employees]);
-  const [list, setList] = useState<TaskUpdate[] | null>(null);
+  const [list, setList] = useState<TaskUpdate[] | null>(() => takeTaskUpdates(task.id) ?? null);
+  const firstLoad = useRef(true);
   const [mode, setMode] = useState<null | 'new' | string>(null); // 'new' or the id being edited
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -80,8 +82,9 @@ export default function TaskUpdates({ task, className }: { task: ProjectTaskItem
   const incoming = taskNews[task.id]?.updates ?? 0;
 
   useEffect(() => {
+    if (firstLoad.current) { firstLoad.current = false; if (justLoaded(task.id) && takeTaskUpdates(task.id)) return; }
     let live = true;
-    fetchTaskUpdates(task.id).then((r) => { if (live) setList(r); }).catch(() => { if (live) setList([]); });
+    fetchTaskUpdates(task.id).then((r) => { rememberTaskUpdates(task.id, r); if (live) setList(r); }).catch(() => { if (live) setList([]); });
     return () => { live = false; };
   }, [task.id, incoming]);
 

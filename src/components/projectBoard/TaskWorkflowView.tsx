@@ -1,5 +1,5 @@
 import { isProjectDelegate } from '../../lib/ownership';
-import { ReactNode, useEffect, useState } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Check, CheckCircle2, ChevronRight, Download, ExternalLink, ListTree, Play, RotateCcw, Send, Undo2 } from 'lucide-react';
 import { openTaskPopup } from '../../lib/taskPopup';
@@ -9,7 +9,7 @@ import { useConfirm } from '../../context/ConfirmContext';
 import { stepConfirm, ConfirmedStep } from '../../lib/stepConfirm';
 import { Employee, LinkedDoc } from '../../types';
 import { ApiError, fetchTaskEvents, TaskEvent } from '../../lib/api';
-import { takeTaskEvents } from '../../lib/taskDetailCache';
+import { justLoaded, rememberTaskEvents, takeTaskEvents } from '../../lib/taskDetailCache';
 import { displayName } from '../../lib/people';
 import { getItemVisual } from '../../lib/docFiles';
 import TaskSubmitForm from './TaskSubmitForm';
@@ -114,9 +114,12 @@ export function TaskHistory({ task }: { task: ProjectTaskItem }) {
   const { employees } = useAppData();
   const [events, setEvents] = useState<TaskEvent[] | null>(() => takeTaskEvents(task.id) ?? null);
   // Reload whenever the task changes (a step was just taken).
+  const firstLoad = useRef(true);
   useEffect(() => {
+    // Just preloaded for the popup (lib/taskDetailCache) → nothing new to fetch on the first run.
+    if (firstLoad.current) { firstLoad.current = false; if (justLoaded(task.id) && takeTaskEvents(task.id)) return; }
     let live = true;
-    fetchTaskEvents(task.id).then((e) => { if (live) setEvents(e); }).catch(() => { if (live) setEvents(null); });
+    fetchTaskEvents(task.id).then((e) => { rememberTaskEvents(task.id, e); if (live) setEvents(e); }).catch(() => { if (live) setEvents(null); });
     return () => { live = false; };
   }, [task.id, task.status, task.reviewStage, task.isImportant, task.relayLeg, task.relayLegs?.length, task.acceptedAt, task.ackStatus, task.assigneeEmployeeIds.join()]);
   if (events && events.length > 0) {
@@ -426,7 +429,7 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
                 <li key={sub.id}>
                   <button
                     type="button"
-                    onClick={() => openTaskPopup(sub.id)}
+                    onClick={() => openTaskPopup(sub.id)} data-task-id={sub.id}
                     className="w-full flex items-center justify-between gap-3 py-2.5 text-left hover:bg-soft/70 -mx-2 px-2 rounded-lg cursor-pointer transition-colors"
                   >
                     <span className="min-w-0 flex-1">

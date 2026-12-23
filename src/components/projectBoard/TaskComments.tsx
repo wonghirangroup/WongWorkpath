@@ -7,7 +7,7 @@ import { useAppData } from '../../context/AppDataContext';
 import { formatRelativeTimeTh } from '../../lib/datetime';
 import { canManageEmployees } from '../../lib/permissions';
 import { fetchTaskComments, createTaskComment, deleteTaskCommentRemote, ApiError } from '../../lib/api';
-import { takeTaskComments } from '../../lib/taskDetailCache';
+import { rememberTaskComments, takeTaskComments } from '../../lib/taskDetailCache';
 import { linkifyText } from '../ui/LinkText';
 import type { ProjectRow, ProjectTaskItem } from './types';
 
@@ -82,18 +82,19 @@ export default function TaskComments({ taskId, employees, maxHeightClass = 'max-
 
   useEffect(() => {
     let cancelled = false;
-    // Already loaded by the task popup before it opened (lib/taskDetailCache) — use that, no second fetch.
+    // Already loaded by the task popup before it opened (lib/taskDetailCache) — show that at once; the load below
+    // (which also marks the thread read — the preload only peeked) refreshes it quietly.
     const ready = takeTaskComments(taskId);
-    if (ready) { setComments(ready); setLoading(false); handleTaskCommentCountChange(taskId, 0); return; }
-    setLoading(true);
+    if (ready) { setComments(ready); setLoading(false); } else setLoading(true);
     fetchTaskComments(taskId)
       .then((rows) => {
         if (cancelled) return;
         setComments(rows);
+        rememberTaskComments(taskId, rows);
         // The GET marks this viewer's thread read, so the unread badge is 0 now (not rows.length).
         handleTaskCommentCountChange(taskId, 0);
       })
-      .catch(() => { if (!cancelled) reportAppError('โหลดความคิดเห็นไม่สำเร็จ'); })
+      .catch(() => { if (!cancelled && !ready) reportAppError('โหลดความคิดเห็นไม่สำเร็จ'); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

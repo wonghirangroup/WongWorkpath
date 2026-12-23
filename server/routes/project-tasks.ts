@@ -636,12 +636,8 @@ projectTasksRouter.put('/:id', async (req, res) => {
     const [[existing]] = await pool.query<RowDataPacket[]>('SELECT assignee_employee_ids, reviewer_employee_ids, parent_task_id, project_id, folder_id, creator_employee_id, from_executive_id FROM project_task WHERE id = ?', [req.params.id]);
     if (!existing) return res.status(404).json({ message: 'ไม่พบงานนี้' });
     const currentAssigneeIds: string[] = existing.assignee_employee_ids ? JSON.parse(existing.assignee_employee_ids) : [];
-    const currentReviewerIds: string[] = existing.reviewer_employee_ids ? JSON.parse(existing.reviewer_employee_ids) : [];
-    // An executive who is only the reviewer doesn't edit the task (ผู้ใช้ 9 ธ.ค.) — they review it.
-    const reviewerEdits = !(await isExecutiveActor(t.actorEmployeeId));
-    const validOwnerIds = await resolveValidOwnerIds([...currentAssigneeIds, ...(reviewerEdits ? currentReviewerIds : [])]);
-    if (!existing.parent_task_id && !isOwner(validOwnerIds, t.actorEmployeeId) && !(await mayOverrideTask(existing, t.actorEmployeeId))) {
-      return res.status(409).json({ message: 'ต้องขออนุมัติจากผู้รับผิดชอบก่อนจึงจะแก้ไขได้', requiresApproval: true });
+    if (!(await isTaskDoer(existing, t.actorEmployeeId)) && !(await mayOverrideTask(existing, t.actorEmployeeId))) {
+      return res.status(403).json({ message: 'แก้ไขได้เฉพาะผู้รับผิดชอบงานนี้' });
     }
 
     if ('folderId' in t) {
@@ -686,8 +682,14 @@ type TaskAction = (typeof ACTIONS)[number];
 // (ผู้ใช้ 9 ธ.ค. — executives no longer edit other people's tasks).
 async function mayOverrideTask(t: RowDataPacket, actorId: string | undefined | null): Promise<boolean> {
   if (!actorId) return false;
-  if (await isSuperadminActor(actorId)) return true;
-  return (t.creator_employee_id === actorId || t.from_executive_id === actorId) && (await isExecutiveActor(actorId));
+  return isSuperadminActor(actorId);
+}
+// งานใครงานมัน (ผู้ใช้ 23 ธ.ค. 2569): edit / move / delete = the doer only (nobody assigned yet = whoever made it) ·
+// Super Admin via mayOverrideTask. Project owners, the creator who handed it out, reviewers, executives: follow only.
+async function isTaskDoer(t: RowDataPacket, actorId: string | undefined | null): Promise<boolean> {
+  if (!actorId) return false;
+  const assignees = await resolveValidOwnerIds(t.assignee_employee_ids ? JSON.parse(t.assignee_employee_ids) as string[] : []);
+  return assignees.length > 0 ? assignees.includes(actorId) : t.creator_employee_id === actorId;
 }
 
 const ACK_BLOCKED_MESSAGE = 'หัวหน้าไม่อนุมัติงานนี้ · เริ่มหรือส่งงานไม่ได้จนกว่าหัวหน้าจะเปลี่ยนเป็นอนุมัติ';
@@ -1082,7 +1084,7 @@ export async function taskActionHandler(req: Request, res: Response) {
         // Deleting your own work (only you do it, nobody reviews) needs no reason — nobody else would read it (ผู้ใช้ 2569-12-21).
         const soleMine = reviewers.length === 0 && assignees.every((a) => a === me) && (assignees.length > 0 || t.creator_employee_id === me);
         if (!note && !soleMine) return res.status(400).json({ message: 'กรุณาระบุเหตุผล' });
-        if (!(await managesTask(t, me, await isSuperadminActor(me), isExec))) return deny('ไม่มีสิทธิ์ลบงานนี้');
+        if (!(await isTaskDoer(t, me)) && !(await isSuperadminActor(me))) return deny('ลบได้เฉพาะผู้รับผิดชอบงานนี้');
         set.status = 'cancelled'; set.cancelled_reason = note || 'ลบงานของตัวเอง'; set.cancelled_by = me; set.cancelled_at = nowBangkokDateTime(); set.review_stage = 0;
         await pool.query(`UPDATE task_request SET status = 'withdrawn', decided_at = ? WHERE task_id = ? AND status = 'pending'`, [nowBangkokDateTime(), t.id]);
         await notifyTask(assignees, me, 'งานถูกลบ', `งานที่คุณรับผิดชอบถูกลบ: ${note}`, t.project_id, 'warning');
@@ -1467,7 +1469,8 @@ projectTasksRouter.get('/:id/comments', async (req, res) => {
       'SELECT id, task_id, author_employee_id, content, created_at FROM task_comment WHERE task_id = ? ORDER BY created_at ASC',
       [req.params.id]
     );
-    await markCommentsRead(req.actorId, req.params.id);
+    // ?peek=1 = the web preloading the task on hover — not opened yet, so don't mark the thread read.
+    if (req.query.peek !== '1') await markCommentsRead(req.actorId, req.params.id);
     res.json(rows.map(toTaskComment));
   } catch (err) {
     console.error('GET /api/project-tasks/:id/comments failed:', err);
@@ -1561,12 +1564,9 @@ projectTasksRouter.delete('/:id', async (req, res) => {
     if (await hiddenFrom(req.params.id, req.actorId)) return res.status(404).json(NOT_FOUND);
     const [[existing]] = await pool.query<RowDataPacket[]>('SELECT assignee_employee_ids, parent_task_id, creator_employee_id, from_executive_id FROM project_task WHERE id = ?', [req.params.id]);
     if (!existing) return res.status(404).json({ message: 'ไม่พบงานนี้' });
-    const currentAssigneeIds: string[] = existing.assignee_employee_ids ? JSON.parse(existing.assignee_employee_ids) : [];
-    const validAssigneeIds = await resolveValidOwnerIds(currentAssigneeIds);
-    // งานย่อยลบตรงได้เลย ไม่ต้องขออนุมัติ (เหมือนกฎฝั่งแก้ไขด้านบน)
     const deleteActorId = typeof req.query.actorEmployeeId === 'string' ? req.query.actorEmployeeId : undefined;
-    if (!existing.parent_task_id && !isOwner(validAssigneeIds, deleteActorId) && !(await mayOverrideTask(existing, deleteActorId))) {
-      return res.status(409).json({ message: 'ต้องขออนุมัติจากผู้รับผิดชอบก่อนจึงจะลบได้', requiresApproval: true });
+    if (!(await isTaskDoer(existing, deleteActorId)) && !(await mayOverrideTask(existing, deleteActorId))) {
+      return res.status(403).json({ message: 'ลบได้เฉพาะผู้รับผิดชอบงานนี้' });
     }
 
     // H2: a task someone already worked on is kept — the client asks for a reason and cancels it instead.

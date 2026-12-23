@@ -199,11 +199,11 @@ export function AckInbox() {
       <ul>
         {list.map((t) => (
           <li key={t.id} className="flex items-center gap-3 px-[18px] py-3 border-t border-line">
-            <button type="button" onClick={() => openTaskPopup(t.id)} className="min-w-0 flex-1 text-left cursor-pointer" title={t.title}>
+            <button type="button" onClick={() => openTaskPopup(t.id)} data-task-id={t.id} className="min-w-0 flex-1 text-left cursor-pointer" title={t.title}>
               <b className="block text-[14px] font-semibold text-ink truncate">{t.title}</b>
               <span className="block text-[12.5px] text-ink-3 truncate">{nameOf(t.creatorEmployeeId)} · {t.projectId ? projects.find((p) => p.id === t.projectId)?.title ?? 'โครงการ' : 'งานเดี่ยว'}</span>
             </button>
-            <button type="button" onClick={() => openTaskPopup(t.id)} className={BTN_SM}>ดูงาน</button>
+            <button type="button" onClick={() => openTaskPopup(t.id)} data-task-id={t.id} className={BTN_SM}>ดูงาน</button>
             <button type="button" disabled={busyId === t.id} onClick={() => ack(t)}
               className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-[9px] bg-brand hover:bg-brand-hover text-white text-[12.5px] font-semibold cursor-pointer disabled:opacity-50">รับทราบ</button>
           </li>
@@ -322,11 +322,11 @@ export function ExecApprovalInbox() {
       <ul>
         {list.map((t) => (
           <li key={t.id} className="flex items-center gap-3 px-[18px] py-3 border-t border-line">
-            <button type="button" onClick={() => openTaskPopup(t.id)} className="min-w-0 flex-1 text-left cursor-pointer" title={t.title}>
+            <button type="button" onClick={() => openTaskPopup(t.id)} data-task-id={t.id} className="min-w-0 flex-1 text-left cursor-pointer" title={t.title}>
               <b className="block text-[14px] font-semibold text-ink truncate">{t.title}</b>
               <span className="block text-[12.5px] text-ink-3 truncate">{nameOf(t.creatorEmployeeId)} · {projects.find((p) => p.id === t.projectId)?.title ?? 'โครงการ'}</span>
             </button>
-            <button type="button" onClick={() => openTaskPopup(t.id)} className={BTN_SM}>ดูงาน</button>
+            <button type="button" onClick={() => openTaskPopup(t.id)} data-task-id={t.id} className={BTN_SM}>ดูงาน</button>
             <button type="button" disabled={busyId === t.id} onClick={() => ok(t)}
               className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-[9px] bg-brand hover:bg-brand-hover text-white text-[12.5px] font-semibold cursor-pointer disabled:opacity-50">อนุมัติ</button>
           </li>

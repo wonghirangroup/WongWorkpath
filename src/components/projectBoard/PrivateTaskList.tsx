@@ -97,7 +97,7 @@ function Card({ task, me }: { task: ProjectTaskItem; me?: string }) {
     <li className={`group relative flex items-start gap-3 rounded-2xl border border-line bg-white shadow-card pl-5 pr-3 py-3.5 transition-opacity ${done ? 'opacity-70' : ''}`}>
       <span aria-hidden className="absolute left-0 top-3 bottom-3 w-[3px] rounded-r-full" style={{ background: due.edge }} />
       <div className="min-w-0 flex-1">
-        <button type="button" onClick={() => openTaskPopup(task.id)} className="flex items-center gap-2 min-w-0 max-w-full text-left cursor-pointer">
+        <button type="button" onClick={() => openTaskPopup(task.id)} data-task-id={task.id} className="flex items-center gap-2 min-w-0 max-w-full text-left cursor-pointer">
           <NewsDot taskId={task.id} />
           <span className={`truncate text-[15px] ${done ? 'line-through text-ink-3' : 'font-semibold text-ink hover:text-brand-ink'}`}>{task.title}</span>
           {pill && <span className={`${PILL} !py-0 !text-[11.5px] shrink-0`} style={{ color: TONE[pill.tone].fg, background: TONE[pill.tone].bg }}>{pill.l}</span>}
@@ -120,13 +120,13 @@ function Card({ task, me }: { task: ProjectTaskItem; me?: string }) {
             {files.slice(0, 3).map((d) => {
               const v = getItemVisual(d);
               return (
-                <button key={d.id} type="button" onClick={() => openTaskPopup(task.id)} title={d.name}
+                <button key={d.id} type="button" onClick={() => openTaskPopup(task.id)} data-task-id={task.id} title={d.name}
                   className="inline-flex items-center gap-1.5 h-7 max-w-[200px] px-2.5 rounded-[8px] border border-line bg-white text-[12px] text-ink-2 hover:bg-soft cursor-pointer">
                   <v.Icon size={13} className={`shrink-0 ${v.color}`} /><span className="truncate">{d.name}</span>
                 </button>
               );
             })}
-            {files.length > 3 && <button type="button" onClick={() => openTaskPopup(task.id)} className="h-7 px-2 text-[12px] font-semibold text-ink-3 hover:text-ink cursor-pointer">+{files.length - 3} ไฟล์</button>}
+            {files.length > 3 && <button type="button" onClick={() => openTaskPopup(task.id)} data-task-id={task.id} className="h-7 px-2 text-[12px] font-semibold text-ink-3 hover:text-ink cursor-pointer">+{files.length - 3} ไฟล์</button>}
           </div>
         )}
         {!done && (
@@ -136,9 +136,9 @@ function Card({ task, me }: { task: ProjectTaskItem; me?: string }) {
             ) : task.dueDate ? <span className={`${CHIP} cursor-default hover:bg-soft`}>{task.dueDate}</span> : null}
             {due.word && <span className="text-[12px] font-semibold px-1" style={{ color: due.fg }}>{due.word}</span>}
             {task.checklist.length > 0 && (
-              <button type="button" onClick={() => openTaskPopup(task.id)} className={`${CHIP} ${checklistDone === task.checklist.length ? '!text-[#1F6F66]' : ''}`}><ListChecks size={13} /> {checklistDone}/{task.checklist.length}</button>
+              <button type="button" onClick={() => openTaskPopup(task.id)} data-task-id={task.id} className={`${CHIP} ${checklistDone === task.checklist.length ? '!text-[#1F6F66]' : ''}`}><ListChecks size={13} /> {checklistDone}/{task.checklist.length}</button>
             )}
-            {(task.commentCount ?? 0) > 0 && <button type="button" onClick={() => openTaskPopup(task.id)} className={CHIP}><MessageSquare size={13} /> {task.commentCount}</button>}
+            {(task.commentCount ?? 0) > 0 && <button type="button" onClick={() => openTaskPopup(task.id)} data-task-id={task.id} className={CHIP}><MessageSquare size={13} /> {task.commentCount}</button>}
             {others.length > 0 && (
               <span className="inline-flex items-center gap-1.5 h-7 px-1 text-[12px] text-ink-3">
                 <span className="flex -space-x-1.5">
@@ -161,7 +161,7 @@ function Card({ task, me }: { task: ProjectTaskItem; me?: string }) {
 
       {/* ดูงาน = a real button (ผู้ใช้ 2569-12-21: บางคนไม่รู้ว่ากดที่ชื่องานได้) · เสร็จแล้ว lives inside the task */}
       <div className="shrink-0 flex items-center gap-1">
-        <button type="button" onClick={() => openTaskPopup(task.id)} className={`${BTN_SM} pr-2`}>ดูงาน <ChevronRight size={14} className="-ml-0.5" /></button>
+        <button type="button" onClick={() => openTaskPopup(task.id)} data-task-id={task.id} className={`${BTN_SM} pr-2`}>ดูงาน <ChevronRight size={14} className="-ml-0.5" /></button>
         {own ? (
           <button type="button" onClick={remove} disabled={busy} title="ลบงาน" aria-label={`ลบงาน ${task.title}`}
             className="w-8 h-8 rounded-[9px] border border-line-2 bg-white flex items-center justify-center text-ink-3 hover:text-[#B42318] hover:border-[#F3C5C5] hover:bg-[#FDF2F3] cursor-pointer transition-colors disabled:opacity-50">

@@ -155,7 +155,7 @@ export default function ProjectPhaseTab({ row, tasks }: { row: ProjectRow; tasks
                         <ul className="space-y-1">
                           {its.map((t) => (
                             <li key={t.id}>
-                              <button type="button" onClick={() => openTaskPopup(t.id)} className="flex items-center gap-2 text-left hover:underline cursor-pointer">
+                              <button type="button" onClick={() => openTaskPopup(t.id)} data-task-id={t.id} className="flex items-center gap-2 text-left hover:underline cursor-pointer">
                                 {t.status === 'done' ? <Check size={13} className="text-[#15803D] shrink-0" /> : <X size={13} className="text-ink-3 shrink-0" />}
                                 <span className={t.status === 'done' ? 'text-ink' : 'text-ink-3 line-through'}>{t.title}</span>
                                 <span className="text-[11.5px] text-ink-3">{t.assigneeEmployeeIds.map(nameOf).filter(Boolean).join(', ')}</span>

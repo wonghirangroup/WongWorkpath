@@ -235,7 +235,7 @@ export default function ProjectTeamTab({ row, owners, members, tasks, onAssign, 
                                   const st = resolveTaskDisplayStatus(t.status, t.startDateISO);
                                   return (
                                     <li key={t.id}>
-                                      <button type="button" onClick={() => onOpenTask(t)} className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left hover:bg-white cursor-pointer">
+                                      <button type="button" onClick={() => onOpenTask(t)} data-task-id={t.id} className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left hover:bg-white cursor-pointer">
                                         <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: TASK_STATUS_COLOR[st] }} />
                                         <span className="min-w-0 flex-1 truncate text-sm text-[#272220]">{t.title}</span>
                                         <span className="text-xs text-[#6F6F6F] shrink-0">{TASK_STATUS_LABEL[st]} · ส่ง {t.dueDate ?? '—'}</span>

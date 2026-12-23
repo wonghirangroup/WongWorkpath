@@ -626,8 +626,9 @@ export async function deleteProjectTaskRemote(id: string, actorEmployeeId: strin
 // Fetched per-task on demand (TaskDetailModal, when it opens) rather than preloaded into
 // AppDataContext — a comment thread is naturally scoped to whichever one task is open, not
 // something every screen needs all of at once (see TaskComment's own note in types.ts).
-export async function fetchTaskComments(taskId: string): Promise<TaskComment[]> {
-  const res = await authFetch(`${API_BASE_URL}/api/project-tasks/${encodeURIComponent(taskId)}/comments`);
+/** peek = load without marking the thread read (preloading on hover, before the task is really opened). */
+export async function fetchTaskComments(taskId: string, peek = false): Promise<TaskComment[]> {
+  const res = await authFetch(`${API_BASE_URL}/api/project-tasks/${encodeURIComponent(taskId)}/comments${peek ? '?peek=1' : ''}`);
   if (!res.ok) throw new Error(`Failed to fetch task comments: ${res.status}`);
   return res.json();
 }

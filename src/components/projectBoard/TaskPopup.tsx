@@ -35,7 +35,7 @@ import TaskAttachments from './TaskAttachments';
 import TaskUpdates, { ProblemChip } from './TaskUpdates';
 import { hasNews } from '../../lib/taskNews';
 import { useReviewTemplates } from '../../lib/reviewTemplates';
-import { preloadTaskDetail } from '../../lib/taskDetailCache';
+import { justLoaded, preloadTaskDetail, rememberTaskRequests, takeTaskRequests } from '../../lib/taskDetailCache';
 import LinkText from '../ui/LinkText';
 import { stepConfirm } from '../../lib/stepConfirm';
 
@@ -115,12 +115,12 @@ export default function TaskPopup() {
   // One small form at a time above the body: เปิดงานใหม่ · ขอเลื่อน · ขอคืนงาน · เปลี่ยนคนทำ · ลบ (เหตุผล) · ย้ายเข้าโครงการ · ไม่อนุมัติคำขอ.
   type Form = 'reopen' | 'ext' | 'give' | 'reassign' | 'cancel' | 'move' | 'decline_ext' | 'decline_give' | 'relay' | 'relay_back' | 'split';
   const [form, setForm] = useState<Form | null>(null);
-  // Comments + history load BEFORE the card shows, so it opens complete (cap 0.8 s so a slow network never stalls it).
+  // Comments + history load BEFORE the card shows, so it opens complete (cap 0.6 s so a slow network never stalls it · usually already loaded on hover).
   const [readyId, setReadyId] = useState<string | null>(null);
   useEffect(() => {
     if (!taskId) { setReadyId(null); return; }
     let live = true;
-    Promise.race([preloadTaskDetail(taskId), new Promise((r) => setTimeout(r, 800))]).then(() => { if (live) setReadyId(taskId); });
+    Promise.race([preloadTaskDetail(taskId), new Promise((r) => setTimeout(r, 600))]).then(() => { if (live) setReadyId(taskId); });
     return () => { live = false; };
   }, [taskId]);
   // จุดแดง: opening the task clears its dot (and its notifications count as read) — again if something new lands while open.
@@ -155,8 +155,11 @@ export default function TaskPopup() {
   const taskVersion = taskId ? projectTasks.find((t) => t.id === taskId)?.dueDateISO + '|' + projectTasks.find((t) => t.id === taskId)?.assigneeEmployeeIds.join() : '';
   useEffect(() => {
     if (!taskId) return;
+    const ready = takeTaskRequests(taskId);
+    setRequests(ready ?? []);
+    if (ready && justLoaded(taskId)) return;
     let live = true;
-    fetchTaskRequests(taskId).then((r) => { if (live) setRequests(r); }).catch(() => {});
+    fetchTaskRequests(taskId).then((r) => { rememberTaskRequests(taskId, r); if (live) setRequests(r); }).catch(() => {});
     return () => { live = false; };
   }, [taskId, taskVersion]);
   useEffect(() => { if (!notice) return; const t = setTimeout(() => setNotice(''), 3500); return () => clearTimeout(t); }, [notice]);
@@ -200,7 +203,10 @@ export default function TaskPopup() {
     // งานเดี่ยว: its creator edits / deletes it (there's no project page to register those actions).
     const standalone = !task.projectId;
     const isCreator = task.creatorEmployeeId === me;
-    const canTick = isAssignee || isProjectOwner; // not every executive — งานใครงานมัน (ผู้ใช้ 23 ธ.ค. 2569)
+    // งานใครงานมัน (ผู้ใช้ 23 ธ.ค. 2569): only the doer edits / deletes / moves / ticks it (nobody assigned yet = whoever made it) ·
+    // Super Admin still may. Project owners, creators who handed it out and executives just follow it.
+    const isDoer = task.assigneeEmployeeIds.length > 0 ? isAssignee : isCreator;
+    const canTick = isDoer;
     // Who answers requests / reassigns / deletes with history — mirrors managesTask() on the server.
     // ผู้บริหาร (ผู้ใช้ 9 ธ.ค.): no blanket rights on tasks any more — they follow work, and edit / reassign / delete
     // only tasks they're part of (made it, handed it down, own the project). Being the reviewer still lets them
@@ -249,8 +255,8 @@ export default function TaskPopup() {
     const done = task.status === 'done';
     // แก้ไขงาน / ลบงาน (ผู้ใช้ 9 ธ.ค.: คนอื่นไม่ควรเห็นปุ่มแก้ไขงานที่ไม่ใช่ของตัวเอง): whoever made it, does it, owns the
     // project or handed it down, and Super Admin (executives only when they're one of those). Everyone else just reads (and comments).
-    const canEditTask = isCreator || isAssignee || isProjectOwner || isSuper || task.fromExecutiveId === me;
-    const canDeleteTask = isCreator || isProjectOwner || isSuper || task.fromExecutiveId === me;
+    const canEditTask = isDoer || isSuper;
+    const canDeleteTask = isDoer || isSuper;
     const projectActions = actions && actions.projectId === task.projectId ? actions : null;
     const fromExec = byId.get(task.creatorEmployeeId ?? '')?.accountType === 'executive';
     const templateName = task.templateId ? reviewTemplates?.find((x) => x.id === task.templateId)?.name : undefined;
@@ -277,9 +283,9 @@ export default function TaskPopup() {
       // เปิดงานใหม่ = a finished task turns out wrong → back to กำลังทำ (reason required). Only whoever checked it or
       // handed it down — not every executive (ผู้ใช้ 9 ธ.ค.).
       ...(done && (isReviewer || task.fromExecutiveId === me) ? [{ key: 'reopen', label: 'เปิดงานใหม่', Icon: RotateCcw, onClick: () => setReopening(true) }] : []),
-      ...(worked && (managesEdit || isSuper) ? [{ key: 'del', label: 'ลบงาน', Icon: Trash2, danger: true, onClick: () => openForm('cancel') }] : []),
+      ...(worked && canDeleteTask ? [{ key: 'del', label: 'ลบงาน', Icon: Trash2, danger: true, onClick: () => openForm('cancel') }] : []),
       ...(!worked && projectActions && canDeleteTask ? [{ key: 'del', label: 'ลบงาน', Icon: Trash2, onClick: () => projectActions.onDelete(task), danger: true }] : []),
-      ...(!worked && standalone && (isCreator || isSuper) ? [{ key: 'del', label: 'ลบงาน', Icon: Trash2, danger: true, onClick: () => { void (async () => {
+      ...(!worked && standalone && canDeleteTask ? [{ key: 'del', label: 'ลบงาน', Icon: Trash2, danger: true, onClick: () => { void (async () => {
         if (!(await confirm({ title: 'ลบงานนี้?', message: `"${task.title}" จะถูกลบถาวร`, confirmLabel: 'ลบงาน', tone: 'danger' }))) return;
         try { await handleDeleteProjectTask(task.id); closeTaskPopup(); } catch (err) { if (err instanceof ApiError && err.status === 409) openForm('cancel'); else setFormError(err instanceof ApiError ? err.message : 'ลบไม่สำเร็จ'); }
       })(); } }] : []),
@@ -321,7 +327,7 @@ export default function TaskPopup() {
                 <button type="button" onClick={goProject} className="inline-flex items-center gap-0.5 hover:text-ink cursor-pointer truncate">{project?.title ?? 'โครงการ'} <ChevronRight size={13} /></button>
               )}
               {project && <CompanyTags ids={project.companyIds} />}
-              {parent && <><span aria-hidden>·</span><button type="button" onClick={() => openTaskPopup(parent.id)} className="hover:text-ink cursor-pointer truncate">งานหลัก: {parent.title}</button></>}
+              {parent && <><span aria-hidden>·</span><button type="button" onClick={() => openTaskPopup(parent.id)} data-task-id={parent.id} className="hover:text-ink cursor-pointer truncate">งานหลัก: {parent.title}</button></>}
               {task.visibility === 'private' && <span className="ml-1 px-1.5 rounded-md bg-soft-2 text-ink-2 text-[11.5px] font-semibold">ส่วนตัว</span>}
               {task.routineId && <span className="ml-1 px-1.5 rounded-md bg-brand-soft text-brand-ink text-[11.5px] font-semibold" title="สร้างจากงานประจำ">งานประจำ</span>}
               {templateName && <span className="ml-1 px-1.5 rounded-md bg-soft-2 text-ink-2 text-[11.5px] font-semibold" title="หมวดงาน">{templateName}</span>}

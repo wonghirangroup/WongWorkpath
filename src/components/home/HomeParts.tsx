@@ -80,7 +80,7 @@ export function TaskRow({ t, project, action, onOpen, sub }: { t: ProjectTaskIte
   const tone = toneOf(t);
   const late = isOverdue(t) || (t.dueDateISO ? daysUntil(t.dueDateISO) === 0 : false);
   return (
-    <li className="relative flex items-center gap-3 pl-9 pr-[18px] py-3 border-b border-line last:border-b-0 hover:bg-soft/70 transition-colors">
+    <li className="relative flex items-center gap-3 pl-9 pr-[18px] py-3 border-b border-line last:border-b-0 hover:bg-soft/70 transition-colors" data-task-id={t.id}>
       <span aria-hidden className="absolute left-[18px] top-3 bottom-3 w-1 rounded" style={{ backgroundColor: tone ? TONE[tone].dot : 'var(--color-line)' }} />
       <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left cursor-pointer" title={t.title}>
         <b className="block text-[14px] font-semibold text-ink truncate">{t.title}</b>
@@ -162,7 +162,7 @@ export function WeekCard({ tasks, meetings, onOpenTask, onOpenMeeting, onOpenCal
               </button></li>
             ))}
             {dt.map((t) => (
-              <li key={t.id}><button type="button" onClick={() => onOpenTask(t)} className="w-full grid grid-cols-[96px_minmax(0,1fr)] gap-3 py-2.5 text-left cursor-pointer group">
+              <li key={t.id}><button type="button" onClick={() => onOpenTask(t)} data-task-id={t.id} className="w-full grid grid-cols-[96px_minmax(0,1fr)] gap-3 py-2.5 text-left cursor-pointer group">
                 <span className="text-[12.5px] font-semibold text-[#B4364E]">ส่งงาน</span>
                 <span className="min-w-0"><b className="block text-[13.5px] font-semibold text-ink truncate group-hover:underline">{t.title}</b></span>
               </button></li>

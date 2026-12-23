@@ -169,7 +169,7 @@ export default function CalendarView() {
         <b className="block text-[13.5px] font-semibold text-ink truncate">{t.title}</b>
         <small className="block text-[12px] text-ink-3 truncate">{dueText(t.dueDateISO!, today)} · {projectById.get(t.projectId)?.title ?? ''}</small>
       </span>
-      <button type="button" className={BTN_SM} onClick={() => openTaskPopup(t.id)}>ดูงาน</button>
+      <button type="button" className={BTN_SM} onClick={() => openTaskPopup(t.id)} data-task-id={t.id}>ดูงาน</button>
     </div>
   );
 

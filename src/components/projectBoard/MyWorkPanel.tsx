@@ -182,7 +182,7 @@ export default function MyWorkPanel({ search, scope, presetFilter }: MyWorkPanel
           <ul className="md:hidden border-t border-line divide-y divide-line">
             {rows.map((t) => (
               <li key={t.id}>
-                <button type="button" onClick={() => openTaskPopup(t.id)} className="w-full text-left px-4 py-3 flex items-center gap-3 active:bg-soft cursor-pointer">
+                <button type="button" onClick={() => openTaskPopup(t.id)} data-task-id={t.id} className="w-full text-left px-4 py-3 flex items-center gap-3 active:bg-soft cursor-pointer">
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5 text-[14px] font-semibold text-ink min-w-0"><NewsDot taskId={t.id} /><span className="truncate">{t.title}</span></span>
                     <NewsWhy taskId={t.id} className="block" />
@@ -213,7 +213,7 @@ export default function MyWorkPanel({ search, scope, presetFilter }: MyWorkPanel
                   const people = who(t);
                   const late = isTaskOverdue(t);
                   return (
-                    <tr key={t.id} onClick={() => openTaskPopup(t.id)} onKeyDown={(e) => { if (e.key === 'Enter') openTaskPopup(t.id); }} tabIndex={0}
+                    <tr key={t.id} onClick={() => openTaskPopup(t.id)} data-task-id={t.id} onKeyDown={(e) => { if (e.key === 'Enter') openTaskPopup(t.id); }} tabIndex={0}
                       className="group border-b border-line last:border-b-0 hover:bg-soft cursor-pointer transition-colors focus-visible:outline-none focus-visible:bg-soft">
                       <td className="pl-5 pr-3 py-3 text-[12px] text-ink-3 tabular-nums">{keys.get(t.id)}</td>
                       <td className="px-3 py-3">

@@ -250,7 +250,7 @@ export default function ProjectTracker({ tasks, employees, onOpen }: Props) {
               }
               return (
                 <li key={t.id}>
-                  <button type="button" onClick={() => onOpen(t)}
+                  <button type="button" onClick={() => onOpen(t)} data-task-id={t.id}
                     className="w-full grid grid-cols-1 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.6fr)_120px_96px] items-center gap-x-4 gap-y-2 px-4 py-3 text-left hover:bg-soft cursor-pointer">
                     <span className="min-w-0">
                       <b className="block text-[13.5px] font-semibold text-ink truncate">{t.title}</b>
@@ -284,7 +284,7 @@ export default function ProjectTracker({ tasks, employees, onOpen }: Props) {
                       const stuck = !!s && (t.status === 'todo' || t.status === 'review') && s.phaseMs > STUCK_MS;
                       return (
                         <li key={t.id}>
-                          <button type="button" onClick={() => onOpen(t)} className="w-full flex items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[13px] hover:bg-soft cursor-pointer">
+                          <button type="button" onClick={() => onOpen(t)} data-task-id={t.id} className="w-full flex items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[13px] hover:bg-soft cursor-pointer">
                             <i className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: tone.dot }} />
                             <span className={`min-w-0 flex-1 truncate ${t === now ? 'font-semibold text-ink' : 'text-ink-2'}`}>{t.title}</span>
                             {s && <span className={`shrink-0 text-[11px] tabular-nums ${stuck ? 'font-medium' : 'text-ink-3'}`} style={stuck ? { color: TONE.late.fg } : undefined}>{t.status === 'todo' ? 'ยังไม่เริ่ม ' : t.status === 'in_progress' ? (needsRevision(t) ? 'แก้ ' : 'ทำงาน ') : ''}{formatSpan(s.phaseMs)}{t.status === 'in_progress' && isOverdue(t) ? ` · ล่าช้า ${-daysUntil(t.dueDateISO!)} วัน` : ''}</span>}
