@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import type { RowDataPacket } from 'mysql2';
+import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import { pool } from '../db.ts';
 import { nowBangkokDateTime } from '../lib/datetime.ts';
 
@@ -38,8 +38,21 @@ function toAuditLog(row: AuditLogRowDb) {
   };
 }
 
-// Loaded whole — every client-side search/date/department/action filter in EmployeeManagement.tsx's
-// Log tab runs over the full array in memory, so this returns everything rather than a page.
+// เก็บ 1 ปี (ผู้ใช้ 23 ธ.ค. 2569): rows older than a year are deleted — checked at most once a day, when someone
+// opens the log (no scheduler needed).
+let lastPrune = 0;
+async function pruneOld() {
+  if (Date.now() - lastPrune < 24 * 3600 * 1000) return;
+  lastPrune = Date.now();
+  const d = new Date(Date.now() + 7 * 3600 * 1000);
+  d.setUTCFullYear(d.getUTCFullYear() - 1);
+  const cutoff = d.toISOString().slice(0, 10);
+  const [r] = await pool.query<ResultSetHeader>('DELETE FROM audit_log WHERE timestamp < ?', [cutoff]);
+  if (r.affectedRows) console.log(`audit_log: removed ${r.affectedRows} rows older than ${cutoff}`);
+}
+
+// The page filters in memory · ?from=YYYY-MM-DD (ช่วงเวลา วันนี้ / 7 วัน / เดือนนี้ / วันที่เลือก) narrows what's sent ·
+// capped at the newest 5000 either way.
 auditLogsRouter.get('/', async (req, res) => {
   try {
     // The log records who did what across the whole company — only the accounts that can open the
@@ -47,7 +60,11 @@ auditLogsRouter.get('/', async (req, res) => {
     const [[actor]] = await pool.query<RowDataPacket[]>('SELECT account_type FROM employee WHERE id = ?', [req.actorId]);
     if (!actor || !['admin', 'superadmin', 'executive'].includes(actor.account_type)) return res.json([]);
 
-    const [rows] = await pool.query<AuditLogRowDb[]>('SELECT * FROM audit_log ORDER BY timestamp DESC LIMIT 5000');
+    void pruneOld().catch((err) => console.error('audit_log prune failed:', err));
+    const from = typeof req.query.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.from) ? req.query.from : null;
+    const [rows] = from
+      ? await pool.query<AuditLogRowDb[]>('SELECT * FROM audit_log WHERE timestamp >= ? ORDER BY timestamp DESC LIMIT 5000', [from])
+      : await pool.query<AuditLogRowDb[]>('SELECT * FROM audit_log ORDER BY timestamp DESC LIMIT 5000');
     res.json(rows.map(toAuditLog));
   } catch (err) {
     console.error('GET /api/audit-logs failed:', err);

@@ -142,8 +142,8 @@ authRouter.post('/line-liff', async (req, res) => {
     const now = nowBangkokDateTime();
     await pool.query('UPDATE login SET last_login_at = ? WHERE id = ?', [now, row.id]);
     const [[who]] = await pool.query<RowDataPacket[]>('SELECT name, nickname, role, department FROM employee WHERE id = ?', [row.employee_id]);
-    await pool.query('INSERT INTO audit_log (id, timestamp, user_name, role, department, action, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [`log_${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`, now, who?.nickname || who?.name || '-', who?.role || '-', who?.department || '', 'LOGIN_LINE', 'เข้าสู่ระบบผ่าน LINE (rich menu)', now]);
+    await pool.query('INSERT INTO audit_log (id, timestamp, actor_id, user_name, role, department, action, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [`log_${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`, now, row.employee_id, who?.nickname || who?.name || '-', who?.role || '-', who?.department || '', 'LOGIN_LINE', 'เข้าสู่ระบบผ่าน LINE (rich menu)', now]);
     return res.status(200).json({ id: row.id, username: row.username, employeeId: row.employee_id, token: signSessionToken(row.employee_id), employee: toEmployeeDto(employeeRows[0]) });
   } catch (err) {
     console.error('POST /api/auth/line-liff failed:', err);

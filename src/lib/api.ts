@@ -1072,8 +1072,8 @@ export async function deleteOrgSection(divisionName: string, sectionName: string
 // บันทึกกิจกรรม (audit log) — server/routes/audit-logs.ts. Small internal-tool dataset, always
 // fetched whole (see that route's own note on why) so EmployeeManagement.tsx's existing
 // client-side search/date/department/action filters keep working unmodified.
-export async function fetchAuditLogs(): Promise<AuditLog[]> {
-  const res = await authFetch(`${API_BASE_URL}/api/audit-logs`);
+export async function fetchAuditLogs(from?: string): Promise<AuditLog[]> {
+  const res = await authFetch(`${API_BASE_URL}/api/audit-logs${from ? `?from=${encodeURIComponent(from)}` : ''}`);
   if (!res.ok) throw new Error(`Failed to fetch audit logs: ${res.status}`);
   return res.json();
 }
