@@ -17,6 +17,7 @@ const RULES: [RegExp, string][] = [
   [/กำหนดส่ง/, 'กำหนดส่งเปลี่ยน'],
 ];
 function shortWord(title: string): string {
+  if (title === 'มีอัปเดตงานใหม่') return ''; // already counted as อัปเดตใหม่ n
   for (const [re, word] of RULES) if (re.test(title)) return word;
   return title.length > 24 ? `${title.slice(0, 23)}…` : title;
 }
@@ -25,9 +26,9 @@ function shortWord(title: string): string {
 export function newsReasons(n: TaskNews | undefined): string[] {
   if (!n) return [];
   const out: string[] = [];
-  for (const t of n.notes) { const w = shortWord(t); if (!out.includes(w)) out.push(w); }
+  for (const t of n.notes) { const w = shortWord(t); if (w && !out.includes(w)) out.push(w); }
   if (n.updates > 0) out.push(n.updates > 1 ? `อัปเดตใหม่ ${n.updates}` : 'อัปเดตใหม่');
   return out;
 }
 
-export const hasNews = (n: TaskNews | undefined) => !!n && (n.updates > 0 || n.notes.length > 0);
+export const hasNews = (n: TaskNews | undefined) => !!n && (n.updates > 0 || n.notes.some((t) => t !== 'มีอัปเดตงานใหม่'));

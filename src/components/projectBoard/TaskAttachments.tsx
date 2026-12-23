@@ -9,6 +9,7 @@ import { MAX_FILE_BYTES, formatFileSize, readFileAsDataUrl, suggestLinkName } fr
 import { nowTimestamp } from '../../lib/datetime';
 import { displayName } from '../../lib/people';
 import { ApiError } from '../../lib/api';
+import LinkText from '../ui/LinkText';
 import { BTN_SM } from '../ui/wp';
 
 // งานของฉัน's รายละเอียด box (ผู้ใช้ 2569-12-21: ให้เหมือนช่อง "บันทึกการส่งงาน" — พิมพ์ในกล่องได้เลย + แนบไฟล์ + แปะลิงก์).
@@ -123,7 +124,7 @@ export default function TaskAttachments({ task, files, canEdit, className }: { t
         </>
       ) : (
         task.description
-          ? <p className="text-[13.5px] text-ink whitespace-pre-line">{task.description}</p>
+          ? <p className="text-[13.5px] text-ink whitespace-pre-line break-words"><LinkText text={task.description} /></p>
           : <p className="text-[13px] text-ink-3">ยังไม่มีรายละเอียด</p>
       )}
 

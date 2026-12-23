@@ -11,6 +11,7 @@ import { formatRelativeTimeTh, formatThaiDateShort, nowTimestamp } from '../../l
 import { displayName } from '../../lib/people';
 import EmployeeAvatar from '../EmployeeAvatar';
 import { NoteAttachmentsList, NoteComposerForm } from './MeetingDetailModal';
+import LinkText from '../ui/LinkText';
 import { BTN_SM } from '../ui/wp';
 
 // อัปเดตงาน (ผู้ใช้ 22 ธ.ค. 2569, mockup v115): the assignee writes how far the work has got, whenever — kept as a
@@ -202,7 +203,7 @@ export default function TaskUpdates({ task, className }: { task: ProjectTaskItem
                   </span>
                 )}
               </div>
-              {u.body && <p className="text-[13.5px] text-ink-2 whitespace-pre-line break-words">{u.body}</p>}
+              {u.body && <p className="text-[13.5px] text-ink-2 whitespace-pre-line break-words"><LinkText text={u.body} /></p>}
               <NoteAttachmentsList links={u.links} files={files} />
               <SeenLine u={u} byId={byId} me={me} />
             </li>

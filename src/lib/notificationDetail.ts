@@ -23,6 +23,7 @@ export const KIND_VISUAL: Record<NotifKind, { Icon: LucideIcon; bg: string; fg: 
 export function kindOf(n: Notification): NotifKind {
   const t = `${n.title} ${n.message}`;
   if (n.title.includes('วันหยุด')) return 'holiday';
+  if (n.title === 'มีอัปเดตงานใหม่') return 'info'; // the update text could contain any word below
   if (t.includes('ประชุม')) return 'meeting';
   // Project approval requests to executives are not a review result.
   if (/มีโครงการรออนุมัติ|มีคำขอ(ปิด|เปิด)โครงการ/.test(n.title)) return 'info';
@@ -55,12 +56,18 @@ export function buildDetail(
   const kind = kindOf(n);
   const project = n.linkId ? ctx.projects.find((p) => p.id === n.linkId) : undefined;
   const names = quoted(`${n.title} ${n.message}`);
-  const task = project ? ctx.projectTasks.find((t) => t.projectId === project.id && names.includes(t.title)) : undefined;
+  // notification.task_id (server links it, 22 ธ.ค.) first — also finds งานเดี่ยว · otherwise the quoted name in the project.
+  const task = (n.taskId ? ctx.projectTasks.find((t) => t.id === n.taskId) : undefined)
+    ?? (project ? ctx.projectTasks.find((t) => t.projectId === project.id && names.includes(t.title)) : undefined);
   const byId = (id?: string) => (id ? ctx.employees.find((e) => e.id === id) : undefined);
   let sender: Employee | undefined;
   if (task && kind === 'review') sender = byId(task.assigneeEmployeeIds[0]);
   else if (task && (kind === 'revise' || kind === 'approved')) sender = byId(task.reviewerEmployeeIds?.[0]);
   else if (task && kind === 'assign') sender = byId(task.creatorEmployeeId);
+  else if (task && n.title === 'มีอัปเดตงานใหม่') {
+    // "<ชื่อเล่น> อัปเดตงาน …" — the writer is one of the task's people
+    sender = task.assigneeEmployeeIds.map(byId).find((e) => !!e && n.message.startsWith(`${e.nickname || e.name} `));
+  }
   const files = task && (kind === 'review' || kind === 'approved')
     ? (task.submissionFileIds ?? []).map((id) => ctx.documents.find((d) => d.id === id)).filter((d): d is LinkedDoc => !!d)
     : [];

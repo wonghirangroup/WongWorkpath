@@ -22,6 +22,7 @@ import {
 import { describeRecurrence, reminderLabel } from '../../data/meetingRecurrence';
 import { readFileAsDataUrl, MAX_FILE_BYTES, formatFileSize } from '../../lib/docFiles';
 import { nowTimestamp, formatThaiDateTimeShort } from '../../lib/datetime';
+import LinkText from '../ui/LinkText';
 import { isImageDoc, openImageViewer } from '../ui/ImageViewer';
 
 type NoteLink = { label: string; url: string };
@@ -957,7 +958,7 @@ export default function MeetingDetailModal({ meeting, employees, onClose, onEdit
                 {meeting.meetingLink && <p className={row}><Link2 size={16} className="text-ink-3 shrink-0 mt-0.5" /><a href={meeting.meetingLink} target="_blank" rel="noopener noreferrer" className={link}>{meeting.meetingLink}</a></p>}
               </div>
 
-              {meeting.description && <p className="text-[13.5px] text-ink-2 whitespace-pre-wrap break-words rounded-[10px] bg-soft px-3.5 py-2.5">{meeting.description}</p>}
+              {meeting.description && <p className="text-[13.5px] text-ink-2 whitespace-pre-wrap break-words rounded-[10px] bg-soft px-3.5 py-2.5"><LinkText text={meeting.description} /></p>}
 
               <div className="grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-[13px]">
                 <span className="text-ink-3 pt-0.5">ผู้นัด</span>

@@ -8,6 +8,7 @@ import { formatRelativeTimeTh } from '../../lib/datetime';
 import { canManageEmployees } from '../../lib/permissions';
 import { fetchTaskComments, createTaskComment, deleteTaskCommentRemote, ApiError } from '../../lib/api';
 import { takeTaskComments } from '../../lib/taskDetailCache';
+import { linkifyText } from '../ui/LinkText';
 import type { ProjectRow, ProjectTaskItem } from './types';
 
 // แท็กชื่อ @ (ผู้ใช้ 2569-12-22): who the box offers — must match mentionTargets() in
@@ -25,11 +26,11 @@ const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // "@ชื่อ" of anyone in the company shows in brand blue inside a comment (longest names first, so
 // "@ปิ๋ว ใหญ่" wins over "@ปิ๋ว").
 function renderWithMentions(text: string, names: string[]): ReactNode {
-  if (names.length === 0 || !text.includes('@')) return text;
+  if (names.length === 0 || !text.includes('@')) return linkifyText(text);
   const re = new RegExp(`(@(?:${names.map(escapeRe).join('|')}))`, 'g');
   return text.split(re).map((part, i) => (i % 2 === 1
     ? <span key={i} className="text-brand font-semibold">{part}</span>
-    : <Fragment key={i}>{part}</Fragment>));
+    : <Fragment key={i}>{linkifyText(part, `p${i}`)}</Fragment>));
 }
 
 // A task's "ความคิดเห็น" thread — shared by TaskDetailModal (popup) and TaskDetailView (full page).

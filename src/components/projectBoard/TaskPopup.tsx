@@ -36,6 +36,7 @@ import TaskUpdates, { ProblemChip } from './TaskUpdates';
 import { hasNews } from '../../lib/taskNews';
 import { useReviewTemplates } from '../../lib/reviewTemplates';
 import { preloadTaskDetail } from '../../lib/taskDetailCache';
+import LinkText from '../ui/LinkText';
 import { stepConfirm } from '../../lib/stepConfirm';
 
 // The one task popup (mockup 2569-11-30). Header: เลขงาน · โปรเจกต์ · small tags, the title, then the status
@@ -535,7 +536,7 @@ export default function TaskPopup() {
                   <dt className="text-ink-3">ความเร่งด่วน</dt>
                   <dd className="text-ink">{urgencyWord(task.priority)}</dd>
                 </dl>
-                {task.description && !selfWork && <p className="mt-3 pt-3 border-t border-line text-[13px] text-ink-2 whitespace-pre-line">{task.description}</p>}
+                {task.description && !selfWork && <p className="mt-3 pt-3 border-t border-line text-[13px] text-ink-2 whitespace-pre-line break-words"><LinkText text={task.description} /></p>}
                 <TaskReminder key={task.id} task={task} isAssignee={isAssignee} />
               </section>
 

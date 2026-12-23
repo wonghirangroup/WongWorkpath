@@ -219,6 +219,7 @@ export function NotificationReader() {
   const openProject = () => { if (!target) return; if (d.project && target.startsWith('/tasks')) setTaskSelectedProjectId(d.project.id); navigate(target); };
   const primary = !target || goneWhat ? null
     : d.kind === 'meeting' ? 'ดูนัดประชุม'
+    : d.n.title === 'มีอัปเดตงานใหม่' && d.task ? 'ดูอัปเดตงาน'
     : d.kind === 'review' ? 'ไปตรวจงานนี้' : d.kind === 'revise' ? 'แก้ไขงาน' : d.task ? 'ไปที่งานนี้' : 'ไปที่โครงการ';
   const paragraphs = [d.n.message, d.quote && `เหตุผลจากผู้ตรวจ: ${d.quote}`, d.dueLabel].filter(Boolean) as string[];
 

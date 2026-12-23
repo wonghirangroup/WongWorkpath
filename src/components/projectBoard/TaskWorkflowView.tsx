@@ -20,6 +20,7 @@ import { submitBlockedByApproval } from '../../lib/projectApproval';
 import { BTN, BTN_PRI, TONE } from '../ui/wp';
 import { AckNote } from './TaskAck';
 import { daysUntil, isOverdue } from '../../lib/myWork';
+import LinkText from '../ui/LinkText';
 import { ImageThumbs, isImageDoc } from '../ui/ImageViewer';
 
 // The submission route inside the task popup (mockup 2569-11-30):
@@ -250,7 +251,7 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
   const sent = (task.submissionNote || submissionDocs.length > 0) && (
     <div className="space-y-2">
       <p className="text-[12.5px] font-semibold text-ink">สิ่งที่ส่งมา</p>
-      {task.submissionNote && <p className="text-[13.5px] text-ink whitespace-pre-wrap rounded-[10px] bg-soft px-3.5 py-2.5">{task.submissionNote}</p>}
+      {task.submissionNote && <p className="text-[13.5px] text-ink whitespace-pre-wrap rounded-[10px] bg-soft px-3.5 py-2.5"><LinkText text={task.submissionNote} /></p>}
       <FileList docs={submissionDocs} />
     </div>
   );
@@ -259,7 +260,7 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
       <AlertTriangle size={17} className="text-[#B45309] shrink-0 mt-0.5" />
       <div className="min-w-0">
         <p className="text-[13px] font-semibold text-[#92400E]">ต้องแก้ไข</p>
-        <p className="text-[13px] text-ink whitespace-pre-wrap">{task.reviewNote}</p>
+        <p className="text-[13px] text-ink whitespace-pre-wrap break-words"><LinkText text={task.reviewNote} /></p>
       </div>
     </div>
   );

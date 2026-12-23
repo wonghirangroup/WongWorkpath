@@ -408,7 +408,11 @@ function EmployeeHome() {
   const recent = useMemo<Feed[]>(() => {
     const byId = new Map(employees.map((e) => [e.id, e]));
     const items: Feed[] = notifications.map((n) => ({ key: n.id, text: n.message || n.title, at: n.timestamp, unread: !n.read, open: () => openNotification(n) }));
+    // Updates now come as a "มีอัปเดตงานใหม่" notification too (23 ธ.ค.) — only add the ones written before that (no matching notification).
+    const notified = notifications.filter((n) => n.title === 'มีอัปเดตงานใหม่');
+    const t = (s: string) => new Date(s.replace(' ', 'T')).getTime();
     for (const u of recentUpdates) {
+      if (notified.some((n) => (n.taskId === u.taskId || n.message.includes(`"${u.taskTitle}"`)) && Math.abs(t(n.timestamp) - t(u.at)) < 5 * 60_000)) continue;
       const who = u.authorId && byId.get(u.authorId) ? displayName(byId.get(u.authorId)!) : 'มีคน';
       items.push({ key: `upd-${u.id}`, text: `${who} อัปเดตงาน "${u.taskTitle}": ${u.body}`, at: u.at, unread: !u.seen && (taskNews[u.taskId]?.updates ?? 0) > 0, open: () => openTaskPopup(u.taskId) });
     }

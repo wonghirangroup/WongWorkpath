@@ -195,12 +195,12 @@ taskUpdatesRouter.get('/:id/updates', async (req, res) => {
 // Ticked → the task becomes ติดปัญหา (blocked, the update text is the reason) and the project's owners, the task's
 // reviewers and its creator are told once · a newer update without the tick → back to กำลังทำ.
 // Only while the work is open (todo / in_progress / blocked) — a task waiting for review or done isn't touched.
-async function applyProblem(t: RowDataPacket, problem: boolean, body: string, me: string) {
+async function applyProblem(t: RowDataPacket, problem: boolean, body: string, me: string): Promise<string[]> {
   if (problem) {
-    if (!['todo', 'in_progress', 'blocked'].includes(t.status)) return;
+    if (!['todo', 'in_progress', 'blocked'].includes(t.status)) return [];
     const reason = body.slice(0, 1000) || null;
     await pool.query(`UPDATE project_task SET status = 'blocked', blocked_reason = ?, updated_at = ? WHERE id = ?`, [reason, nowBangkokDateTime(), t.id]);
-    if (t.status === 'blocked') return;
+    if (t.status === 'blocked') return [];
     let owners: string[] = [];
     let projectTitle = '';
     if (t.project_id) {
@@ -215,13 +215,47 @@ async function applyProblem(t: RowDataPacket, problem: boolean, body: string, me
     for (const target of targets) {
       const nid = newId('notif');
       await pool.query(
-        `INSERT INTO notification (id, target_employee_id, title, message, type, category, link_type, link_id, is_read, created_at)
-         VALUES (?, ?, ?, ?, 'warning', 'blocked', ?, ?, FALSE, ?)`,
-        [nid, target, title, message, t.project_id ? 'project' : null, t.project_id, now]);
+        `INSERT INTO notification (id, target_employee_id, title, message, type, category, link_type, link_id, task_id, is_read, created_at)
+         VALUES (?, ?, ?, ?, 'warning', 'blocked', ?, ?, ?, FALSE, ?)`,
+        [nid, target, title, message, t.project_id ? 'project' : null, t.project_id, t.id, now]);
       void sendLineForNotification({ id: nid, targetEmployeeId: target, title, message, category: 'blocked', actorId: me });
     }
+    return targets;
   } else if (t.status === 'blocked') {
     await pool.query(`UPDATE project_task SET status = 'in_progress', blocked_reason = NULL, updated_at = ? WHERE id = ?`, [nowBangkokDateTime(), t.id]);
+  }
+  return [];
+}
+
+// แจ้งเตือนอัปเดตงาน (ผู้ใช้ 23 ธ.ค. 2569 — was red-dot only): every new update goes to the bell of the same people who get
+// its red dot · project task = the project team (+ the task's own people) · public standalone task = everyone ·
+// private = the task's people. Web bell only — no LINE (ผู้ใช้ 23 ธ.ค.: updates are frequent, LINE stays for the
+// important ones · "งานติดปัญหา" still goes to LINE). Edits don't notify. Whoever just got "งานติดปัญหา" for this
+// same update isn't told twice.
+async function notifyUpdate(t: RowDataPacket, me: string, body: string, skip: string[]) {
+  const direct = [...ids(t.assignee_employee_ids), ...ids(t.reviewer_employee_ids), t.creator_employee_id];
+  let audience: string[] = direct;
+  if (t.visibility !== 'private' && t.project_id) {
+    const [[p]] = await pool.query<RowDataPacket[]>('SELECT owner_employee_ids, member_employee_ids FROM project WHERE id = ?', [t.project_id]);
+    audience = [...direct, ...ids(p?.owner_employee_ids), ...ids(p?.member_employee_ids)];
+  } else if (t.visibility !== 'private') {
+    const [all] = await pool.query<RowDataPacket[]>("SELECT e.id FROM employee e LEFT JOIN login l ON l.employee_id = e.id WHERE COALESCE(l.is_active, 1) = 1 AND e.account_type <> 'superadmin'");
+    audience = [...direct, ...all.map((r) => String(r.id))];
+  }
+  const targets = [...new Set(audience.filter((x) => x && x !== me && !skip.includes(x)))];
+  if (!targets.length) return;
+  const [[who]] = await pool.query<RowDataPacket[]>('SELECT name, nickname FROM employee WHERE id = ?', [me]);
+  const name = who ? (who.nickname || who.name) : 'มีคน';
+  const title = 'มีอัปเดตงานใหม่';
+  const snippet = body.replace(/\s+/g, ' ').slice(0, 140) || 'แนบไฟล์/ลิงก์';
+  const message = `${name} อัปเดตงาน "${t.title}": ${snippet}`;
+  const now = nowBangkokDateTime();
+  for (const target of targets) {
+    const nid = newId('notif');
+    await pool.query(
+      `INSERT INTO notification (id, target_employee_id, title, message, type, category, link_type, link_id, task_id, is_read, created_at)
+       VALUES (?, ?, ?, ?, 'info', 'assignment', ?, ?, ?, FALSE, ?)`,
+      [nid, target, title, message, t.project_id ? 'project' : null, t.project_id, t.id, now]);
   }
 }
 
@@ -247,7 +281,8 @@ taskUpdatesRouter.post('/:id/updates', async (req, res) => {
     await pool.query(
       'INSERT INTO task_update (id, task_id, author_employee_id, body, links, file_ids, is_problem, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [id, req.params.id, me, body || null, JSON.stringify(links), JSON.stringify(files), problem ? 1 : 0, now, now]);
-    await applyProblem(t, problem, body, me);
+    const told = await applyProblem(t, problem, body, me);
+    await notifyUpdate(t, me, body, told).catch((e) => console.error('notifyUpdate failed:', e));
     res.status(201).json((await loadUpdates(req.params.id)).find((u) => u.id === id));
   } catch (err) { fail(res, 'POST /api/project-tasks/:id/updates', err); }
 });

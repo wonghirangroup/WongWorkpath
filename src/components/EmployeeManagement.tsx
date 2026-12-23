@@ -131,7 +131,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
   const getSectionsForDivision = (divisionName: string) =>
     orgDivisions.find((d) => d.name === divisionName)?.sections ?? [];
 
-  const [activeTab, setActiveTab] = useState<EmployeeSection>(section ?? 'overview');
+  const [activeTab, setActiveTab] = useState<EmployeeSection>(section ?? 'employees'); // ผู้บริหาร (tabs, no section) has no ภาพรวม tab (ผู้ใช้ 23 ธ.ค. 2569) — that page is the admin's /admin
   useEffect(() => { if (section) setActiveTab(section); }, [section]);
   // With its own sidebar menus, moving to another section is moving to another page.
   const goSection = (t: EmployeeSection) => (section ? navigate(SECTION_PATH[t]) : setActiveTab(t));
@@ -509,21 +509,12 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
       {/* มือถือ: dropdown แทนแท็บ 2 แถว (ผู้ใช้ 14 ธ.ค. 2569) */}
       <div className="sm:hidden">
         <Dropdown<EmployeeSection> value={activeTab} onChange={setActiveTab} options={[
-          { value: 'overview', label: 'ภาพรวม' }, { value: 'employees', label: 'รายชื่อพนักงาน' }, { value: 'org', label: 'โครงสร้างองค์กร' },
+          { value: 'employees', label: 'รายชื่อพนักงาน' }, { value: 'org', label: 'โครงสร้างองค์กร' },
           ...(canEditOrg ? [{ value: 'heads' as EmployeeSection, label: 'หัวหน้าฝ่าย' }] : []), ...(canCompanies ? [{ value: 'companies' as EmployeeSection, label: 'บริษัท' }] : []),
           { value: 'logs', label: 'บันทึกกิจกรรม (Log)' },
         ]} />
       </div>
       <div className="flex items-center gap-0.5 bg-soft-2 rounded-xl p-1 w-fit max-w-full overflow-x-auto max-sm:hidden">
-        <button
-          type="button"
-          onClick={() => setActiveTab('overview')}
-          className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 max-sm:justify-center ${
-            activeTab === 'overview' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
-          }`}
-        >
-          <LayoutDashboard size={13} /> ภาพรวม
-        </button>
         <button
           type="button"
           onClick={() => setActiveTab('employees')}
