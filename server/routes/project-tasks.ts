@@ -1047,7 +1047,8 @@ export async function taskActionHandler(req: Request, res: Response) {
         if (t.status !== 'done') return conflict('งานนี้ยังไม่เสร็จ');
         // งานของฉัน (no reviewer, 2569-12-09): its doer picks it up again — ทำต่อ, no reason needed.
         const ownWork = reviewers.length === 0 && assignees.includes(me);
-        if (!reviewers.includes(me) && !isExec && !ownWork) return deny('เฉพาะผู้ตรวจหรือผู้บริหาร');
+        // งานใครงานมัน (ผู้ใช้ 23 ธ.ค. 2569): whoever checked it, the executive who handed it down, or its own doer — not every executive.
+        if (!reviewers.includes(me) && t.from_executive_id !== me && !ownWork) return deny('เฉพาะผู้ตรวจหรือผู้บริหารที่มอบงานนี้');
         if (!note && !ownWork) return res.status(400).json({ message: 'กรุณาระบุเหตุผล' });
         set.status = 'in_progress'; set.review_stage = 0; set.review_note = note || null;
         break;

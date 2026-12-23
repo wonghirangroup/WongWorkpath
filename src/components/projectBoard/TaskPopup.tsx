@@ -69,12 +69,20 @@ const box = 'rounded-[14px] border border-line bg-white p-4';
 const h4 = 'text-[13px] font-bold text-ink mb-2.5';
 const iconBtn = 'w-9 h-9 rounded-[10px] flex items-center justify-center text-ink-2 hover:bg-soft cursor-pointer';
 // งานของฉัน's bottom bar: เสร็จแล้ว (close_self) ↔ ทำต่อ (reopen — the doer may, no reason needed when nobody reviews).
-function SelfWorkBar({ task, onNotice }: { task: ProjectTaskItem; onNotice: (msg: string) => void }) {
+// Someone else's งานของฉัน (ผู้ใช้ 23 ธ.ค. 2569: งานใครงานมัน) — read only, just ปิด. The server refuses
+// close_self / reopen from anyone but the doer anyway.
+function SelfWorkBar({ task, onNotice, ownerName }: { task: ProjectTaskItem; onNotice: (msg: string) => void; ownerName?: string }) {
   const { handleTaskAction } = useAppData();
   const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const done = task.status === 'done';
+  if (ownerName !== undefined) return (
+    <>
+      <span className="text-[12.5px] text-ink-3">งานของ {ownerName} · ดูได้อย่างเดียว</span>
+      <button type="button" className={BTN} onClick={closeTaskPopup}>ปิด</button>
+    </>
+  );
   const go = async () => {
     if (!(await confirm(stepConfirm(done ? 'reopen_self' : 'close_self', task.title)))) return;
     setBusy(true); setError('');
@@ -176,7 +184,10 @@ export default function TaskPopup() {
     // project turns it into a normal in-progress task there (server moveFields).
     const selfWork = !task.projectId && !task.parentTaskId && !task.isImportant && (task.reviewerEmployeeIds ?? []).length === 0
       && task.assigneeEmployeeIds.every((id) => id === task.creatorEmployeeId);
-    const pill = selfWork ? (status === 'done' ? { l: 'เสร็จแล้ว', ...TONE.done } : { l: 'งานของฉัน', ...TONE.work }) : flow.revising ? { l: 'ต้องแก้ไข', ...TONE.revise } : status === 'done' ? { l: 'เสร็จแล้ว', ...TONE.done } : status === 'review' ? { l: 'รอตรวจ', ...TONE.review } : status === 'blocked' ? { l: 'ติดปัญหา', ...TONE.late } : status === 'todo' ? { l: task.acceptedAt ? 'รับงานแล้ว' : 'ยังไม่เริ่ม', ...TONE.draft } : { l: 'กำลังทำ', ...TONE.work };
+    // Only the doer works it — anyone else sees it as someone else's task (ผู้ใช้ 23 ธ.ค. 2569).
+    const selfMine = selfWork && task.assigneeEmployeeIds.includes(currentUser?.id ?? '');
+    const selfOwner = byId.get(task.creatorEmployeeId ?? '');
+    const pill = selfWork ? (status === 'done' ? { l: 'เสร็จแล้ว', ...TONE.done } : selfMine ? { l: 'งานของฉัน', ...TONE.work } : { l: 'กำลังทำ', ...TONE.work }) : flow.revising ? { l: 'ต้องแก้ไข', ...TONE.revise } : status === 'done' ? { l: 'เสร็จแล้ว', ...TONE.done } : status === 'review' ? { l: 'รอตรวจ', ...TONE.review } : status === 'blocked' ? { l: 'ติดปัญหา', ...TONE.late } : status === 'todo' ? { l: task.acceptedAt ? 'รับงานแล้ว' : 'ยังไม่เริ่ม', ...TONE.draft } : { l: 'กำลังทำ', ...TONE.work };
     const subtasks = projectTasks.filter((t) => t.parentTaskId === task.id);
     const parent = task.parentTaskId ? projectTasks.find((t) => t.id === task.parentTaskId) : undefined;
     const backTask = backId ? projectTasks.find((t) => t.id === backId) : undefined;
@@ -189,7 +200,7 @@ export default function TaskPopup() {
     // งานเดี่ยว: its creator edits / deletes it (there's no project page to register those actions).
     const standalone = !task.projectId;
     const isCreator = task.creatorEmployeeId === me;
-    const canTick = isExec || isAssignee || isProjectOwner;
+    const canTick = isAssignee || isProjectOwner; // not every executive — งานใครงานมัน (ผู้ใช้ 23 ธ.ค. 2569)
     // Who answers requests / reassigns / deletes with history — mirrors managesTask() on the server.
     // ผู้บริหาร (ผู้ใช้ 9 ธ.ค.): no blanket rights on tasks any more — they follow work, and edit / reassign / delete
     // only tasks they're part of (made it, handed it down, own the project). Being the reviewer still lets them
@@ -306,7 +317,7 @@ export default function TaskPopup() {
             <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px] text-ink-3">
               <span className="tabular-nums">{keys.get(task.id)}</span>
               <span aria-hidden>·</span>
-              {standalone ? <span>{selfWork ? 'งานของฉัน' : 'งานเดี่ยว'}</span> : projectActions ? <span className="truncate">{project?.title}</span> : (
+              {standalone ? <span>{selfMine ? 'งานของฉัน' : selfWork && selfOwner ? `งานของ ${displayName(selfOwner)}` : 'งานเดี่ยว'}</span> : projectActions ? <span className="truncate">{project?.title}</span> : (
                 <button type="button" onClick={goProject} className="inline-flex items-center gap-0.5 hover:text-ink cursor-pointer truncate">{project?.title ?? 'โครงการ'} <ChevronRight size={13} /></button>
               )}
               {project && <CompanyTags ids={project.companyIds} />}
@@ -507,7 +518,7 @@ export default function TaskPopup() {
               {selfWork ? (
                 <>
                   <TaskAttachments task={task} files={files} className={box} canEdit={isAssignee || task.creatorEmployeeId === currentUser?.id} />
-                  {footerEl && createPortal(<SelfWorkBar task={task} onNotice={setNotice} />, footerEl)}
+                  {footerEl && createPortal(<SelfWorkBar task={task} onNotice={setNotice} ownerName={selfMine ? undefined : selfOwner ? displayName(selfOwner) : 'คนอื่น'} />, footerEl)}
                 </>
               ) : (
                 <TaskWorkflowView taskId={task.id} footerEl={footerEl} onNotice={setNotice} onSplit={canSplit ? () => openForm('split') : undefined} />
