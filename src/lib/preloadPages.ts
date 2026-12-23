@@ -19,9 +19,21 @@ export function preloadPages() {
   started = true;
   const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
   if (conn?.saveData || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g') return;
+  // iPhone Safari has no requestIdleCallback — and parsing a page file mid-swipe is a dropped frame. So wait until
+  // the finger has been off the screen (no touch / scroll) for a moment before loading the next one.
+  let busyAt = 0;
+  const mark = () => { busyAt = performance.now(); };
+  for (const ev of ['touchstart', 'touchmove', 'scroll', 'wheel', 'pointerdown'] as const) {
+    window.addEventListener(ev, mark, { passive: true, capture: true });
+  }
   const idle = (fn: () => void) => {
-    if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(fn, { timeout: 4000 });
-    else setTimeout(fn, 600);
+    const quiet = () => {
+      const wait = 1200 - (performance.now() - busyAt);
+      if (wait > 0) { setTimeout(quiet, wait); return; }
+      if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(fn, { timeout: 4000 });
+      else fn();
+    };
+    setTimeout(quiet, 400);
   };
   let i = 0;
   const next = () => {
