@@ -18,6 +18,7 @@ import { BTN, BTN_PRI, BTN_SM, CARD, CARD_H, CARD_SUB, CARD_TITLE, LINK } from '
 import EmployeeAvatar from './EmployeeAvatar';
 import RedCount from './ui/RedCount';
 import { isPendingMeeting } from '../lib/pendingWork';
+import YearView from './calendar/YearView';
 
 // ปฏิทินและตารางเวลา — exactly the mockup (2569-11-24): a month grid (meetings / task due dates /
 // project end dates) on the left; on the right the picked day's items and "งานใกล้ถึงกำหนด" (next 7
@@ -55,6 +56,8 @@ export default function CalendarView() {
   const meetingsLeft = me ? meetings.filter((m) => isPendingMeeting(m, me)).length : 0;
   const [month, setMonth] = useState(today.slice(0, 7));
   const [selDay, setSelDay] = useState(today);
+  // เดือน | ปี (ผู้ใช้ 23 ธ.ค. 2569: ดูทั้งปีแบบ Google Calendar)
+  const [view, setView] = useState<'month' | 'year'>('month');
   const [scheduling, setScheduling] = useState(false);
   const [editingMeeting, setEditingMeeting] = useState<Meeting | null>(null);
   const [viewingMeeting, setViewingMeeting] = useState<Meeting | null>(null);
@@ -124,6 +127,17 @@ export default function CalendarView() {
   const shiftMonth = (d: number) => { setDir(d); const n = new Date(y, mo - 1 + d, 1); setMonth(`${n.getFullYear()}-${pad(n.getMonth() + 1)}`); };
   const monthItems = days.filter((d) => d.slice(0, 7) === month).flatMap((d) => itemsOn(d));
   const goToday = () => { setMonth(today.slice(0, 7)); setSelDay(today); };
+  const shiftYear = (d: number) => setMonth(`${y + d}-${pad(mo)}`);
+  // Year view: which colours each day gets (built once, not 365 × itemsOn).
+  const yearDots = useMemo(() => {
+    if (view !== 'year') return new Map<string, string[]>();
+    const map = new Map<string, string[]>();
+    const add = (iso: string | undefined, c: string) => { if (!iso || !iso.startsWith(String(y))) return; const a = map.get(iso) ?? []; if (!a.includes(c)) a.push(c); map.set(iso, a); };
+    myMeetings.forEach((m) => add(m.date, KIND_STYLE.m.dot));
+    myTasks.forEach((t) => add(t.dueDateISO, needsRevision(t) ? KIND_STYLE.r.dot : KIND_STYLE.t.dot));
+    myProjects.forEach((p) => add(p.endDateISO, KIND_STYLE.p.dot));
+    return map;
+  }, [view, y, myMeetings, myTasks, myProjects]);
 
   const sel = itemsOn(selDay);
   const upcoming = useMemo(
@@ -159,7 +173,7 @@ export default function CalendarView() {
     if (calRef.current) ro.observe(calRef.current);
     window.addEventListener('resize', fit);
     return () => { ro.disconnect(); window.removeEventListener('resize', fit); };
-  }, [upcoming.length, selDay, month, sel.length]);
+  }, [upcoming.length, selDay, month, sel.length, view]);
   const hiddenCount = upcoming.length - shown;
 
   const upRow = (t: (typeof upcoming)[number], i: number, inList = false, hide = false) => (
@@ -184,11 +198,22 @@ export default function CalendarView() {
       <div className="grid grid-cols-1 min-[1181px]:grid-cols-[minmax(0,1fr)_320px] gap-3.5 items-start">
         <section ref={calRef} className={`${CARD} overflow-hidden flex flex-col`}>
           <div className="flex items-center gap-2 px-4 pt-3.5 pb-1.5">
-            <button type="button" onClick={() => shiftMonth(-1)} aria-label="เดือนก่อน" className="w-9 h-9 rounded-[10px] flex items-center justify-center text-ink-2 hover:bg-soft cursor-pointer"><ChevronLeft size={18} /></button>
-            <h3 className="text-[17px] font-bold text-ink min-w-[150px] text-center">{MONTHS[mo - 1]} {y + 543}</h3>
-            <button type="button" onClick={() => shiftMonth(1)} aria-label="เดือนถัดไป" className="w-9 h-9 rounded-[10px] flex items-center justify-center text-ink-2 hover:bg-soft cursor-pointer"><ChevronRight size={18} /></button>
-            <button type="button" onClick={() => { setDir(0); goToday(); }} className={`${BTN_SM} ml-1`}>วันนี้</button>
+            <button type="button" onClick={() => (view === 'year' ? shiftYear(-1) : shiftMonth(-1))} aria-label={view === 'year' ? 'ปีก่อน' : 'เดือนก่อน'} className="w-9 h-9 rounded-[10px] flex items-center justify-center text-ink-2 hover:bg-soft cursor-pointer"><ChevronLeft size={18} /></button>
+            <h3 className="text-[17px] font-bold text-ink min-w-[110px] sm:min-w-[150px] text-center">{view === 'year' ? `ปี ${y + 543}` : `${MONTHS[mo - 1]} ${y + 543}`}</h3>
+            <button type="button" onClick={() => (view === 'year' ? shiftYear(1) : shiftMonth(1))} aria-label={view === 'year' ? 'ปีถัดไป' : 'เดือนถัดไป'} className="w-9 h-9 rounded-[10px] flex items-center justify-center text-ink-2 hover:bg-soft cursor-pointer"><ChevronRight size={18} /></button>
+            <button type="button" onClick={() => { setDir(0); goToday(); }} className={`${BTN_SM} ml-1 whitespace-nowrap max-sm:px-2.5`}>วันนี้</button>
+            <div role="tablist" aria-label="มุมมอง" className="ml-auto inline-flex p-0.5 rounded-[10px] bg-soft-2">
+              {([['month', 'เดือน'], ['year', 'ปี']] as const).map(([k, l]) => (
+                <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => { setDir(0); setView(k); }}
+                  className={`h-7 px-3 rounded-[8px] text-[12.5px] font-semibold cursor-pointer transition-colors ${view === k ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(11,27,54,.12)]' : 'text-ink-3 hover:text-ink'}`}>{l}</button>
+              ))}
+            </div>
           </div>
+          {view === 'year' ? (
+            <YearView year={y} months={MONTHS} today={today} selDay={selDay} dots={yearDots} holidayOn={holidayOn}
+              onPickDay={(iso) => { setSelDay(iso); setMonth(iso.slice(0, 7)); }}
+              onOpenMonth={(m) => { setDir(0); setMonth(m); setView('month'); }} />
+          ) : (
           <div className="grid grid-cols-7 gap-1 sm:gap-1.5 px-2 sm:px-3.5 pb-3.5" role="grid" aria-label={`${MONTHS[mo - 1]} ${y + 543}`}>
             {WEEKDAYS.map((d) => <div key={d} className="py-1.5 text-center text-[12px] font-medium text-ink-3">{d}</div>)}
             <AnimatePresence mode="popLayout" initial={false}>
@@ -224,6 +249,7 @@ export default function CalendarView() {
             })}
             </AnimatePresence>
           </div>
+          )}
         </section>
 
         <div ref={colRef} className="min-w-0 flex flex-col gap-3.5">

@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   X, Users, Settings, Home, BarChart3, Plus, FolderKanban, CalendarDays, FileText, CheckCircle2, Send, ListOrdered, Trash2, Building2,
   ChevronsLeft, ChevronRight, LogOut, LayoutDashboard, Network, ScrollText, type LucideIcon,
@@ -14,7 +14,7 @@ import { canAccessNavItem, canManageEmployees } from '../../lib/permissions';
 import { buildApprovalQueue } from '../../lib/approvalQueue';
 import { isHandedOverStandalone, isPendingMeeting, isPendingReceived, isPendingTask } from '../../lib/pendingWork';
 import { hasNews } from '../../lib/taskNews';
-import { setNavPendingTotal } from '../../lib/navPending';
+import { setNavBadges, setNavPendingTotal } from '../../lib/navPending';
 import { fetchSupportTickets } from '../../lib/api';
 import LogoutConfirmModal from './LogoutConfirmModal';
 import InstallAppButton from './InstallAppButton';
@@ -56,6 +56,117 @@ interface SidebarProps {
 
 const SIDEBAR_COLLAPSED_KEY = 'wongworkpath_sidebar_collapsed';
 const EASE = 'ease-[cubic-bezier(.22,.61,.36,1)]';
+
+// The selected pill glides between items (shared layout id). While it travels it is the same clear liquid-glass
+// bubble as the phone tab bar (ผู้ใช้ 23 ธ.ค. 2569), then settles back into the blue pill — no bounce. It only turns
+// to glass when the page really changed (not when the drawer opens or the app first loads).
+const lastPillPath: Record<string, string | undefined> = {};
+// Bumped when a drag picks an item: the new pill then appears where the lens let go instead of gliding over from
+// the old item (a fresh layout id has nothing to animate from).
+let pillEpoch = 0;
+function NavPill({ mobile, path }: { mobile: boolean; path: string }) {
+  const key = mobile ? 'm' : 'd';
+  const [glass, setGlass] = useState(() => lastPillPath[key] !== undefined && lastPillPath[key] !== path);
+  useEffect(() => {
+    lastPillPath[key] = path;
+    if (!glass) return;
+    const id = window.setTimeout(() => setGlass(false), 180);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    // Two layers so the hand-over is animated, not a snap: the glass skin fades and settles down a touch while the
+    // blue pill fades in underneath it.
+    <motion.span
+      layoutId={`${mobile ? 'nav-pill-m' : 'nav-pill'}-${pillEpoch}`}
+      className="sz-nav-pill absolute z-0 inset-0 rounded-[12px]"
+      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+    >
+      <span className={`liquid-pill sz-pill-base absolute inset-0 rounded-[12px] ${glass ? 'opacity-0' : 'opacity-100'}`} />
+      <span className={`sz-glass-skin absolute inset-0 rounded-[12px] ${glass ? 'is-on' : ''}`} />
+    </motion.span>
+  );
+}
+
+// ลากเลือกเมนู (ผู้ใช้ 23 ธ.ค. 2569 — like the phone tab bar): press on the list and drag up/down — a clear
+// liquid-glass lens follows the finger/mouse; let go and the item nearest to it opens. A plain tap/click is a normal
+// link click. Works in the desktop sidebar and the phone drawer.
+function DragNav({ mobile, onPicked, children }: { mobile: boolean; onPicked?: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  const navigate = useNavigate();
+  const press = useRef<{ y: number; dragging: boolean } | null>(null);
+  const swallowClick = useRef(false);
+  const [lens, setLens] = useState<{ top: number; h: number } | null>(null);
+  const items = () => Array.from(ref.current?.querySelectorAll<HTMLElement>('[data-nav-id]') ?? []);
+  const itemAt = (y: number) => {
+    let best: HTMLElement | null = null;
+    let dist = Infinity;
+    for (const el of items()) {
+      const rc = el.getBoundingClientRect();
+      const d = Math.abs(y - (rc.top + rc.bottom) / 2);
+      if (d < dist) { dist = d; best = el; }
+    }
+    return best;
+  };
+  const place = (clientY: number) => {
+    const nav = ref.current;
+    const first = items()[0];
+    if (!nav || !first) return;
+    const rc = nav.getBoundingClientRect();
+    const h = first.getBoundingClientRect().height;
+    setLens({ top: Math.max(-3, Math.min(rc.height - h + 3, clientY - rc.top - h / 2)), h });
+  };
+  const onDown = (e: ReactPointerEvent<HTMLElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    press.current = { y: e.clientY, dragging: false };
+  };
+  const onMove = (e: ReactPointerEvent<HTMLElement>) => {
+    const p = press.current;
+    if (!p) return;
+    if (!p.dragging) {
+      if (Math.abs(e.clientY - p.y) < 6) return;
+      p.dragging = true;
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* still works without capture */ }
+    }
+    place(e.clientY);
+  };
+  const onUp = (e: ReactPointerEvent<HTMLElement>) => {
+    const p = press.current;
+    press.current = null;
+    if (!p?.dragging) return;
+    swallowClick.current = true;
+    window.setTimeout(() => { swallowClick.current = false; }, 0);
+    const el = itemAt(e.clientY);
+    setLens(null);
+    const id = el?.dataset.navId;
+    if (!id) return;
+    if (`/${id}` !== window.location.pathname) { pillEpoch += 1; navigate(`/${id}`); }
+    onPicked?.();
+  };
+  return (
+    <nav
+      ref={ref}
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={() => { press.current = null; setLens(null); }}
+      onClickCapture={(e) => { if (swallowClick.current) { e.preventDefault(); e.stopPropagation(); swallowClick.current = false; } }}
+      onDragStart={(e) => e.preventDefault()}
+      data-dragging={lens ? '' : undefined}
+      data-no-ripple={lens ? '' : undefined}
+      className={`relative flex flex-col gap-1 w-full select-none ${mobile ? 'touch-none' : ''} ${lens ? 'cursor-grabbing' : ''}`}
+    >
+      {children}
+      {lens && (
+        <span
+          aria-hidden
+          className="sz-glass-skin is-on sz-nav-lens absolute z-0 -left-1 -right-1 rounded-[14px] pointer-events-none"
+          style={{ top: lens.top - 4, height: lens.h + 8 }}
+        />
+      )}
+    </nav>
+  );
+}
 
 export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: SidebarProps) {
   const { handleLogout, currentUser, projectTasks, projects, employees, projectRequests, meetings, taskNews } = useAppData();
@@ -135,6 +246,7 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
   // only menus this account can see count toward the phone ☰ dot
   const pendingTotal = visibleNavItems.reduce((sum, item) => sum + (badges[item.id] ?? 0), 0);
   useEffect(() => { setNavPendingTotal(pendingTotal); }, [pendingTotal]);
+  useEffect(() => { setNavBadges(Object.fromEntries(visibleNavItems.map((item) => [item.id, badges[item.id] ?? 0]))); });
 
   const canCreate = currentUser && canAccessNavItem(currentUser, 'tasks');
   const isOn = (id: string) => pathname === `/${id}`;
@@ -152,18 +264,20 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
           to={`/${id}`}
           onClick={mobile ? closeSoon : undefined}
           id={mobile ? undefined : `menu-${id}`}
+          data-nav-id={id}
+          draggable={false}
           aria-current={on ? 'page' : undefined}
           className={`relative flex items-center h-10 rounded-[12px] text-[13.5px] font-medium whitespace-nowrap transition-[background-color,color,padding] duration-300 ${EASE} active:scale-[.985] ${
             mini ? 'px-[15px]' : 'px-3'
           } gap-[11px] ${on ? 'text-brand-ink font-semibold' : 'text-ink-2 hover:text-ink hover:bg-soft'}`}
         >
           {/* The selected pill glides between items (shared layout id). */}
-          {on && <motion.span layoutId={mobile ? 'nav-pill-m' : 'nav-pill'} className="liquid-pill absolute inset-0 rounded-[12px]" transition={{ type: 'spring', stiffness: 420, damping: 38 }} />}
-          <Icon size={19} strokeWidth={1.75} className={`relative shrink-0 ${on ? 'text-brand' : 'text-ink-3'}`} />
-          <span className={`relative truncate ${mini ? 'opacity-0' : fade}`}>{label}</span>
+          {on && <NavPill mobile={mobile} path={pathname} />}
+          <Icon size={19} strokeWidth={1.75} className={`relative z-[1] shrink-0 ${on ? 'text-brand' : 'text-ink-3'}`} />
+          <span className={`relative z-[1] truncate ${mini ? 'opacity-0' : fade}`}>{label}</span>
           {badge > 0 && (
             <span
-              className={`tabular-nums text-[11px] leading-[18px] bg-[#E5484D] text-white font-semibold rounded-full text-center ${
+              className={`z-[1] tabular-nums text-[11px] leading-[18px] bg-[#E5484D] text-white font-semibold rounded-full text-center ${
                 mini ? 'absolute top-0.5 right-0.5 min-w-4 px-1 text-[10px] leading-4' : 'relative ml-auto min-w-5 px-1.5'
               }`}
             >
@@ -202,7 +316,7 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
             </Tooltip>
           </div>
 
-          <nav className="relative flex flex-col gap-1 w-full">{visibleNavItems.map((item) => navLink(item))}</nav>
+          <DragNav mobile={false}>{visibleNavItems.map((item) => navLink(item))}</DragNav>
 
           <div className="flex-1" />
 
@@ -287,7 +401,7 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
               </div>
               <button onClick={onCloseMobileMenu} className="text-ink-3 hover:text-ink cursor-pointer p-2 -mr-2" aria-label="ปิดเมนู"><X size={20} /></button>
             </div>
-            <nav className="relative flex flex-col gap-1">{visibleNavItems.map((item) => navLink(item, true))}</nav>
+            <DragNav mobile onPicked={closeSoon}>{visibleNavItems.map((item) => navLink(item, true))}</DragNav>
             <div className="flex-1" />
             {canCreate && (
               <button

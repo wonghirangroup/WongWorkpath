@@ -32,10 +32,12 @@ interface HeaderProps {
   subtitle?: ReactNode;
   // Optional orange tile in front of the title (calendar redesign).
   isMobileMenuOpen: boolean;
+  /** Phones with the bottom bar (MobileTabBar) open the menu from its เมนู tab — no ☰ here then. */
+  hasTabBar?: boolean;
   onToggleMobileMenu: () => void;
 }
 
-export default function Header({ title, subtitle, isMobileMenuOpen, onToggleMobileMenu }: HeaderProps) {
+export default function Header({ title, subtitle, isMobileMenuOpen, onToggleMobileMenu, hasTabBar = false }: HeaderProps) {
   const pendingTotal = useNavPendingTotal();
   const { currentUser, notifications, unreadCount, handleLogout, handleMarkAllNotificationsRead, handleMarkNotificationRead, projects, projectTasks, employees, documents } = useAppData();
   const bellDetails = useMemo(
@@ -86,7 +88,7 @@ export default function Header({ title, subtitle, isMobileMenuOpen, onToggleMobi
       <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         <button
           onClick={onToggleMobileMenu}
-          className="relative p-1 hover:bg-blue-50 rounded-lg lg:hidden cursor-pointer shrink-0"
+          className={`relative p-1 hover:bg-blue-50 rounded-lg lg:hidden cursor-pointer shrink-0`}
           id="mobile-menu-toggle"
           aria-label={pendingTotal > 0 && !isMobileMenuOpen ? `เปิดเมนู · มีงานค้าง ${pendingTotal}` : isMobileMenuOpen ? 'ปิดเมนู' : 'เปิดเมนู'}
         >

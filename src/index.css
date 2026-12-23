@@ -336,3 +336,49 @@ input::-ms-reveal, input::-ms-clear { display: none; }
   button:not(:disabled):active, a[href]:active, [role="tab"]:active, [role="button"]:not([aria-disabled="true"]):active, [role="menuitem"]:active { scale: none; opacity: .65; }
 }
 }
+
+/* ── แถบเมนูล่างจอแบบกระจก (มือถือ · ผู้ใช้ 23 ธ.ค. 2569, layout/MobileTabBar.tsx) ──
+   A frosted bar over the page; the pill is a brighter glass lens that follows the finger and springs into place. */
+/* แถบล่างจอมือถือ แบบแถบของ iPhone (MobileTabBar) */
+.sz-glass-bar {
+  background: rgba(255, 255, 255, .62);
+  backdrop-filter: blur(24px) saturate(1.9);
+  -webkit-backdrop-filter: blur(24px) saturate(1.9);
+  border: .5px solid rgba(255, 255, 255, .9);
+  box-shadow: 0 10px 30px -8px rgba(0, 0, 0, .14), 0 0 0 1px rgba(0, 0, 0, .065), inset 0 1px 0 rgba(255, 255, 255, .9);
+}
+.sz-glass-fade { background: linear-gradient(to bottom, rgba(242, 246, 251, 0), rgba(238, 243, 251, .85)); }
+/* at rest: the iOS gray selection capsule. Position is `left` in % of the track; it glides without overshoot
+   (stays inside the bar). The row copy inside moves on the same curve, so what the lens shows stays put. */
+.sz-glass-lens {
+  background: rgba(118, 118, 128, .13);
+  transition: left .22s cubic-bezier(.22, 1, .36, 1), width .24s cubic-bezier(.22, 1, .36, 1), height .24s cubic-bezier(.22, 1, .36, 1),
+    border-radius .24s ease, background-color .18s ease, box-shadow .18s ease, backdrop-filter .18s ease;
+}
+/* tap or drag: the iOS liquid-glass lens, behind the icons — almost clear, a thin gray outline, a bright inner
+   rim (strongest along the top), a soft wide shadow and only a whisper of rainbow at the ends */
+/* tap or drag: the gray fades away and the liquid-glass skin (.sz-glass-skin, a child) shows */
+.sz-glass-lens.is-glass {
+  background-color: rgba(118, 118, 128, 0);
+  transition: left .22s cubic-bezier(.22, 1, .36, 1), width .24s cubic-bezier(.22, 1, .36, 1), height .24s cubic-bezier(.22, 1, .36, 1),
+    border-radius .24s ease, background-color .1s linear;
+}
+/* dragging: glued to the finger — no easing on position */
+.sz-glass-lens.is-drag { transition: width .18s cubic-bezier(.22, 1, .36, 1), height .18s cubic-bezier(.22, 1, .36, 1), border-radius .18s ease, background-color .12s ease, box-shadow .12s ease; }
+/* เมนูซ้าย (Sidebar NavPill): the same liquid-glass bubble while the selected pill travels between items */
+.sz-pill-base { transition: opacity .26s ease; }
+/* the liquid-glass skin (tab-bar lens look): fades out and settles down a touch when the pill arrives */
+.sz-glass-skin {
+  background: radial-gradient(120% 80% at 50% 0%, rgba(255, 255, 255, .55), rgba(255, 255, 255, .08) 60%), rgba(255, 255, 255, .06);
+  -webkit-backdrop-filter: blur(2px) saturate(1.8) brightness(1.06);
+  backdrop-filter: blur(2px) saturate(1.8) brightness(1.06);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .075), 0 8px 20px -6px rgba(0, 0, 0, .14), 0 2px 5px rgba(0, 0, 0, .04),
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 1), inset 0 -1.5px 2px rgba(255, 255, 255, .85), inset 0 0 8px rgba(255, 255, 255, .6),
+    inset 2px 0 3px -2px rgba(255, 120, 190, .28), inset -2px 0 3px -2px rgba(60, 180, 255, .32);
+  opacity: 0; scale: .97; pointer-events: none;
+  transition: opacity .26s ease, scale .26s cubic-bezier(.22, 1, .36, 1);
+}
+.sz-glass-skin.is-on { opacity: 1; scale: 1.03; }
+nav[data-dragging] .sz-nav-pill { opacity: 0 !important; }
+.sz-nav-lens { transition: none; scale: 1; }
+@media (prefers-reduced-motion: reduce) { .sz-glass-lens, .sz-glass-lens.is-drag, .sz-glass-skin, .sz-pill-base { transition: none; animation: none !important; } }

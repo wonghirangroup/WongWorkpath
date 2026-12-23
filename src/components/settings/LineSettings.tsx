@@ -69,6 +69,8 @@ export default function LineSettings() {
   return (
     <div className="flex-1 flex flex-col px-6 pb-6 gap-4">
       <div className="rounded-2xl border border-line p-5 flex flex-col sm:flex-row sm:items-center gap-4">
+        {/* phones: the text sits beside the logo (ผู้ใช้ 23 ธ.ค.) · desktop: `sm:contents` keeps the old row */}
+        <div className="flex items-center gap-3 sm:contents">
         <span className="w-12 h-12 rounded-xl bg-[#06C755] text-white flex items-center justify-center shrink-0 text-[13px] font-bold">LINE</span>
         <div className="min-w-0 flex-1">
           {st.linked ? (
@@ -82,6 +84,7 @@ export default function LineSettings() {
               <p className="text-[12.5px] text-ink-3">ล็อกอิน LINE ครั้งเดียว และกดเพิ่มเพื่อน LINE ของบริษัทเมื่อระบบถาม</p>
             </>
           )}
+        </div>
         </div>
         <div className="flex max-sm:flex-nowrap flex-wrap gap-2">
           {!st.available ? <span className="text-[12.5px] text-ink-3">{NOT_READY}</span>

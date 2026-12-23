@@ -49,7 +49,7 @@ export function useClickRipple() {
     const onDown = (e: PointerEvent) => {
       if (e.button !== 0 || reduce?.matches) return;
       const el = (e.target as Element | null)?.closest?.('button, a[href], [role="button"], [role="tab"], [role="menuitem"]') as HTMLElement | null;
-      if (!el || (el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true') return;
+      if (!el || el.closest('[data-no-ripple]') || (el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true') return;
       const r = el.getBoundingClientRect();
       if (r.width < 8 || r.height < 8) return;
       const cs = getComputedStyle(el);

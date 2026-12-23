@@ -12,7 +12,8 @@ import { RoutineHost } from '../projectBoard/Routines';
 import Tooltip from '../Tooltip';
 import ErrorBoundary from '../ErrorBoundary';
 import { STATUS_LABEL, STATUS_PILL, STATUS_ICON } from '../projectBoard/statusMeta';
-import { canManageEmployees } from '../../lib/permissions';
+import { canAccessNavItem, canManageEmployees } from '../../lib/permissions';
+import MobileTabBar, { TAB_BAR_IDS } from './MobileTabBar';
 import { useHeaderBackOverride } from '../../lib/headerBack';
 import { MotionConfig } from 'motion/react';
 import { PageEnter, useClickRipple } from '../Motion';
@@ -68,6 +69,10 @@ export default function AppLayout() {
     setTaskSelectedProjectId,
     currentUser
   } = useAppData();
+  // แถบเมนูล่างจอ (มือถือ): everyone who works on tasks — not the admin menus (ภาพรวมระบบ ฯลฯ), which stay in the drawer.
+  // แถบล่างจอมือถือ: the tabs this account may open (Drive can be switched off per account).
+  const tabBarIds = currentUser ? TAB_BAR_IDS.filter((id) => canAccessNavItem(currentUser, id)) : [];
+  const hasTabBar = tabBarIds.includes('dashboard') && tabBarIds.includes('tasks') && tabBarIds.includes('calendar');
 
   // "employees" gets a different subtitle for a plain employee — they only ever reach the
   // read-only directory there (see EmployeesPage.tsx), not the create/manage flow this text
@@ -168,10 +173,11 @@ export default function AppLayout() {
             subtitle={headerSubtitle}
             isMobileMenuOpen={isMobileMenuOpen}
             onToggleMobileMenu={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+            hasTabBar={hasTabBar}
           />
         </div>
 
-        <main className="flex-1 overflow-y-auto bg-transparent print:overflow-visible print:p-0 p-4 sm:p-6 lg:px-8 lg:pt-3.75 lg:pb-4">
+        <main className={`flex-1 overflow-y-auto bg-transparent print:overflow-visible print:p-0 p-4 sm:p-6 lg:px-8 lg:pt-3.75 lg:pb-4 ${hasTabBar ? 'max-md:pb-[calc(96px+env(safe-area-inset-bottom))]' : ''}`}>
           {/* Keyed by route so moving to another page clears a crash on the previous one; Suspense
               covers the lazily-loaded page chunks (see App.tsx). */}
           {/* The inbox and its reading page share one key, so moving between them doesn't re-run the
@@ -187,6 +193,7 @@ export default function AppLayout() {
         </main>
       </div>
 
+      {hasTabBar && <MobileTabBar ids={tabBarIds} />}
       <TaskPopup />
       <StandaloneTaskHost />
       <RoutineHost />

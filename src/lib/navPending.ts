@@ -12,3 +12,16 @@ export function setNavPendingTotal(n: number) {
 export function useNavPendingTotal() {
   return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => total);
 }
+
+// Each menu's own red count (only menus this account sees) — for the phone's bottom bar (MobileTabBar).
+let badges: Record<string, number> = {};
+const badgeSubs = new Set<() => void>();
+export function setNavBadges(next: Record<string, number>) {
+  const same = Object.keys(next).length === Object.keys(badges).length && Object.keys(next).every((k) => next[k] === badges[k]);
+  if (same) return;
+  badges = next;
+  badgeSubs.forEach((f) => f());
+}
+export function useNavBadges() {
+  return useSyncExternalStore((f) => { badgeSubs.add(f); return () => { badgeSubs.delete(f); }; }, () => badges);
+}

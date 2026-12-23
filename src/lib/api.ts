@@ -57,15 +57,44 @@ export function setSessionExpiredHandler(handler: (() => void) | null): void {
 }
 
 // Drop-in replacement for fetch() that attaches the session token and reacts to a 401.
+// ลื่นขึ้นบนมือถือ (ผู้ใช้ 23 ธ.ค. 2569: Android หน่วงเป็นช่วงๆ): the app re-pulls every list every 15 s, and the lists
+// carry Drive files and profile pictures (several MB). GETs now revalidate with the ETag Express already sends —
+// "nothing changed" comes back as a tiny 304 and we hand out the SAME parsed object as last time, so nothing is
+// downloaded, parsed or compared again (AppDataContext's `same` short-circuits on identity).
+const etagCache = new Map<string, { etag: string; data: unknown }>();
+const ETAG_CACHE_MAX = 60;
+function rememberJson(url: string, etag: string, res: Response): Response {
+  const read = res.json.bind(res);
+  let parsed: Promise<unknown> | null = null;
+  res.json = () => (parsed ??= read().then((data) => {
+    etagCache.delete(url);
+    etagCache.set(url, { etag, data });
+    if (etagCache.size > ETAG_CACHE_MAX) etagCache.delete(etagCache.keys().next().value as string);
+    return data;
+  }));
+  return res;
+}
+
 export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
   const token = getAuthToken();
   const headers = new Headers(init.headers);
   if (token) headers.set('Authorization', `Bearer ${token}`);
+  const isGet = !init.method || init.method.toUpperCase() === 'GET';
+  const cached = isGet ? etagCache.get(input) : undefined;
+  if (cached) headers.set('If-None-Match', cached.etag);
   const res = await fetch(input, { ...init, headers });
   if (res.status === 401 && token) {
     clearAuthToken();
     onSessionExpired?.();
   }
+  if (!isGet) return res;
+  if (res.status === 304 && cached) {
+    const same = new Response(null, { status: 200 });
+    same.json = async () => cached.data;
+    return same;
+  }
+  const etag = res.ok ? res.headers.get('ETag') : null;
+  if (etag && (res.headers.get('Content-Type') ?? '').includes('json')) return rememberJson(input, etag, res);
   return res;
 }
 

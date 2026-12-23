@@ -44,7 +44,8 @@ const corsOrigin = (process.env.CORS_ORIGIN ?? 'http://localhost:3000').split(',
 // Render (and most hosts) put a reverse proxy in front — without this every request appears to come
 // from the proxy's own IP, which would make the login rate limiter lock out everybody at once.
 app.set('trust proxy', 1);
-app.use(cors({ origin: corsOrigin }));
+// ETag exposed so the web app can revalidate its 15-second refresh with If-None-Match (304 = nothing to download).
+app.use(cors({ origin: corsOrigin, exposedHeaders: ['ETag'] }));
 // Raised from 2mb to cover Doc Vault's own 3MB raw-file cap (MAX_FILE_BYTES in DocVault.tsx) once
 // base64-encoded (~37% inflation, so ~4.1mb) plus the rest of the JSON payload — 2mb was already
 // tight for an avatar upload and would silently reject a near-cap file attachment.

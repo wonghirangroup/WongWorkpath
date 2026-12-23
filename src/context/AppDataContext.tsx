@@ -421,7 +421,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     let busy = false;
     const same = <T,>(set: React.Dispatch<React.SetStateAction<T>>) => (next: T) => {
-      if (!cancelled) set((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+      // Identity first: an unchanged list comes back as the very same object (authFetch + ETag/304), so the costly
+      // stringify only runs when something really arrived.
+      if (!cancelled) set((prev) => (prev === next || JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
     };
     const pull = () => {
       if (busy || document.visibilityState !== 'visible') return;

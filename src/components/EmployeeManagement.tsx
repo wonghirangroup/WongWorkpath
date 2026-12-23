@@ -1003,7 +1003,7 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -12 }}
               transition={{ duration: 0.2 }}
-              className="fixed left-1/2 -translate-x-1/2 bottom-[84px] sm:bottom-auto sm:top-4 z-50 bg-slate-900 text-white rounded-xl shadow-xl px-5 py-3.5 text-sm"
+              className="fixed left-1/2 -translate-x-1/2 bottom-[calc(92px+env(safe-area-inset-bottom))] sm:bottom-auto sm:top-4 z-50 bg-slate-900 text-white rounded-xl shadow-xl px-5 py-3.5 text-sm"
             >
               {addSuccessNotice ? 'สร้างบัญชีพนักงานสำเร็จแล้ว' : 'บันทึกข้อมูลสำเร็จแล้ว'}
             </motion.div>

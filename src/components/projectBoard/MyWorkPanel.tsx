@@ -134,11 +134,11 @@ export default function MyWorkPanel({ search, scope, presetFilter }: MyWorkPanel
     <section className="bg-white rounded-2xl border border-line shadow-card overflow-hidden">
       {/* Phones (ผู้ใช้ 2569-12-09): the quick chips become one dropdown, beside the ถังขยะ; the three
           selects share one row below. */}
-      <div className="sm:hidden px-3.5 pt-3.5 flex items-center gap-2">
+      <div className="sm:hidden px-3.5 pt-3.5 pb-3 flex items-center gap-2">
         <select aria-label="ตัวกรองด่วน" value={chip} onChange={(e) => { setChip(e.target.value as Chip); setPreset(null); }} className={`${selectCls} flex-1 min-w-0 font-semibold`}>
           {chips.map(([k, label]) => <option key={k} value={k}>{label}{k === 'review' && counts.review > 0 ? ` (${counts.review})` : ''}</option>)}
         </select>
-        <button type="button" onClick={() => openStandaloneTask()} className={`${BTN_PRI} h-10 whitespace-nowrap`}><Plus size={15} /> เพิ่มงาน</button>
+        <button type="button" onClick={() => openStandaloneTask()} className={`${BTN_PRI} !h-9 !px-3 !rounded-[10px] !text-[13px] shrink-0 whitespace-nowrap`}><Plus size={14} /> เพิ่มงาน</button>
       </div>
       {/* Desktop: underline tabs with counts, same as the โครงการ tab's status tabs (ผู้ใช้ 2569-12-09). */}
       {/* เพิ่มงาน sits on the tab row's right (ผู้ใช้ 22 ธ.ค. 2569: the row of its own under the tabs looked empty — same header as งานประจำ). */}
@@ -153,7 +153,7 @@ export default function MyWorkPanel({ search, scope, presetFilter }: MyWorkPanel
         ))}
       </div>
         {/* เพิ่มงาน = a งานเดี่ยว of mine, like จดงานส่วนตัว on the งานส่วนตัว tab (ผู้ใช้ 2569-12-09) */}
-        <button type="button" onClick={() => openStandaloneTask()} className={`${BTN_PRI} h-9 ml-auto shrink-0 whitespace-nowrap`}><Plus size={15} /> เพิ่มงาน</button>
+        <button type="button" onClick={() => openStandaloneTask()} className={`${BTN_PRI} !h-8 !px-3 !rounded-[9px] !text-[12.5px] ml-auto shrink-0 whitespace-nowrap`}><Plus size={14} /> เพิ่มงาน</button>
       </div>
       {/* งานของฉัน (ผู้ใช้ 17 ธ.ค. 2569): only my own work → no ทุกคน / ความเร่งด่วน filters. */}
       <div className={`flex flex-wrap items-center gap-2 px-3.5 py-3 ${showFilters ? 'max-sm:grid max-sm:grid-cols-2' : ''} ${!showFilters && !preset ? 'hidden' : ''}`}>
@@ -194,12 +194,12 @@ export default function MyWorkPanel({ search, scope, presetFilter }: MyWorkPanel
               </li>
             ))}
           </ul>
-          {/* Breathing room under the tab row, like the โครงการ table sits under its toolbar (ผู้ใช้ 22 ธ.ค. 2569). */}
-          <div className={`hidden md:block overflow-x-auto ${!showFilters && !preset ? "mt-3" : ""}`}>
+          {/* Straight under the tab row when there's no filter row — the tab row's line is the header's top line (ผู้ใช้ 23 ธ.ค. 2569: two lines looked untidy). */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full table-fixed text-sm border-collapse min-w-[860px]">
               <colgroup><col className="w-[10%]" /><col className="w-[36%]" /><col className="w-[14%]" /><col className="w-[16%]" /><col className="w-[10%]" /><col className="w-[14%]" /></colgroup>
               <thead>
-                <tr className="text-left text-[12px] text-ink-3 bg-soft border-y border-line whitespace-nowrap">
+                <tr className={`text-left text-[12px] text-ink-3 bg-soft border-b border-line whitespace-nowrap ${showFilters || preset ? 'border-t' : ''}`}>
                   <th className="pl-5 pr-3 py-2.5 font-medium">เลขงาน</th>
                   <th className="px-3 py-2.5 font-medium">งาน</th>
                   <th className="px-3 py-2.5 font-medium text-center">สถานะ</th>

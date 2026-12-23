@@ -1341,7 +1341,7 @@ export default function DocVault({
       )}
 
       {dropUploadError && (
-        <div className="fixed left-1/2 -translate-x-1/2 bottom-[84px] sm:bottom-auto sm:top-4 z-50 bg-red-50 border border-red-200 text-red-600 text-xs font-semibold px-4 py-2.5 rounded-xl shadow-lg max-w-lg text-center">
+        <div className="fixed left-1/2 -translate-x-1/2 bottom-[calc(92px+env(safe-area-inset-bottom))] sm:bottom-auto sm:top-4 z-50 bg-red-50 border border-red-200 text-red-600 text-xs font-semibold px-4 py-2.5 rounded-xl shadow-lg max-w-lg text-center">
           {dropUploadError}
         </div>
       )}
@@ -2367,7 +2367,7 @@ export default function DocVault({
 
       {/* Action toast */}
       {actionToast && (
-        <div className="fixed left-1/2 -translate-x-1/2 bottom-[84px] sm:bottom-auto sm:top-4 z-50 max-w-[calc(100vw-2rem)]">
+        <div className="fixed left-1/2 -translate-x-1/2 bottom-[calc(92px+env(safe-area-inset-bottom))] sm:bottom-auto sm:top-4 z-50 max-w-[calc(100vw-2rem)]">
           <div className="bg-slate-900 text-white rounded-xl shadow-xl px-5 py-3.5 flex items-center gap-4">
             <span className="text-sm">{actionToast}</span>
             <button
