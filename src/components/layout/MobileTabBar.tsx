@@ -48,6 +48,14 @@ export default function MobileTabBar({ ids }: { ids: string[] }) {
   const [pending, setPending] = useState<number | null>(null);
   const tapTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(tapTimer.current), []);
+  // In-app browsers (LINE) read a finger drag as "swipe down to close the page" — the bar keeps the gesture.
+  useEffect(() => {
+    const bar = trackRef.current?.parentElement;
+    if (!bar) return;
+    const hold = (e: TouchEvent) => { if (e.cancelable) e.preventDefault(); };
+    bar.addEventListener('touchmove', hold, { passive: false });
+    return () => bar.removeEventListener('touchmove', hold);
+  }, []);
   // Let the stretch relax back when the finger stops moving.
   useEffect(() => {
     if (!stretch) return;

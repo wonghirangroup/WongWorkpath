@@ -14,6 +14,7 @@ import ErrorBoundary from '../ErrorBoundary';
 import { STATUS_LABEL, STATUS_PILL, STATUS_ICON } from '../projectBoard/statusMeta';
 import { canAccessNavItem, canManageEmployees } from '../../lib/permissions';
 import MobileTabBar, { TAB_BAR_IDS } from './MobileTabBar';
+import { preloadPages } from '../../lib/preloadPages';
 import { useHeaderBackOverride } from '../../lib/headerBack';
 import { MotionConfig } from 'motion/react';
 import { PageEnter, useClickRipple } from '../Motion';
@@ -46,6 +47,8 @@ export default function AppLayout() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const location = useLocation();
   useClickRipple();
+  // Fetch the main pages ahead of time once the app is idle (lib/preloadPages).
+  useEffect(() => { preloadPages(); }, []);
   const { pathname } = location;
   const navigate = useNavigate();
   // A page that opens a project (e.g. the calendar) can pass where its back arrow should return to;

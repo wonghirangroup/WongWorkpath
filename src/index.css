@@ -381,4 +381,8 @@ input::-ms-reveal, input::-ms-clear { display: none; }
 .sz-glass-skin.is-on { opacity: 1; scale: 1.03; }
 nav[data-dragging] .sz-nav-pill { opacity: 0 !important; }
 .sz-nav-lens { transition: none; scale: 1; }
+/* Android: no live blur (heavy while scrolling) — near-solid white instead; same look at a glance (main.tsx) */
+html.lite-glass .sz-glass-bar { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(255, 255, 255, .94); }
+html.lite-glass .sz-glass-skin { -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.lite-glass .liquid-side, html.lite-glass .liquid-handle { -webkit-backdrop-filter: none; backdrop-filter: none; background: #fff; }
 @media (prefers-reduced-motion: reduce) { .sz-glass-lens, .sz-glass-lens.is-drag, .sz-glass-skin, .sz-pill-base { transition: none; animation: none !important; } }

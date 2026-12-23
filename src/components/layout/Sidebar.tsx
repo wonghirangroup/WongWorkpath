@@ -98,6 +98,15 @@ function DragNav({ mobile, onPicked, children }: { mobile: boolean; onPicked?: (
   const swallowClick = useRef(false);
   const [lens, setLens] = useState<{ top: number; h: number } | null>(null);
   const items = () => Array.from(ref.current?.querySelectorAll<HTMLElement>('[data-nav-id]') ?? []);
+  // In-app browsers (LINE) treat a downward finger drag as "swipe down to close the page" — while a press is on
+  // the list, the page keeps the gesture (a non-passive touchmove that calls preventDefault).
+  useEffect(() => {
+    const nav = ref.current;
+    if (!nav) return;
+    const hold = (e: TouchEvent) => { if (press.current && e.cancelable) e.preventDefault(); };
+    nav.addEventListener('touchmove', hold, { passive: false });
+    return () => nav.removeEventListener('touchmove', hold);
+  }, []);
   const itemAt = (y: number) => {
     let best: HTMLElement | null = null;
     let dist = Infinity;
@@ -392,7 +401,7 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
       {isMobileMenuOpen && (
         <motion.div key="m-drawer" className="fixed inset-0 bg-[rgba(11,27,54,.35)] z-[45] lg:hidden flex" onClick={onCloseMobileMenu}
           initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
-          <motion.div className="liquid-side !rounded-none !rounded-r-[24px] w-72 max-w-[85vw] h-full p-4 flex flex-col gap-1 overflow-y-auto" onClick={(e) => e.stopPropagation()}
+          <motion.div className="liquid-side !rounded-none !rounded-r-[24px] w-72 max-w-[85vw] h-full p-4 flex flex-col gap-1 overflow-y-auto overscroll-contain" onClick={(e) => e.stopPropagation()}
             initial={{ x: '-100%' }} animate={{ x: 0 }} exit={{ x: '-100%' }} transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}>
             <div className="relative flex justify-between items-center pb-3 mb-2 border-b border-line">
               <div className="flex items-center gap-2">

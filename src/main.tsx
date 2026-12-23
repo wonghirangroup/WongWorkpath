@@ -14,6 +14,9 @@ installTaskPrefetch(); // point at a task row → its popup starts loading befor
 // iPhone/iPad zoom the page in when a field with text under 16px is tapped (comment box, popups) and leave it zoomed
 // (ผู้ใช้ 2569-12-08: ไม่อยากให้ขยายเองตอนพิมพ์). maximum-scale=1 stops that auto-zoom; iOS still allows pinch-zoom with
 // it, so only iOS gets it — on Android it would block pinch-zoom, and Android doesn't auto-zoom anyway.
+// Android (ผู้ใช้ 23 ธ.ค. 2569: หน่วงกว่า iPhone): live blur under fixed glass bars is heavy for many Android GPUs while
+// the page scrolls — index.css swaps it for a near-solid white there (html.lite-glass). iPhone keeps the glass.
+if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add('lite-glass');
 if (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
   document.querySelector('meta[name="viewport"]')?.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1');
 }
