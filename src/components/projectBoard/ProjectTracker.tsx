@@ -13,6 +13,7 @@ import { isApprovalGated } from '../../lib/projectApproval';
 import { displayName } from '../../lib/people';
 import EmployeeAvatar from '../EmployeeAvatar';
 import { TONE } from '../ui/wp';
+import GlassSegment from '../ui/GlassSegment';
 
 // ติดตามสถานะ (mockup 2569-11-25): view only — nothing to drag. Each task is a row with a parcel-tracking line
 // ยังไม่เริ่ม → กำลังทำ → รอตรวจ → เสร็จ (ต้องแก้ไข sits on กำลังทำ). "ตามคน" = what each person
@@ -169,15 +170,14 @@ export default function ProjectTracker({ tasks, employees, onOpen }: Props) {
   return (
     <section className="bg-white rounded-2xl border border-line shadow-card overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-line">
-        <div className="inline-flex p-1 rounded-[10px] bg-soft-2" role="tablist" aria-label="ติดตามแบบ">
+        <GlassSegment className="inline-flex p-1 rounded-[10px] bg-soft-2" role="tablist" aria-label="ติดตามแบบ">
           {([['task', 'ตามงาน'], ['person', 'ตามคน']] as const).map(([k, l]) => (
             <button key={k} type="button" role="tab" aria-selected={by === k} onClick={() => setBy(k)}
               className={`relative h-7 px-3 rounded-lg text-[12.5px] font-semibold cursor-pointer ${by === k ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
-              {by === k && <motion.span layoutId="tracker-by" className="absolute inset-0 rounded-lg bg-white shadow-[0_1px_2px_rgba(16,24,40,.12)]" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
               <span className="relative">{l}</span>
             </button>
           ))}
-        </div>
+        </GlassSegment>
         <span className="text-[11.5px] text-ink-3">ตัวเลขใต้ขั้น = อยู่ในขั้นนั้นนานเท่าไร (เวลางาน จ.–ศ. 9:00–18:00) · <b className="font-medium" style={{ color: TONE.late.fg }}>แดง</b> = เกิน 5 วัน</span>
       </div>
 

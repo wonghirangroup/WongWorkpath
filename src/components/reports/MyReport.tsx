@@ -8,6 +8,7 @@ import { openTaskPopup } from '../../lib/taskPopup';
 import { displayName } from '../../lib/people';
 import EmployeeAvatar from '../EmployeeAvatar';
 import { CARD, CARD_H, CARD_TITLE, LINK, TONE } from '../ui/wp';
+import GlassSegment from '../ui/GlassSegment';
 
 // "รายงานของฉัน" (SYNCZAG mockup 2569-11-26) — looking back at my own work, for employees and leads.
 // Everything shown comes from data the API really has: no month-over-month deltas or first-pass rates
@@ -100,12 +101,12 @@ export default function MyReport() {
   return (
     <div className="space-y-3.5">
       {myDivisions.length > 0 && (
-        <div role="tablist" aria-label="ดูรายงานของ" className="inline-flex gap-1 p-1 rounded-[11px] bg-soft border border-line">
+        <GlassSegment role="tablist" aria-label="ดูรายงานของ" className="inline-flex gap-1 p-1 rounded-[11px] bg-soft border border-line">
           {[{ v: 'me', l: 'ของฉัน' }, ...myDivisions.map((d) => ({ v: d.name, l: `ทั้งฝ่าย ${d.name}` }))].map((o) => (
             <button key={o.v} type="button" role="tab" aria-selected={scope === o.v} onClick={() => setScope(o.v)}
-              className={`h-8 px-3 rounded-lg text-[13px] font-semibold transition-colors ${scope === o.v ? 'bg-white text-brand-ink shadow-[0_1px_3px_rgba(11,27,54,.12)]' : 'text-ink-2 hover:text-ink cursor-pointer'}`}>{o.l}</button>
+              className={`h-8 px-3 rounded-lg text-[13px] font-semibold transition-colors ${scope === o.v ? 'text-brand-ink' : 'text-ink-2 hover:text-ink cursor-pointer'}`}>{o.l}</button>
           ))}
-        </div>
+        </GlassSegment>
       )}
       <section className="grid grid-cols-2 xl:grid-cols-4 gap-3">
         {kpi.map(({ Icon, label, v, unit, note, c, bad }) => (

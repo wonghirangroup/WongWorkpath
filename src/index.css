@@ -381,6 +381,11 @@ input::-ms-reveal, input::-ms-clear { display: none; }
 .sz-glass-skin.is-on { opacity: 1; scale: 1.03; }
 nav[data-dragging] .sz-nav-pill { opacity: 0 !important; }
 .sz-nav-lens { transition: none; scale: 1; }
+/* แท็บแคปซูล (ui/GlassSegment): glides to the new tab as glass, then fades back into the white capsule */
+.sz-seg-pill { transition: left .22s cubic-bezier(.22, 1, .36, 1), top .22s cubic-bezier(.22, 1, .36, 1), width .22s cubic-bezier(.22, 1, .36, 1), height .22s cubic-bezier(.22, 1, .36, 1), background-color .26s ease, box-shadow .26s ease; }
+.sz-seg-pill.is-glass { background-color: transparent !important; box-shadow: none !important; }
+.sz-seg-pill.is-drag { transition: width .12s ease, height .12s ease, background-color .12s ease, box-shadow .12s ease; }
+@media (prefers-reduced-motion: reduce) { .sz-seg-pill { transition: none; } }
 /* Android: no live blur (heavy while scrolling) — near-solid white instead; same look at a glance (main.tsx) */
 html.lite-glass .sz-glass-bar { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(255, 255, 255, .94); }
 html.lite-glass .sz-glass-skin { -webkit-backdrop-filter: none; backdrop-filter: none; }

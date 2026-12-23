@@ -45,6 +45,7 @@ import RedCount from '../ui/RedCount';
 import { isPendingMeeting, isPendingTask } from '../../lib/pendingWork';
 import { hasNews } from '../../lib/taskNews';
 import { PriorityBadge } from './PriorityPicker';
+import GlassSegment from '../ui/GlassSegment';
 
 type DetailTab = 'overview' | 'tasks' | 'team' | 'meetings' | 'phase' | 'timeline';
 type TaskFilter = 'all' | ProjectTaskStatus;
@@ -838,15 +839,14 @@ export default function ProjectDetail({ row, tasks, meetings, employees, current
 
       {tab === 'tasks' && (() => {
         const viewToggle = (
-          <div className="inline-flex p-1 rounded-[10px] bg-soft-2" role="tablist" aria-label="มุมมองงาน">
+          <GlassSegment className="inline-flex p-1 rounded-[10px] bg-soft-2" role="tablist" aria-label="มุมมองงาน">
             {([['list', 'รายการ'], ['track', 'ติดตามสถานะ'], ['updates', 'ตารางอัปเดต']] as const).map(([k, l]) => (
               <button key={k} type="button" role="tab" aria-selected={taskView === k} onClick={(e) => { keepTaskViewSpace(e.currentTarget); setTaskView(k); }}
                 className={`relative h-8 px-3.5 rounded-lg text-[13px] font-semibold cursor-pointer ${taskView === k ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
-                {taskView === k && <motion.span layoutId="task-view" className="absolute inset-0 rounded-lg bg-white shadow-[0_1px_2px_rgba(16,24,40,.12)]" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
                 <span className="relative inline-flex items-center gap-1.5">{l}{k === 'updates' && <RedCount n={tasks.filter((t) => (taskNews[t.id]?.updates ?? 0) > 0).length} label="งานที่มีอัปเดตใหม่" />}</span>
               </button>
             ))}
-          </div>
+          </GlassSegment>
         );
         if (taskView === 'updates') return (
           <div className="space-y-3" data-task-view style={taskViewMinH ? { minHeight: taskViewMinH } : undefined}>

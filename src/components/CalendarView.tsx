@@ -19,6 +19,7 @@ import EmployeeAvatar from './EmployeeAvatar';
 import RedCount from './ui/RedCount';
 import { isPendingMeeting } from '../lib/pendingWork';
 import YearView from './calendar/YearView';
+import GlassSegment from './ui/GlassSegment';
 
 // ปฏิทินและตารางเวลา — exactly the mockup (2569-11-24): a month grid (meetings / task due dates /
 // project end dates) on the left; on the right the picked day's items and "งานใกล้ถึงกำหนด" (next 7
@@ -202,12 +203,12 @@ export default function CalendarView() {
             <h3 className="text-[17px] font-bold text-ink min-w-[110px] sm:min-w-[150px] text-center">{view === 'year' ? `ปี ${y + 543}` : `${MONTHS[mo - 1]} ${y + 543}`}</h3>
             <button type="button" onClick={() => (view === 'year' ? shiftYear(1) : shiftMonth(1))} aria-label={view === 'year' ? 'ปีถัดไป' : 'เดือนถัดไป'} className="w-9 h-9 rounded-[10px] flex items-center justify-center text-ink-2 hover:bg-soft cursor-pointer"><ChevronRight size={18} /></button>
             <button type="button" onClick={() => { setDir(0); goToday(); }} className={`${BTN_SM} ml-1 whitespace-nowrap max-sm:px-2.5`}>วันนี้</button>
-            <div role="tablist" aria-label="มุมมอง" className="ml-auto inline-flex p-0.5 rounded-[10px] bg-soft-2">
+            <GlassSegment pillClassName="rounded-[8px] bg-white shadow-[0_1px_2px_rgba(11,27,54,.12)]" role="tablist" aria-label="มุมมอง" className="ml-auto inline-flex p-0.5 rounded-[10px] bg-soft-2">
               {([['month', 'เดือน'], ['year', 'ปี']] as const).map(([k, l]) => (
                 <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => { setDir(0); setView(k); }}
-                  className={`h-7 px-3 rounded-[8px] text-[12.5px] font-semibold cursor-pointer transition-colors ${view === k ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(11,27,54,.12)]' : 'text-ink-3 hover:text-ink'}`}>{l}</button>
+                  className={`h-7 px-3 rounded-[8px] text-[12.5px] font-semibold cursor-pointer transition-colors ${view === k ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>{l}</button>
               ))}
-            </div>
+            </GlassSegment>
           </div>
           {view === 'year' ? (
             <YearView year={y} months={MONTHS} today={today} selDay={selDay} dots={yearDots} holidayOn={holidayOn}

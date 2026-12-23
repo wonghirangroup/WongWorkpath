@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { AuditLog, Employee } from '../../types';
+import GlassSegment from '../ui/GlassSegment';
 
 // ภาพรวมระบบ → การใช้งานระบบ 30 วัน (ผู้ใช้ 2569-12-08, ไอเดียจาก dashboard ตัวอย่าง "อัตราการใช้งานรายวัน"):
 // one series of thin bars — คนที่ใช้งาน (distinct people with any logged action that day, sign-ins included) or
@@ -51,12 +52,12 @@ export default function UsageChart({ logs, employees }: { logs: AuditLog[]; empl
     <div className="px-[18px] pb-4">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <p className="text-[12.5px] text-ink-3">{mode === 'people' ? <>เฉลี่ย <b className="text-ink tabular-nums">{avg}</b> คน/วัน</> : <>รวม <b className="text-ink tabular-nums">{avg}</b> รายการใน 30 วัน</>}</p>
-        <div role="tablist" aria-label="ดูตาม" className="inline-flex rounded-lg bg-soft-2 p-0.5 text-[12.5px]">
+        <GlassSegment pillClassName="rounded-md bg-white shadow-[0_1px_2px_rgba(16,24,40,.12)]" role="tablist" aria-label="ดูตาม" className="inline-flex rounded-lg bg-soft-2 p-0.5 text-[12.5px]">
           {([['people', 'คนที่ใช้งาน'], ['actions', 'กิจกรรม']] as const).map(([m, t]) => (
             <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)}
-              className={`px-3 h-7 rounded-md cursor-pointer ${mode === m ? 'bg-white text-brand-ink font-semibold shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'}`}>{t}</button>
+              className={`px-3 h-7 rounded-md cursor-pointer ${mode === m ? 'text-brand-ink font-semibold' : 'text-ink-3 hover:text-ink'}`}>{t}</button>
           ))}
-        </div>
+        </GlassSegment>
       </div>
       <div className="relative flex gap-2">
         {/* y axis: 0 / half / top — recessive */}

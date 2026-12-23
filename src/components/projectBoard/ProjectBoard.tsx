@@ -27,6 +27,7 @@ import Dropdown from '../Dropdown';
 import ProjectTable from './ProjectTable';
 import ProjectCard from './ProjectCard';
 import RedCount from '../ui/RedCount';
+import GlassSegment from '../ui/GlassSegment';
 import { usePendingTasks } from '../../lib/usePendingWork';
 import ProjectDetail from './ProjectDetail';
 import NewProjectWizard from './NewProjectWizard';
@@ -429,7 +430,7 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
     <div className="space-y-4">
       {/* SYNCZAG mockup (2569-11-26): โครงการ | งานทั้งหมด on top; one card holds tabs, toolbar, list and pager. */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-        <div className="inline-flex p-1 rounded-xl bg-soft-2 w-fit max-sm:grid max-sm:grid-cols-4 max-sm:w-full max-sm:gap-0.5" role="tablist" aria-label="มุมมอง">
+        <GlassSegment className="inline-flex p-1 rounded-xl bg-soft-2 w-fit max-sm:grid max-sm:grid-cols-4 max-sm:w-full max-sm:gap-0.5" role="tablist" aria-label="มุมมอง">
           {([['all', 'โครงการ', Folder], [MY_TASKS, 'งานทั้งหมด', ListChecks], [PRIVATE_TASKS, 'งานส่วนตัว', Lock], [ROUTINES, 'งานประจำ', Repeat]] as const).map(([view, label, Icon]) => {
             const on = view === MY_TASKS ? isMyTasks : view === PRIVATE_TASKS ? isPrivate && !isRoutines : view === ROUTINES ? isRoutines : !isMyTasks && !isPrivate;
             const tasksView = view === MY_TASKS;
@@ -437,7 +438,6 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
             return (
               <button key={label} type="button" role="tab" aria-selected={on} onClick={() => changeFilter(view)}
                 className={`relative inline-flex items-center gap-1.5 h-8 px-3.5 max-sm:flex-col max-sm:justify-center max-sm:h-auto max-sm:py-1.5 max-sm:px-1 max-sm:gap-0.5 whitespace-nowrap rounded-lg text-[13px] max-sm:text-[11.5px] font-semibold cursor-pointer transition-colors ${on ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
-                {on && <motion.span layoutId="board-view" className="absolute inset-0 rounded-lg bg-white shadow-[0_1px_2px_rgba(16,24,40,.12)]" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
                 <Icon size={15} className="relative" /><span className="relative">{label}</span>
                 {/* One number only (ผู้ใช้ 17 ธ.ค. 2569: เลขเทา + เลขแดงซ้ำกัน) — red งานค้าง wins, otherwise the grey total. */}
                 {tasksView && red === 0 && <span className="relative ml-0.5 rounded-full bg-soft px-1.5 text-[11px] tabular-nums max-sm:absolute max-sm:top-1 max-sm:right-1.5 max-sm:ml-0 max-sm:px-1 max-sm:text-[10px] max-sm:leading-4">{myTaskCount}</span>}
@@ -446,7 +446,7 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
               </button>
             );
           })}
-        </div>
+        </GlassSegment>
         <div className={`relative w-full sm:ml-auto sm:max-w-80 ${isPrivate ? 'hidden' : ''}`}>
           <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-3 pointer-events-none" />
           <input
@@ -516,26 +516,24 @@ export default function ProjectBoard({ employees, onCreateFolder, currentUserId 
               <Download size={15} /> Export<span className="hidden sm:inline"> CSV</span>
             </button>}
             <div className="ml-auto flex items-center gap-1.5">
-              <div className="inline-flex p-1 rounded-[10px] bg-soft-2">
+              <GlassSegment className="inline-flex p-1 rounded-[10px] bg-soft-2" pillClassName="rounded-md bg-white shadow-[0_1px_2px_rgba(16,24,40,.12)]">
                 {(['all', 'mine'] as const).map((value) => (
                   <button key={value} type="button" onClick={() => { setScope(value); setCurrentPage(1); }} aria-pressed={scope === value}
                     className={`relative h-7 px-3 rounded-md text-[12.5px] font-semibold cursor-pointer ${scope === value ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
-                    {scope === value && <motion.span layoutId="board-scope" className="absolute inset-0 rounded-md bg-white shadow-[0_1px_2px_rgba(16,24,40,.12)]" />}
                     <span className="relative">{value === 'mine' ? 'ของฉัน' : 'ทั้งหมด'}</span>
                   </button>
                 ))}
-              </div>
-              <div className="inline-flex p-1 rounded-[10px] bg-soft-2">
+              </GlassSegment>
+              <GlassSegment className="inline-flex p-1 rounded-[10px] bg-soft-2" pillClassName="rounded-md bg-white shadow-[0_1px_2px_rgba(16,24,40,.12)]">
                 {([['list', 'ตาราง', List], ['grid', 'การ์ด', LayoutGrid]] as const).map(([value, label, Icon]) => (
                   <Tooltip key={value} content={`มุมมอง${label}`}>
                     <button type="button" onClick={() => { setView(value); setCurrentPage(1); }} aria-pressed={view === value} aria-label={`มุมมอง${label}`}
                       className={`relative w-8 h-7 rounded-md flex items-center justify-center cursor-pointer ${view === value ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
-                      {view === value && <motion.span layoutId="board-viewmode" className="absolute inset-0 rounded-md bg-white shadow-[0_1px_2px_rgba(16,24,40,.12)]" />}
                       <Icon size={15} className="relative" />
                     </button>
                   </Tooltip>
                 ))}
-              </div>
+              </GlassSegment>
             </div>
           </div>
 

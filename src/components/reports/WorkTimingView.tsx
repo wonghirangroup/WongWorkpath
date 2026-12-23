@@ -13,6 +13,7 @@ import type { Employee } from '../../types';
 import EmployeeAvatar from '../EmployeeAvatar';
 import SidePanel from '../ui/SidePanel';
 import { CARD, CARD_H, CARD_TITLE, LINK, TONE } from '../ui/wp';
+import GlassSegment from '../ui/GlassSegment';
 
 // รายงาน → ระยะเวลาการทำงาน (mockup v101, ผู้ใช้โอเค 2569-12-03). Every number says what it is ("ดองมาแล้ว 5 วัน").
 // พนักงาน: own work in 3 groups (ดองงาน / กำลังทำ / รอคนอื่น) + คุณ vs ฝ่ายเฉลี่ย ·
@@ -260,12 +261,12 @@ export default function WorkTimingView() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[12.5px] text-ink-3">{role === 'emp' ? 'เห็นเฉพาะงานของคุณ' : role === 'lead' ? (leadScope === 'me' ? 'งานของคุณ และงานที่รอคุณตรวจ' : `ทั้ง${leadScope}`) : scope || 'ทั้งบริษัท'} · นับเฉพาะเวลางาน จ.–ศ. 9:00–18:00 · กดที่งานเพื่อดูไทม์ไลน์</p>
         {role === 'lead' && (
-          <div role="tablist" aria-label="ดูของ" className="inline-flex gap-1 p-1 rounded-[11px] bg-soft border border-line">
+          <GlassSegment role="tablist" aria-label="ดูของ" className="inline-flex gap-1 p-1 rounded-[11px] bg-soft border border-line">
             {[...myDivisions.map((d) => ({ v: d.name, l: `ทั้ง${d.name}` })), { v: 'me', l: 'ของฉัน' }].map((o) => (
               <button key={o.v} type="button" role="tab" aria-selected={leadScope === o.v} onClick={() => { setScope(o.v); setPick(null); }}
-                className={`h-7 px-3 rounded-lg text-[12.5px] font-semibold transition-colors ${leadScope === o.v ? 'bg-white text-brand-ink shadow-[0_1px_3px_rgba(11,27,54,.12)]' : 'text-ink-2 hover:text-ink cursor-pointer'}`}>{o.l}</button>
+                className={`h-7 px-3 rounded-lg text-[12.5px] font-semibold transition-colors ${leadScope === o.v ? 'text-brand-ink' : 'text-ink-2 hover:text-ink cursor-pointer'}`}>{o.l}</button>
             ))}
-          </div>
+          </GlassSegment>
         )}
         {role === 'exec' && (
           <select aria-label="ฝ่าย" value={scope} onChange={(e) => { setScope(e.target.value); setPick(null); }} className="h-8 px-2.5 rounded-[9px] border border-line-2 bg-white text-[13px] text-ink">

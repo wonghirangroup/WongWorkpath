@@ -14,6 +14,7 @@ import OrgChart, { OrgChartHandle, EmployeeLocateSearch } from './OrgChart';
 import EmployeeCard from './EmployeeCard';
 import PageFooter from './PageFooter';
 import MobileEmployeeList from './MobileEmployeeList';
+import GlassSegment from './ui/GlassSegment';
 
 // Deliberately scoped to just the 8 fields the spec allows a plain employee to see about a
 // colleague — unlike EmployeeManagement's full EmployeeProfileModal, this never shows that
@@ -220,12 +221,12 @@ export default function EmployeeDirectory({ employees, orgDivisions, currentUser
                 />
               </div>
 
-              <div className="flex items-center gap-0.5 bg-soft-2 rounded-xl p-1 shrink-0 lg:ml-auto">
+              <GlassSegment className="flex items-center gap-0.5 bg-soft-2 rounded-xl p-1 shrink-0 lg:ml-auto">
                 <Tooltip content="มุมมองการ์ด">
                   <button
                     type="button"
-                    onClick={() => setViewMode('grid')}
-                    className={`w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF] focus-visible:ring-offset-1 ${viewMode === 'grid' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'}`}
+                    onClick={() => setViewMode('grid')} aria-pressed={viewMode === 'grid'}
+                    className={`w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF] focus-visible:ring-offset-1 ${viewMode === 'grid' ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}
                     aria-label="มุมมองการ์ด"
                   >
                     <LayoutGrid size={15} />
@@ -234,14 +235,14 @@ export default function EmployeeDirectory({ employees, orgDivisions, currentUser
                 <Tooltip content="มุมมองรายการ">
                   <button
                     type="button"
-                    onClick={() => setViewMode('list')}
-                    className={`w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF] focus-visible:ring-offset-1 ${viewMode === 'list' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'}`}
+                    onClick={() => setViewMode('list')} aria-pressed={viewMode === 'list'}
+                    className={`w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF] focus-visible:ring-offset-1 ${viewMode === 'list' ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}
                     aria-label="มุมมองรายการ"
                   >
                     <List size={15} />
                   </button>
                 </Tooltip>
-              </div>
+              </GlassSegment>
             </div>
           </div>
         ) : (
@@ -274,26 +275,26 @@ export default function EmployeeDirectory({ employees, orgDivisions, currentUser
           </div>
         )}
 
-        <div className="flex items-center gap-0.5 bg-soft-2 rounded-xl p-1 w-fit">
+        <GlassSegment className="flex items-center gap-0.5 bg-soft-2 rounded-xl p-1 w-fit">
           <button
             type="button"
-            onClick={() => setActiveTab('employees')}
+            onClick={() => setActiveTab('employees')} aria-pressed={activeTab === 'employees'}
             className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-              activeTab === 'employees' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
+              activeTab === 'employees' ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'
             }`}
           >
             <Briefcase size={13} /> รายชื่อพนักงาน
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('org')}
+            onClick={() => setActiveTab('org')} aria-pressed={activeTab === 'org'}
             className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-              activeTab === 'org' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
+              activeTab === 'org' ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'
             }`}
           >
             <Network size={13} /> โครงสร้างองค์กร
           </button>
-        </div>
+        </GlassSegment>
       </div>
 
       {activeTab === 'employees' ? (

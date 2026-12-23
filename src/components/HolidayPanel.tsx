@@ -8,6 +8,7 @@ import SidePanel from './ui/SidePanel';
 import Dropdown from './Dropdown';
 import ThaiDatePicker from './ThaiDatePicker';
 import { BTN, BTN_PRI } from './ui/wp';
+import GlassSegment from './ui/GlassSegment';
 
 // วันหยุด (sql/074, ผู้ใช้ 9 ธ.ค. · ปรับ 11 ธ.ค. 2569): by year, in two layers —
 //   ทั้งบริษัท  = everyone's days off · edited by หัวหน้า/ผู้แทนฝ่ายทุกคน + ผู้บริหาร (ไม่ใช่แอดมิน)
@@ -19,7 +20,7 @@ const DOW = ['อาทิตย์', 'จันทร์', 'อังคาร'
 const FIELD = 'h-9 px-3 text-[13px] border border-line-2 rounded-[10px] bg-white placeholder:text-[#767676] focus:outline-none focus:border-brand';
 const dateOf = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
 const thaiDate = (iso: string) => { const d = dateOf(iso); return `${DOW[d.getDay()].slice(0, 2)}. ${d.getDate()} ${MON3[d.getMonth()]} ${d.getFullYear() + 543}`; };
-const seg = (on: boolean) => `h-8 px-3 rounded-lg text-[13px] font-semibold transition-colors truncate ${on ? 'bg-white text-brand-ink shadow-[0_1px_3px_rgba(11,27,54,.12)]' : 'text-ink-2 hover:text-ink cursor-pointer'}`;
+const seg = (on: boolean) => `h-8 px-3 rounded-lg text-[13px] font-semibold transition-colors truncate ${on ? 'text-brand-ink' : 'text-ink-2 hover:text-ink cursor-pointer'}`;
 
 export default function HolidayPanel({ open, onClose, startYear, onShowInCalendar }: { open: boolean; onClose: () => void; startYear?: number; onShowInCalendar?: (isoDate: string) => void }) {
   const { holidays, divisions, myDivisionId, canEditCompany, editableDivisionIds } = useHolidaysState();
@@ -122,12 +123,12 @@ export default function HolidayPanel({ open, onClose, startYear, onShowInCalenda
         {/* ทั้งบริษัท | ฝ่าย */}
         {divisionChoices.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
-            <div role="tablist" aria-label="วันหยุดของ" className="inline-flex gap-1 p-1 rounded-[11px] bg-soft border border-line max-w-full">
+            <GlassSegment role="tablist" aria-label="วันหยุดของ" className="inline-flex gap-1 p-1 rounded-[11px] bg-soft border border-line max-w-full">
               <button type="button" role="tab" aria-selected={scope === 'company'} onClick={() => setScope('company')} className={seg(scope === 'company')}>ทั้งบริษัท</button>
               <button type="button" role="tab" aria-selected={scope === 'division'} onClick={() => setScope('division')} className={seg(scope === 'division')}>
                 {divisionChoices.length === 1 ? `ฝ่าย${divisionChoices[0].name.replace(/^ฝ่าย/, '')}` : 'รายฝ่าย'}
               </button>
-            </div>
+            </GlassSegment>
             {scope === 'division' && divisionChoices.length > 1 && (
               <div className="w-56 max-sm:flex-1">
                 <Dropdown<string> value={divisionId} onChange={setDivisionId} options={divisionChoices.map((d) => ({ value: d.id, label: d.name }))} />

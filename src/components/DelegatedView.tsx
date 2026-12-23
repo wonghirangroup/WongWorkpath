@@ -13,6 +13,7 @@ import { PageEnter } from './Motion';
 import { BTN_PRI, CARD, CARD_H, CARD_TITLE, LINK, PILL, TONE } from './ui/wp';
 import RedCount from './ui/RedCount';
 import { isPendingReceived } from '../lib/pendingWork';
+import GlassSegment from './ui/GlassSegment';
 
 // งานที่ฉันมอบหมาย (ผู้ใช้ 11 ธ.ค. 2569): anyone can hand a task to anyone (same or another ฝ่าย) — the one who
 // handed it out wants to see where it is now. A menu of its own for everyone + a short card on หน้าของฉัน.
@@ -205,12 +206,12 @@ export default function DelegatedView({ embedded = false }: { embedded?: boolean
       <section className={`${CARD} overflow-hidden`}>
         <div className={`${CARD_H} max-sm:gap-2`}>
           {/* ฉันมอบหมาย | มอบหมายให้ฉัน (ผู้ใช้ 11 ธ.ค. 2569) */}
-          <div role="tablist" aria-label="ทิศทาง" className="grid grid-cols-2 gap-1 p-1 rounded-[11px] bg-soft border border-line sm:w-80 max-sm:flex-1 max-sm:min-w-0">
+          <GlassSegment role="tablist" aria-label="ทิศทาง" className="grid grid-cols-2 gap-1 p-1 rounded-[11px] bg-soft border border-line sm:w-80 max-sm:flex-1 max-sm:min-w-0">
             {([[false, 'ฉันมอบหมาย'], [true, 'มอบหมายให้ฉัน']] as const).map(([v, l]) => (
               <button key={l} type="button" role="tab" aria-selected={received === v} onClick={() => { setReceived(v); setTab('all'); setWho('all'); }}
-                className={`h-8 inline-flex items-center justify-center gap-1.5 rounded-lg text-[13px] font-semibold transition-colors ${received === v ? 'bg-white text-brand-ink shadow-[0_1px_3px_rgba(11,27,54,.12)]' : 'text-ink-2 hover:text-ink cursor-pointer'}`}>{l}{v && <RedCount n={receivedPending} label={`ยังไม่เริ่ม ${receivedPending} งาน`} />}</button>
+                className={`h-8 inline-flex items-center justify-center gap-1.5 rounded-lg text-[13px] font-semibold transition-colors ${received === v ? 'text-brand-ink' : 'text-ink-2 hover:text-ink cursor-pointer'}`}>{l}{v && <RedCount n={receivedPending} label={`ยังไม่เริ่ม ${receivedPending} งาน`} />}</button>
             ))}
-          </div>
+          </GlassSegment>
           {!received && !embedded && <button type="button" aria-label="มอบหมายงานใหม่" className={`${BTN_PRI} max-sm:w-10 max-sm:px-0 max-sm:justify-center shrink-0`} onClick={() => openStandaloneTask({ delegate: true })}><Send size={15} /> <span className="max-sm:hidden">มอบหมายงานใหม่</span></button>}
         </div>
 

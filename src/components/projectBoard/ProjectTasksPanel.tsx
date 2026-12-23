@@ -17,6 +17,7 @@ import PeopleCell from './PeopleCell';
 import CommentCountBadge from '../CommentCountBadge';
 import { AckChip } from './TaskAck';
 import { NewsDot, NewsWhy } from '../ui/NewsDot';
+import GlassSegment from '../ui/GlassSegment';
 
 export type TaskStatusFilter = 'all' | ProjectTaskStatus;
 type AssigneeFilter = string; // 'all' | 'me' | 'none' | employee id
@@ -630,7 +631,7 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
           </h3>
         )}
         <div className="contents">
-          <div role="tablist" aria-label="ขอบเขตงาน" className="inline-flex items-center gap-0.5 bg-soft-2 rounded-[10px] p-1">
+          <GlassSegment role="tablist" aria-label="ขอบเขตงาน" className="inline-flex items-center gap-0.5 bg-soft-2 rounded-[10px] p-1">
             {([['all', 'ทั้งหมด', tasks.length], ['me', 'ของฉัน', myTaskCount]] as const).map(([value, label, count]) => {
               const active = value === 'me' ? assignee === 'me' : assignee !== 'me';
               return (
@@ -641,14 +642,14 @@ export default function ProjectTasksPanel(props: ProjectTasksPanelProps) {
                   aria-selected={active}
                   onClick={() => setAssignee(value)}
                   className={`inline-flex items-center gap-1.5 px-3 h-7 rounded-lg text-[12.5px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
-                    active ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
+                    active ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'
                   }`}
                 >
                   {value === 'me' && <UserIcon size={13} />} {label} ({count})
                 </button>
               );
             })}
-          </div>
+          </GlassSegment>
           {onCreateFolder && (
             <button
               type="button"

@@ -5,6 +5,7 @@ import ExecReportExtra from '../components/reports/ExecReportExtra';
 import WorkTimingView from '../components/reports/WorkTimingView';
 import { TabFade } from '../components/Motion';
 import { useAppData } from '../context/AppDataContext';
+import GlassSegment from '../components/ui/GlassSegment';
 
 // Reports by role (mockup 2569-11-24): ผู้บริหาร = company-wide ภาพรวม / รายงาน + ผลงานรายฝ่าย /
 // ภาระงานรายคน / การอนุมัติ · everyone else = รายงานของฉัน.
@@ -17,13 +18,13 @@ export default function ReportsPage() {
   const tabs = [{ v: 'sum', l: exec ? 'ภาพรวม / รายงาน' : 'รายงานของฉัน' }, { v: 'time', l: 'ระยะเวลาการทำงาน' }];
   return (
     <div className="space-y-3.5">
-      <div role="tablist" aria-label="รายงาน" className="inline-flex gap-1 p-1 rounded-[11px] bg-soft border border-line">
+      <GlassSegment role="tablist" aria-label="รายงาน" className="inline-flex gap-1 p-1 rounded-[11px] bg-soft border border-line">
         {tabs.map((o) => (
           <button key={o.v} type="button" role="tab" aria-selected={tab === o.v}
             onClick={() => setParams(o.v === 'time' ? { tab: 'time' } : {}, { replace: true })}
-            className={`h-8 px-3 rounded-lg text-[13px] font-semibold transition-colors ${tab === o.v ? 'bg-white text-brand-ink shadow-[0_1px_3px_rgba(11,27,54,.12)]' : 'text-ink-2 hover:text-ink cursor-pointer'}`}>{o.l}</button>
+            className={`h-8 px-3 rounded-lg text-[13px] font-semibold transition-colors ${tab === o.v ? 'text-brand-ink' : 'text-ink-2 hover:text-ink cursor-pointer'}`}>{o.l}</button>
         ))}
-      </div>
+      </GlassSegment>
       <TabFade swapKey={tab}>
         {tab === 'time' ? <WorkTimingView /> : exec ? (
           <div className="space-y-3.5">

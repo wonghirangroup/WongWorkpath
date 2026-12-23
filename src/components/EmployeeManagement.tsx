@@ -37,6 +37,7 @@ import ActivityLog from './admin/ActivityLog';
 import Pagination from './Pagination';
 import PendingRequestCard from './projectBoard/PendingRequestCard';
 import { useEscapeToClose } from '../lib/useEscapeToClose';
+import GlassSegment from './ui/GlassSegment';
 
 const DEFAULT_PASSWORD = 'Wongwork2026!';
 
@@ -415,12 +416,12 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
 
           )}
 
-          <div className="flex items-center gap-0.5 bg-soft-2 rounded-xl p-1 shrink-0">
+          <GlassSegment className="flex items-center gap-0.5 bg-soft-2 rounded-xl p-1 shrink-0">
             <Tooltip content="มุมมองการ์ด">
               <button
                 type="button"
-                onClick={() => setViewMode('grid')}
-                className={`w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF] focus-visible:ring-offset-1 ${viewMode === 'grid' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'}`}
+                onClick={() => setViewMode('grid')} aria-pressed={viewMode === 'grid'}
+                className={`w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF] focus-visible:ring-offset-1 ${viewMode === 'grid' ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}
                 aria-label="มุมมองการ์ด"
               >
                 <LayoutGrid size={15} />
@@ -429,14 +430,14 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
             <Tooltip content="มุมมองรายการ">
               <button
                 type="button"
-                onClick={() => setViewMode('list')}
-                className={`w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF] focus-visible:ring-offset-1 ${viewMode === 'list' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'}`}
+                onClick={() => setViewMode('list')} aria-pressed={viewMode === 'list'}
+                className={`w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF] focus-visible:ring-offset-1 ${viewMode === 'list' ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}
                 aria-label="มุมมองรายการ"
               >
                 <List size={15} />
               </button>
             </Tooltip>
-          </div>
+          </GlassSegment>
         </div>
       </div>
       ) : activeTab === 'logs' ? null /* บันทึกกิจกรรม has its own filters (ActivityLog) */ : activeTab === 'org' ? (
@@ -496,14 +497,14 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
       ) : null}
 
       {section ? ((activeTab === 'org' || activeTab === 'heads' || activeTab === 'companies') && (canEditOrg || canCompanies) && (
-      <div className="flex items-center gap-0.5 bg-soft-2 rounded-xl p-1 w-fit max-w-full overflow-x-auto max-sm:grid max-sm:grid-flow-col max-sm:auto-cols-fr max-sm:w-full">
+      <GlassSegment className="flex items-center gap-0.5 bg-soft-2 rounded-xl p-1 w-fit max-w-full overflow-x-auto max-sm:grid max-sm:grid-flow-col max-sm:auto-cols-fr max-sm:w-full">
         {([['org', 'ผังองค์กร', Network], ...(canEditOrg ? [['heads', 'หัวหน้าฝ่าย', Crown]] as const : []), ...(canCompanies ? [['companies', 'บริษัท', Building2]] as const : [])] as const).map(([t, label, Icon]) => (
-          <button key={t} type="button" onClick={() => goSection(t)}
-            className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 max-sm:justify-center ${activeTab === t ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'}`}>
+          <button key={t} type="button" onClick={() => goSection(t)} aria-pressed={activeTab === t}
+            className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 max-sm:justify-center ${activeTab === t ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'}`}>
             <Icon size={13} /> {label}
           </button>
         ))}
-      </div>
+      </GlassSegment>
       )) : (
       <>
       {/* มือถือ: dropdown แทนแท็บ 2 แถว (ผู้ใช้ 14 ธ.ค. 2569) */}
@@ -514,21 +515,21 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
           { value: 'logs', label: 'บันทึกกิจกรรม (Log)' },
         ]} />
       </div>
-      <div className="flex items-center gap-0.5 bg-soft-2 rounded-xl p-1 w-fit max-w-full overflow-x-auto max-sm:hidden">
+      <GlassSegment className="flex items-center gap-0.5 bg-soft-2 rounded-xl p-1 w-fit max-w-full overflow-x-auto max-sm:hidden">
         <button
           type="button"
-          onClick={() => setActiveTab('employees')}
+          onClick={() => setActiveTab('employees')} aria-pressed={activeTab === 'employees'}
           className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 max-sm:justify-center ${
-            activeTab === 'employees' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
+            activeTab === 'employees' ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'
           }`}
         >
           <Briefcase size={13} /> รายชื่อพนักงาน
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab('org')}
+          onClick={() => setActiveTab('org')} aria-pressed={activeTab === 'org'}
           className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 max-sm:justify-center ${
-            activeTab === 'org' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
+            activeTab === 'org' ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'
           }`}
         >
           <Network size={13} /> โครงสร้างองค์กร
@@ -536,32 +537,32 @@ export default function EmployeeManagement({ employees, auditLogs, currentUserId
         {/* หัวหน้าฝ่าย: same rule as editing the org structure — superadmin / ผู้บริหาร only. */}
         {canEditOrg && <button
           type="button"
-          onClick={() => setActiveTab('heads')}
+          onClick={() => setActiveTab('heads')} aria-pressed={activeTab === 'heads'}
           className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 max-sm:justify-center ${
-            activeTab === 'heads' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
+            activeTab === 'heads' ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'
           }`}
         >
           <Crown size={13} /> หัวหน้าฝ่าย
         </button>}
         {canCompanies && <button
           type="button"
-          onClick={() => setActiveTab('companies')}
+          onClick={() => setActiveTab('companies')} aria-pressed={activeTab === 'companies'}
           className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 max-sm:justify-center ${
-            activeTab === 'companies' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
+            activeTab === 'companies' ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'
           }`}
         >
           <Building2 size={13} /> บริษัท
         </button>}
         <button
           type="button"
-          onClick={() => setActiveTab('logs')}
+          onClick={() => setActiveTab('logs')} aria-pressed={activeTab === 'logs'}
           className={`flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 max-sm:justify-center ${
-            activeTab === 'logs' ? 'bg-white text-brand-ink shadow-[0_1px_2px_rgba(16,24,40,.12)]' : 'text-ink-3 hover:text-ink'
+            activeTab === 'logs' ? 'text-brand-ink' : 'text-ink-3 hover:text-ink'
           }`}
         >
           <ScrollText size={13} /> บันทึกกิจกรรม (Log)
         </button>
-      </div>
+      </GlassSegment>
       </>
       )}
       </div>
