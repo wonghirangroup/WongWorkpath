@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Eye, Pencil, PenLine, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Pencil, PenLine, Trash2, X } from 'lucide-react';
 import RedCount from '../ui/RedCount';
 import { useAppData } from '../../context/AppDataContext';
 import { useConfirm } from '../../context/ConfirmContext';
@@ -21,25 +21,7 @@ import { BTN_SM } from '../ui/wp';
 // people who follow the task see a red dot instead (server/routes/task-updates.ts).
 const SHOW = 3;
 
-function Avatar({ e, size }: { e: Employee; size: number }) {
-  return e.avatar
-    ? <img src={e.avatar} alt="" className="rounded-full object-cover ring-2 ring-white" style={{ width: size, height: size }} />
-    : <span className="rounded-full ring-2 ring-white inline-block"><EmployeeAvatar name={e.name} sizePx={size} /></span>;
-}
-
-function SeenLine({ u, byId, me }: { u: TaskUpdate; byId: Map<string, Employee>; me: string }) {
-  const people = u.seenBy.map((s) => byId.get(s.id)).filter((e): e is Employee => !!e);
-  if (!people.length) return <p className="flex items-center gap-1.5 text-[11.5px] text-ink-3"><Eye size={13} /> ยังไม่มีใครเปิดดู</p>;
-  const names = people.map((e) => (e.id === me ? 'คุณ' : displayName(e)));
-  const text = names.length <= 3 ? names.join(', ') : `${names.slice(0, 2).join(', ')} และอีก ${names.length - 2} คน`;
-  return (
-    <p className="flex items-center gap-1.5 text-[11.5px] text-ink-3" title={`เห็นแล้ว: ${names.join(', ')}`}>
-      <Eye size={13} className="shrink-0" /> เห็นแล้ว
-      <span className="flex -space-x-1.5">{people.slice(0, 5).map((e) => <Avatar key={e.id} e={e} size={18} />)}</span>
-      <span className="truncate">{text}</span>
-    </p>
-  );
-}
+import { SeenAvatar as Avatar, SeenLine } from './SeenLine';
 
 /** ติดปัญหา chip beside the task title (ผู้ใช้ 22 ธ.ค. 2569) · its × = แก้ได้แล้ว (assignee / creator), no new update needed. */
 export function ProblemChip({ task }: { task: ProjectTaskItem }) {
@@ -208,7 +190,7 @@ export default function TaskUpdates({ task, className }: { task: ProjectTaskItem
               </div>
               {u.body && <p className="text-[13.5px] text-ink-2 whitespace-pre-line break-words"><LinkText text={u.body} /></p>}
               <NoteAttachmentsList links={u.links} files={files} />
-              <SeenLine u={u} byId={byId} me={me} />
+              <SeenLine seenBy={u.seenBy} byId={byId} me={me} />
             </li>
           );
         })}

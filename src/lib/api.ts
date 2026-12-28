@@ -522,6 +522,17 @@ export interface MeetingNoteEntry {
   fileIds: string[];
   createdAt: string;
   updatedAt: string;
+  /** who has opened the meeting since this note was there (not the author) — sql/081 */
+  seenBy?: { id: string; at: string }[];
+}
+
+/** Opening a meeting = I've seen every note in it (ผู้ใช้ 28 ธ.ค.). Best effort. */
+export async function markMeetingNotesSeen(meetingId: string): Promise<{ id: string; at: string }[]> {
+  try {
+    const res = await authFetch(`${API_BASE_URL}/api/meetings/${encodeURIComponent(meetingId)}/note-entries/seen`, { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    return res.ok && Array.isArray(data.legacySeenBy) ? data.legacySeenBy : [];
+  } catch { return []; }
 }
 
 export async function fetchMeetingNoteEntries(meetingId: string): Promise<MeetingNoteEntry[]> {

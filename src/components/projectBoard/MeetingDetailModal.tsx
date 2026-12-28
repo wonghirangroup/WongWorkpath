@@ -1,3 +1,4 @@
+import { SeenLine } from './SeenLine';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
@@ -15,6 +16,7 @@ import {
   ApiError,
   MeetingNoteEntry,
   fetchMeetingNoteEntries,
+  markMeetingNotesSeen,
   createMeetingNoteEntry,
   updateMeetingNoteEntry,
   deleteMeetingNoteEntry,
@@ -473,6 +475,7 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
   const canWrite = meeting.createdBy === me || meeting.attendeeIds.includes(me) || isSuperadmin;
 
   const [entries, setEntries] = useState<MeetingNoteEntry[]>([]);
+  const [legacySeenBy, setLegacySeenBy] = useState<{ id: string }[] | null>(null);
   const [refreshing, setRefreshing] = useState(true);
   const [busy, setBusy] = useState(false);
   const [activeEditor, setActiveEditor] = useState<null | { kind: 'new' } | { kind: 'entry'; entryId: string } | { kind: 'legacy' }>(null);
@@ -480,6 +483,7 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const memberIds = Array.from(new Set([meeting.createdBy, ...meeting.attendeeIds].filter((x): x is string => Boolean(x))));
+  const byId = new Map(employees.map((e) => [e.id, e]));
   const meetingMembers: MeetingMember[] = memberIds
     .map((id) => {
       const employee = employees.find((e) => e.id === id);
@@ -491,9 +495,10 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
   useEffect(() => {
     let alive = true;
     setRefreshing(true);
+    // Mark seen first, then load — so my own "เห็นแล้ว" is already in the list.
     Promise.allSettled([
       handleRefreshMeeting(opened.id),
-      fetchMeetingNoteEntries(opened.id),
+      markMeetingNotesSeen(opened.id).then((legacy) => { if (alive) setLegacySeenBy(legacy); return fetchMeetingNoteEntries(opened.id); }),
     ]).then(([, entriesRes]) => {
       if (!alive) return;
       if (entriesRes.status === 'fulfilled') {
@@ -729,6 +734,7 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
                     </div>
                   )}
                   <NoteAttachmentsList links={legacyLinks} files={legacyFiles} />
+                  {legacySeenBy && <SeenLine seenBy={legacySeenBy} byId={byId} me={me} />}
                 </>
               )}
             </article>
@@ -827,6 +833,7 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
                       </div>
                     )}
                     <NoteAttachmentsList links={entry.links} files={entryFiles} />
+                    {entry.seenBy && <SeenLine seenBy={entry.seenBy} byId={byId} me={me} />}
                   </>
                 )}
               </article>

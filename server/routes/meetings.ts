@@ -474,10 +474,44 @@ meetingsRouter.get('/:id/note-entries', async (req, res) => {
         ORDER BY created_at ASC, id ASC`,
       [m.id]
     );
-    res.json(rows.map(toNoteEntry));
+    // "เห็นแล้ว" under each note (sql/081) — missing table = no seen list, notes still load.
+    const seen: { entry_id: string; employee_id: string; seen_at: string }[] = rows.length
+      ? await pool.query<RowDataPacket[]>(
+          'SELECT entry_id, employee_id, seen_at FROM meeting_note_seen WHERE entry_id IN (?) ORDER BY seen_at ASC', [rows.map((r) => r.id)],
+        ).then(([s]) => s as { entry_id: string; employee_id: string; seen_at: string }[]).catch(() => [])
+      : [];
+    res.json(rows.map((r) => ({
+      ...toNoteEntry(r),
+      seenBy: seen.filter((s) => s.entry_id === r.id && String(s.employee_id) !== String(r.author_employee_id)).map((s) => ({ id: String(s.employee_id), at: s.seen_at })),
+    })));
   } catch (err) {
     if (isMissingTableError(err)) return res.json([]);
     console.error('GET /api/meetings/:id/note-entries failed:', err);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
+  }
+});
+
+// Opening the meeting: I've now seen every note in it (shown as "เห็นแล้ว" to everyone, like task updates).
+meetingsRouter.post('/:id/note-entries/seen', async (req, res) => {
+  try {
+    const [[m]] = await pool.query<MeetingRowDb[]>('SELECT id, visibility, created_by, attendee_ids, notes, notes_links, notes_file_ids, notes_updated_by FROM meeting WHERE id = ?', [req.params.id]);
+    if (!m || !canSeeMeeting(m, req.actorId)) return res.status(404).json({ message: 'ไม่พบการประชุมนี้' });
+    await pool.query(
+      `INSERT IGNORE INTO meeting_note_seen (entry_id, employee_id, seen_at)
+         SELECT e.id, ?, NOW() FROM meeting_note_entry e WHERE e.meeting_id = ? AND e.author_employee_id <> ?`,
+      [req.actorId, m.id, req.actorId],
+    );
+    // The old single note on the meeting row (before sql/077) — keyed "m:<meeting id>".
+    const legacyKey = `m:${m.id}`;
+    const hasLegacy = Boolean(m.notes || (m.notes_links && m.notes_links !== '[]') || (m.notes_file_ids && m.notes_file_ids !== '[]'));
+    if (hasLegacy && m.notes_updated_by !== req.actorId) {
+      await pool.query('INSERT IGNORE INTO meeting_note_seen (entry_id, employee_id, seen_at) VALUES (?, ?, NOW())', [legacyKey, req.actorId]);
+    }
+    const [legacy] = await pool.query<RowDataPacket[]>('SELECT employee_id, seen_at FROM meeting_note_seen WHERE entry_id = ? ORDER BY seen_at ASC', [legacyKey]);
+    res.json({ ok: true, legacySeenBy: legacy.filter((s) => s.employee_id !== m.notes_updated_by).map((s) => ({ id: String(s.employee_id), at: s.seen_at })) });
+  } catch (err) {
+    if (isMissingTableError(err)) return res.json({ ok: true, legacySeenBy: [] });
+    console.error('POST /api/meetings/:id/note-entries/seen failed:', err);
     res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง' });
   }
 });
@@ -647,6 +681,7 @@ meetingsRouter.delete('/:id/note-entries/:entryId', async (req, res) => {
     }
 
     await pool.query('DELETE FROM meeting_note_entry WHERE id = ? AND meeting_id = ?', [existing.id, m.id]);
+    await pool.query('DELETE FROM meeting_note_seen WHERE entry_id = ?', [existing.id]).catch(() => {});
     res.json({ deleted: existing.id });
   } catch (err) {
     console.error('DELETE /api/meetings/:id/note-entries/:entryId failed:', err);
@@ -664,6 +699,10 @@ meetingsRouter.delete('/:id', async (req, res) => {
     if (!isCreator && !(await isEmployeeManagerActor(req.actorId))) {
       return res.status(403).json({ message: 'ลบการประชุมได้เฉพาะผู้สร้างนัดหรือแอดมิน' });
     }
+    await pool.query(
+      'DELETE FROM meeting_note_seen WHERE entry_id = ? OR entry_id IN (SELECT id FROM meeting_note_entry WHERE meeting_id = ?)',
+      [`m:${req.params.id}`, req.params.id],
+    ).catch(() => {});
     await pool.query('DELETE FROM meeting_note_entry WHERE meeting_id = ?', [req.params.id]).catch((err) => {
       if (!isMissingTableError(err)) throw err;
     });
