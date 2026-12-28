@@ -180,7 +180,7 @@ export default function AppLayout() {
           />
         </div>
 
-        <main className={`flex-1 overflow-y-auto bg-transparent print:overflow-visible print:p-0 p-4 sm:p-6 lg:px-8 lg:pt-3.75 lg:pb-4 ${hasTabBar ? 'max-md:pb-[calc(96px+env(safe-area-inset-bottom))]' : ''}`}>
+        <main className={`flex-1 overflow-y-auto bg-transparent print:overflow-visible print:p-0 p-4 sm:p-6 lg:px-8 lg:pt-3.75 lg:pb-4 ${hasTabBar ? 'max-md:pb-[calc(124px+env(safe-area-inset-bottom))]' : ''}`}>
           {/* Keyed by route so moving to another page clears a crash on the previous one; Suspense
               covers the lazily-loaded page chunks (see App.tsx). */}
           {/* The inbox and its reading page share one key, so moving between them doesn't re-run the

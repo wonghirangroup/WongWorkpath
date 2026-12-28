@@ -283,7 +283,8 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
           {/* The selected pill glides between items (shared layout id). */}
           {on && <NavPill mobile={mobile} path={pathname} />}
           <Icon size={19} strokeWidth={1.75} className={`relative z-[1] shrink-0 ${on ? 'text-brand' : 'text-ink-3'}`} />
-          <span className={`relative z-[1] truncate ${mini ? 'opacity-0' : fade}`}>{label}</span>
+          {/* The drawer is always full width — the desktop collapse must not fade its labels (bug 25 ธ.ค.). */}
+          <span className={`relative z-[1] truncate ${mini ? 'opacity-0' : mobile ? '' : fade}`}>{label}</span>
           {badge > 0 && (
             <span
               className={`z-[1] tabular-nums text-[11px] leading-[18px] bg-[#E5484D] text-white font-semibold rounded-full text-center ${
@@ -378,7 +379,8 @@ export default function Sidebar({ isMobileMenuOpen, onCloseMobileMenu }: Sidebar
         </aside>
 
         {/* Collapsed only: the edge handle that expands the menu again. */}
-        <Tooltip content="ขยายเมนู" placement="right">
+        {/* Below the handle, over the narrow sidebar — to the right it covered the page title (bug 25 ธ.ค.). */}
+        <Tooltip content="ขยายเมนู" placement="bottom">
           <button
             type="button"
             onClick={() => setIsCollapsed(false)}
