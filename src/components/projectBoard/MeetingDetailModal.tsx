@@ -1,8 +1,8 @@
 import { SeenLine } from './SeenLine';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { X, Clock, MapPin, Link2, Ban, Pencil, ArrowUpRight, ListChecks, Folder, Paperclip, Send, NotebookPen, Lock, Check, FileText, Repeat, Bell, Plus, Trash2, Eye } from 'lucide-react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { X, Clock, MapPin, Link2, Ban, Pencil, ArrowUpRight, ListChecks, Folder, Paperclip, Send, NotebookPen, Lock, Check, FileText, Repeat, Bell, Plus, Trash2, ChevronDown, ChevronUp } from 'lucide-react';
 import { Employee, LinkedDoc, Meeting } from '../../types';
 import { displayName } from '../../lib/people';
 import { formatThaiDateShort } from '../../lib/datetime';
@@ -30,89 +30,37 @@ import { isImageDoc, openImageViewer } from '../ui/ImageViewer';
 type NoteLink = { label: string; url: string };
 type NotifyMode = 'none' | 'all' | 'custom';
 type MeetingMember = { id: string; employee: Employee; isOrganizer: boolean };
-type ViewedNote = {
-  author?: Employee;
-  authorFallback: string;
-  timestamp?: string;
-  wasEdited?: boolean;
-  body?: string;
-  links: NoteLink[];
-  files: LinkedDoc[];
-};
-
-function NoteViewerModal({ note, onClose }: { note: ViewedNote | null; onClose: () => void }) {
-  useEscapeToClose(Boolean(note), onClose);
-  return createPortal(
-    <AnimatePresence>
-      {note && (
-        <motion.div
-          key="note-viewer-modal"
-          className="fixed inset-0 z-[70] flex items-center justify-center p-4"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-        >
-          <div className="absolute inset-0 bg-[rgba(15,19,26,.48)]" onClick={onClose} />
-          <motion.div
-            initial={{ opacity: 0, y: 12, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 8, scale: 0.98 }}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            role="dialog"
-            aria-modal="true"
-            aria-label="อ่านบันทึกการประชุม"
-            className="relative bg-white rounded-[18px] shadow-2xl w-full max-w-md max-h-[82vh] flex flex-col overflow-hidden"
-          >
-            <header className="flex items-center justify-between gap-3 px-4 py-3.5 border-b border-line">
-              <div className="flex items-center gap-2.5 min-w-0">
-                {note.author ? (
-                  <Person e={note.author} size={32} />
-                ) : (
-                  <span className="w-8 h-8 rounded-full bg-soft grid place-items-center text-ink-3 shrink-0">
-                    <NotebookPen size={15} />
-                  </span>
-                )}
-                <div className="min-w-0">
-                  <p className="text-[14px] font-bold text-ink truncate">
-                    {note.author ? displayName(note.author) : note.authorFallback}
-                  </p>
-                  {note.timestamp && (
-                    <p className="text-[11.5px] text-ink-3 tabular-nums">
-                      {formatThaiDateTimeShort(note.timestamp)}
-                      {note.wasEdited && <span className="ml-1">(แก้ไขแล้ว)</span>}
-                    </p>
-                  )}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="ปิดหน้าต่างบันทึก"
-                className="w-8 h-8 rounded-[10px] flex items-center justify-center text-ink-2 hover:bg-soft cursor-pointer shrink-0"
-              >
-                <X size={17} />
-              </button>
-            </header>
-
-            <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-3">
-              {note.body ? (
-                <div className="text-[14px] leading-relaxed text-ink whitespace-pre-wrap break-words">
-                  {note.body}
-                </div>
-              ) : (
-                <p className="text-[13px] text-ink-3">ไม่มีข้อความ</p>
-              )}
-              <NoteAttachmentsList links={note.links} files={note.files} />
-            </div>
-
-            <footer className="flex justify-end px-4 py-3 border-t border-line">
-              <button type="button" onClick={onClose} className={BTN}>ปิด</button>
-            </footer>
-          </motion.div>
-        </motion.div>
+// Long notes show their first 6 lines with a fade + อ่านต่อ, expanding in place (ผู้ใช้ 28 ธ.ค. — แทนปุ่ม ดู
+// ที่เปิดหน้าต่างซ้อน). Short notes show whole, no button.
+function NoteBody({ text }: { text: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || open) return;
+    const measure = () => setLong(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [text, open]);
+  return (
+    <div>
+      <div
+        ref={ref}
+        className={`text-[13.5px] leading-relaxed text-ink whitespace-pre-wrap break-words ${open ? '' : 'line-clamp-6'}`}
+        style={!open && long ? { maskImage: 'linear-gradient(to bottom, #000 60%, transparent)', WebkitMaskImage: 'linear-gradient(to bottom, #000 60%, transparent)' } : undefined}
+      >
+        {text}
+      </div>
+      {(long || open) && (
+        <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open}
+          className="mt-1 inline-flex items-center gap-1 text-[12.5px] font-medium text-ink-3 hover:text-ink cursor-pointer">
+          {open ? <>ย่อลง <ChevronUp size={14} /></> : <>อ่านต่อ <ChevronDown size={14} /></>}
+        </button>
       )}
-    </AnimatePresence>,
-    document.body
+    </div>
   );
 }
 
@@ -479,7 +427,6 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
   const [refreshing, setRefreshing] = useState(true);
   const [busy, setBusy] = useState(false);
   const [activeEditor, setActiveEditor] = useState<null | { kind: 'new' } | { kind: 'entry'; entryId: string } | { kind: 'legacy' }>(null);
-  const [viewingNote, setViewingNote] = useState<ViewedNote | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const memberIds = Array.from(new Set([meeting.createdBy, ...meeting.attendeeIds].filter((x): x is string => Boolean(x))));
@@ -680,22 +627,6 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
                 </div>
                 {activeEditor?.kind !== 'legacy' && (
                   <div className="flex items-center gap-0.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setViewingNote({
-                        author: legacyAuthor,
-                        authorFallback: 'บันทึกการประชุม',
-                        timestamp: meeting.notesUpdatedAt,
-                        body: meeting.notes,
-                        links: legacyLinks,
-                        files: legacyFiles,
-                      })}
-                      aria-label="ดูบันทึกเต็ม"
-                      title="ดูบันทึกเต็ม"
-                      className="inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[12px] font-medium text-ink-3 hover:text-brand-ink hover:bg-white cursor-pointer transition-colors shrink-0"
-                    >
-                      <Eye size={13} /> ดู
-                    </button>
                     {canEditLegacy && (
                       <button
                         type="button"
@@ -728,11 +659,7 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
                 />
               ) : (
                 <>
-                  {meeting.notes && (
-                    <div className="text-[13.5px] leading-relaxed text-ink whitespace-pre-wrap break-words">
-                      {meeting.notes}
-                    </div>
-                  )}
+                  {meeting.notes && <NoteBody text={meeting.notes} />}
                   <NoteAttachmentsList links={legacyLinks} files={legacyFiles} />
                   {legacySeenBy && <SeenLine seenBy={legacySeenBy} byId={byId} me={me} />}
                 </>
@@ -771,23 +698,6 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
                   </div>
                   {!isEditingThis && (
                     <div className="flex items-center gap-0.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setViewingNote({
-                          author,
-                          authorFallback: 'ผู้เข้าร่วมประชุม',
-                          timestamp: entry.createdAt,
-                          wasEdited,
-                          body: entry.body,
-                          links: entry.links,
-                          files: entryFiles,
-                        })}
-                        aria-label="ดูบันทึกเต็ม"
-                        title="ดูบันทึกเต็ม"
-                        className="inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[12px] font-medium text-ink-3 hover:text-brand-ink hover:bg-white cursor-pointer transition-colors"
-                      >
-                        <Eye size={13} /> ดู
-                      </button>
                       {canEditEntry && (
                         <button
                           type="button"
@@ -827,11 +737,7 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
                   />
                 ) : (
                   <>
-                    {entry.body && (
-                      <div className="text-[13.5px] leading-relaxed text-ink whitespace-pre-wrap break-words">
-                        {entry.body}
-                      </div>
-                    )}
+                    {entry.body && <NoteBody text={entry.body} />}
                     <NoteAttachmentsList links={entry.links} files={entryFiles} />
                     {entry.seenBy && <SeenLine seenBy={entry.seenBy} byId={byId} me={me} />}
                   </>
@@ -874,7 +780,6 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
           {msg.text}
         </p>
       )}
-      <NoteViewerModal note={viewingNote} onClose={() => setViewingNote(null)} />
     </section>
   );
 }

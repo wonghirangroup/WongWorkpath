@@ -374,6 +374,7 @@ images/                    ← โลโก้, favicon, ไอคอน sidebar
 - 28 ธ.ค. 2569: **บั๊กลิ้นชักเมนูชื่อหาย** (รายงาน 25 ธ.ค.) — ย่อเมนูข้างจอคอม (`isCollapsed`) แล้วเปิด ☰ จอแคบ ชื่อเมนูจาง (`fade` ใช้ isCollapsed) → `navLink` ฝั่ง mobile ไม่ใช้ `fade` · tooltip ขยายเมนู `placement="bottom"` · `main` มือถือ pb 96 → 124px (พ้นแถบล่าง+แถบจาง) · ทดสอบ mock ผ่าน
 - 28 ธ.ค. 2569: **หน้าแรก การ์ดความเคลื่อนไหวล่าสุดไม่ดันความสูงแถว** (ผู้ใช้) — จอ xl การ์ด `absolute inset-0` ในกรอบ `relative min-h-[230px]` · วัดแถวที่ใส่ได้ครบ (ResizeObserver) ที่เหลือ invisible · `line-clamp-2` เดิมไม่ทำงานเพราะ `block` ทับ (เอาออก) · ใช้ทั้ง MyHome + ExecutiveHome
 - 28 ธ.ค. 2569: **บันทึกการประชุม "เห็นแล้ว"** (ผู้ใช้) migration 081 ลง DB แล้ว · `POST /api/meetings/:id/note-entries/seen` (เปิดป๊อปอัพนัด = เห็นทุกบันทึก คืน `legacySeenBy`) · GET note-entries ส่ง `seenBy` · ลบบันทึก/นัด ลบแถว seen เอง · `projectBoard/SeenLine.tsx` ใช้ร่วมกับอัปเดตงาน · ทดสอบ API 11/11 + mock ลบ E2E หมด
+- 28 ธ.ค. 2569: บันทึกการประชุมยาว = `NoteBody` (MeetingDetailModal) line-clamp-6 + mask จาง + อ่านต่อ/ย่อลง ในการ์ด · ลบปุ่ม ดู + `NoteViewerModal` (ผู้ใช้: ลูกตาซ้ำกับ เห็นแล้ว)
 - 23 ธ.ค. 2569: **iPhone ไม่ลื่น** — `.sz-glass-skin` ใส่ backdrop-filter เฉพาะ `.is-on` (ชั้นกระจกที่ซ่อนอยู่ยังกิน GPU ทุกเฟรม) · `preloadPages` รอไม่มี touch/scroll 1.2 วิก่อนโหลดหน้าถัดไป (Safari ไม่มี requestIdleCallback) · ยังไม่ได้ลองบน iPhone จริง
 ### คำถามที่ยังค้างถามผู้ใช้
 - ~~รายงาน~~ → ตอบแล้ว 1 ธ.ค.: พนักงาน = ของตัวเอง · หัวหน้า/ผู้แทนฝ่าย = แท็บ "ทั้งฝ่าย" (`MyReport`) · ผู้บริหาร = ทั้งบริษัท
