@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { LinkPreviewCard } from '../ui/LinkPreview';
 import { Bold, FileText, Heading, Image as ImageIcon, Italic, Link2, List, ListOrdered, Paperclip, Underline, X } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
 import { useEscapeToClose } from '../../lib/useEscapeToClose';
@@ -250,10 +251,10 @@ export function RequirementCard({ q, canDelete, onDelete }: { q: ProjectRequirem
             );
           })}
           {q.links.map((l, i) => (
-            <li key={`${l.url}${i}`}>
-              <a href={l.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 max-w-60 h-8 px-2.5 rounded-lg border border-line-2 bg-white text-[12.5px] text-brand-ink hover:bg-soft">
+            <li key={`${l.url}${i}`} className="w-full">
+              <LinkPreviewCard url={l.url} fallback={<a href={l.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 max-w-60 h-8 px-2.5 rounded-lg border border-line-2 bg-white text-[12.5px] text-brand-ink hover:bg-soft">
                 <Link2 size={14} className="shrink-0" /><span className="truncate">{l.label || l.url}</span>
-              </a>
+              </a>} />
             </li>
           ))}
         </ul>

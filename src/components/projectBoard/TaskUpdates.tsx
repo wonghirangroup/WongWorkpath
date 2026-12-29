@@ -13,6 +13,7 @@ import { displayName } from '../../lib/people';
 import EmployeeAvatar from '../EmployeeAvatar';
 import { NoteAttachmentsList, NoteComposerForm } from './MeetingDetailModal';
 import LinkText from '../ui/LinkText';
+import { LinkPreviews, extractUrls } from '../ui/LinkPreview';
 import { BTN_SM } from '../ui/wp';
 
 // อัปเดตงาน (ผู้ใช้ 22 ธ.ค. 2569, mockup v115): the assignee writes how far the work has got, whenever — kept as a
@@ -189,6 +190,7 @@ export default function TaskUpdates({ task, className }: { task: ProjectTaskItem
                 )}
               </div>
               {u.body && <p className="text-[13.5px] text-ink-2 whitespace-pre-line break-words"><LinkText text={u.body} /></p>}
+              {u.body && <LinkPreviews urls={extractUrls(u.body).filter((x) => !u.links.some((l) => l.url === x))} />}
               <NoteAttachmentsList links={u.links} files={files} />
               <SeenLine seenBy={u.seenBy} byId={byId} me={me} />
             </li>

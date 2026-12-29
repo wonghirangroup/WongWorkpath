@@ -33,6 +33,7 @@ import { startMeetingReminderScheduler } from './lib/meetingReminderScheduler.ts
 import { startHolidayReminderScheduler } from './lib/holidayNotify.ts';
 import { startRoutineScheduler } from './lib/routineRunner.ts';
 import { routinesRouter } from './routes/routines.ts';
+import { linkPreviewRouter } from './routes/link-preview.ts';
 import { assertDbConnection } from './db.ts';
 import { requireAuth } from './lib/auth.ts';
 import { auditMiddleware } from './lib/auditTrail.ts';
@@ -98,6 +99,7 @@ app.use('/api/deadline-reminders', deadlineRemindersRouter);
 app.use('/api/review-templates', reviewTemplatesRouter);
 app.use('/api/project-approvals', projectApprovalsRouter);
 app.use('/api/line', lineRouter);
+app.use('/api/link-preview', linkPreviewRouter);
 
 // Last resort for anything a route didn't catch itself (Express 4 never forwards a rejected async
 // handler here on its own, but a sync throw or an explicit next(err) lands in this).

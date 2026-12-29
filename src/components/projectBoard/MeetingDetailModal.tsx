@@ -25,6 +25,7 @@ import { describeRecurrence, reminderLabel } from '../../data/meetingRecurrence'
 import { readFileAsDataUrl, MAX_FILE_BYTES, formatFileSize } from '../../lib/docFiles';
 import { nowTimestamp, formatThaiDateTimeShort } from '../../lib/datetime';
 import LinkText from '../ui/LinkText';
+import { LinkPreviewCard, LinkPreviews } from '../ui/LinkPreview';
 import { isImageDoc, openImageViewer } from '../ui/ImageViewer';
 import { isMeetingOrganizer, meetingOrganizerIds } from '../../lib/meetingOrganizers';
 
@@ -53,7 +54,7 @@ function NoteBody({ text }: { text: string }) {
         className={`text-[13.5px] leading-relaxed text-ink whitespace-pre-wrap break-words ${open ? '' : 'line-clamp-6'}`}
         style={!open && long ? { maskImage: 'linear-gradient(to bottom, #000 60%, transparent)', WebkitMaskImage: 'linear-gradient(to bottom, #000 60%, transparent)' } : undefined}
       >
-        {text}
+        <LinkText text={text} />
       </div>
       {(long || open) && (
         <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open}
@@ -61,6 +62,7 @@ function NoteBody({ text }: { text: string }) {
           {open ? <>ย่อลง <ChevronUp size={14} /></> : <>อ่านต่อ <ChevronDown size={14} /></>}
         </button>
       )}
+      <LinkPreviews text={text} />
     </div>
   );
 }
@@ -80,7 +82,17 @@ export function NoteAttachmentsList({
   const pics = files.filter(isImageDoc);
   return (
     <ul className="space-y-1.5 pt-0.5">
-      {links.map((l, i) => (
+      {links.map((l, i) => (onRemoveLink ? null : (
+        <li key={`p-${i}-${l.url}`}>
+          <LinkPreviewCard url={l.url} fallback={
+            <span className="flex items-center gap-2 text-[13px]">
+              <Link2 size={14} className="text-ink-3 shrink-0" />
+              <a href={l.url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate text-brand-ink hover:underline">{l.label || l.url}</a>
+            </span>
+          } />
+        </li>
+      )))}
+      {onRemoveLink && links.map((l, i) => (
         <li key={`l-${i}-${l.url}`} className="flex items-center gap-2 text-[13px]">
           <Link2 size={14} className="text-ink-3 shrink-0" />
           <a href={l.url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate text-brand-ink hover:underline">
@@ -872,6 +884,7 @@ export default function MeetingDetailModal({ meeting, employees, onClose, onEdit
               </div>
 
               {meeting.description && <p className="text-[13.5px] text-ink-2 whitespace-pre-wrap break-words rounded-[10px] bg-soft px-3.5 py-2.5"><LinkText text={meeting.description} /></p>}
+              {meeting.description && <LinkPreviews text={meeting.description} />}
 
               <div className="grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-[13px]">
                 <span className="text-ink-3 pt-0.5">ผู้นัด</span>

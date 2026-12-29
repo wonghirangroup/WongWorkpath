@@ -1,12 +1,13 @@
 import { Download, ExternalLink } from 'lucide-react';
 import { LinkedDoc } from '../../types';
 import { getItemVisual } from '../../lib/docFiles';
+import { LinkPreviewCard } from '../ui/LinkPreview';
 
 // One clickable file/link row (a link opens in a new tab, a real file downloads).
 export function DocRow({ doc }: { doc: LinkedDoc }) {
   const { Icon, color } = getItemVisual(doc);
   const isLink = doc.kind === 'link';
-  return (
+  const row = (
     <a
       href={isLink ? doc.url : doc.fileDataUrl}
       download={isLink ? undefined : doc.name}
@@ -21,4 +22,5 @@ export function DocRow({ doc }: { doc: LinkedDoc }) {
       {isLink ? <ExternalLink size={13} className="text-ink-3 shrink-0" /> : <Download size={13} className="text-ink-3 shrink-0" />}
     </a>
   );
+  return isLink && doc.url ? <LinkPreviewCard url={doc.url} fallback={row} /> : row;
 }

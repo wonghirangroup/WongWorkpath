@@ -9,6 +9,7 @@ import { canManageEmployees } from '../../lib/permissions';
 import { fetchTaskComments, createTaskComment, deleteTaskCommentRemote, ApiError } from '../../lib/api';
 import { rememberTaskComments, takeTaskComments } from '../../lib/taskDetailCache';
 import { linkifyText } from '../ui/LinkText';
+import { LinkPreviews } from '../ui/LinkPreview';
 import type { ProjectRow, ProjectTaskItem } from './types';
 
 // แท็กชื่อ @ (ผู้ใช้ 2569-12-22): who the box offers — must match mentionTargets() in
@@ -169,6 +170,7 @@ export default function TaskComments({ taskId, employees, maxHeightClass = 'max-
                       )}
                     </div>
                     <p className="text-sm text-[#272220] whitespace-pre-wrap break-words mt-0.5">{renderWithMentions(comment.content, allNames)}</p>
+                    <LinkPreviews text={comment.content} />
                   </div>
                 </div>
               );

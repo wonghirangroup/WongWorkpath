@@ -7,6 +7,8 @@ import { LinkedDoc } from '../types';
 import { nowTimestamp, formatThaiDateTimeShort } from '../lib/datetime';
 import { getDepartmentTagClass } from '../lib/departmentColors';
 import { BTN, BTN_PRI, BTN_SM, CARD } from './ui/wp';
+import { isImageDoc } from './ui/ImageViewer';
+import { LinkThumb } from './ui/LinkPreview';
 import { useAppData } from '../context/AppDataContext';
 import { isResponsibleForProject } from '../lib/ownership';
 import { canSeeAllProjects } from '../lib/permissions';
@@ -1615,9 +1617,15 @@ export default function DocVault({
                         )}
                         <td className="px-4 py-3">
                           <span className="flex items-center gap-3 min-w-0">
-                            <span className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center shrink-0">
-                              <Icon size={17} className={color} />
-                            </span>
+                            {doc.kind === 'link' && doc.url ? (
+                              <LinkThumb url={doc.url} size={32} />
+                            ) : doc.kind === 'file' && doc.fileDataUrl && isImageDoc(doc) ? (
+                              <img src={doc.fileDataUrl} alt="" loading="lazy" className="w-8 h-8 rounded-lg object-cover shrink-0 bg-slate-100" />
+                            ) : (
+                              <span className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center shrink-0">
+                                <Icon size={17} className={color} />
+                              </span>
+                            )}
                             <button
                               type="button"
                               onClick={(e) => {
@@ -1748,9 +1756,15 @@ export default function DocVault({
                         className="w-4 h-4 accent-[#0066FF]"
                       />
                     )}
-                    <span className="w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center shrink-0">
-                      <Icon size={19} className={color} />
-                    </span>
+                    {doc.kind === 'link' && doc.url ? (
+                      <LinkThumb url={doc.url} size={36} />
+                    ) : doc.kind === 'file' && doc.fileDataUrl && isImageDoc(doc) ? (
+                      <img src={doc.fileDataUrl} alt="" loading="lazy" className="w-9 h-9 rounded-lg object-cover shrink-0 bg-slate-100" />
+                    ) : (
+                      <span className="w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center shrink-0">
+                        <Icon size={19} className={color} />
+                      </span>
+                    )}
                     <button type="button" onClick={() => openDoc(doc)} className="min-w-0 flex-1 text-left cursor-pointer">
                       <b className="block text-[13.5px] font-semibold text-ink truncate">{doc.name}</b>
                       <small className="block text-[12px] text-ink-3 truncate">

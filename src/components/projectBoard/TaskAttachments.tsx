@@ -10,6 +10,7 @@ import { nowTimestamp } from '../../lib/datetime';
 import { displayName } from '../../lib/people';
 import { ApiError } from '../../lib/api';
 import LinkText from '../ui/LinkText';
+import { LinkPreviews } from '../ui/LinkPreview';
 import { BTN_SM } from '../ui/wp';
 
 // งานของฉัน's รายละเอียด box (ผู้ใช้ 2569-12-21: ให้เหมือนช่อง "บันทึกการส่งงาน" — พิมพ์ในกล่องได้เลย + แนบไฟล์ + แปะลิงก์).
@@ -106,6 +107,7 @@ export default function TaskAttachments({ task, files, canEdit, className }: { t
                 className="inline-flex items-center h-8 px-3 rounded-[9px] bg-brand hover:bg-brand-hover text-white text-[12.5px] font-semibold cursor-pointer disabled:opacity-50">{saving ? 'กำลังบันทึก…' : 'บันทึก'}</button>
             </div>
           )}
+          {!dirty && <LinkPreviews text={task.description} />}
           <div className="flex flex-wrap gap-2 mt-3">
             <button type="button" disabled={busy} onClick={() => fileInput.current?.click()}
               className="inline-flex items-center gap-1.5 h-9 px-3 rounded-[10px] border border-dashed border-line-2 text-[13px] text-ink-2 hover:bg-soft cursor-pointer disabled:opacity-50">
@@ -124,7 +126,7 @@ export default function TaskAttachments({ task, files, canEdit, className }: { t
         </>
       ) : (
         task.description
-          ? <p className="text-[13.5px] text-ink whitespace-pre-line break-words"><LinkText text={task.description} /></p>
+          ? <><p className="text-[13.5px] text-ink whitespace-pre-line break-words"><LinkText text={task.description} /></p><LinkPreviews text={task.description} /></>
           : <p className="text-[13px] text-ink-3">ยังไม่มีรายละเอียด</p>
       )}
 

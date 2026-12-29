@@ -21,6 +21,7 @@ import { BTN, BTN_PRI, TONE } from '../ui/wp';
 import { AckNote } from './TaskAck';
 import { daysUntil, isOverdue } from '../../lib/myWork';
 import LinkText from '../ui/LinkText';
+import { LinkPreviewCard, LinkPreviews } from '../ui/LinkPreview';
 import { ImageThumbs, isImageDoc } from '../ui/ImageViewer';
 
 // The submission route inside the task popup (mockup 2569-11-30):
@@ -75,10 +76,13 @@ function openDoc(doc: LinkedDoc) {
 
 function FileList({ docs: all }: { docs: LinkedDoc[] }) {
   if (all.length === 0) return null;
-  const docs = all.filter((d) => !isImageDoc(d));
+  const linkDocs = all.filter((d) => d.kind === 'link' && d.url);
+  const docs = all.filter((d) => !isImageDoc(d) && !(d.kind === 'link' && d.url));
   return (
     <>
     <ImageThumbs docs={all} />
+    {linkDocs.length > 0 && <div className="flex flex-col gap-1.5">{linkDocs.map((d) => <LinkPreviewCard key={d.id} url={d.url!} fallback={
+      <a href={d.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2.5 px-3 py-2 rounded-[10px] border border-line hover:bg-soft text-[13px] font-semibold text-ink"><ExternalLink size={14} className="text-ink-3 shrink-0" /><span className="min-w-0 flex-1 truncate">{d.name}</span></a>} />)}</div>}
     {docs.length > 0 && <div className="rounded-[10px] border border-line divide-y divide-line">
       {docs.map((doc) => {
         const { Icon, color } = getItemVisual(doc);
@@ -255,6 +259,7 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
     <div className="space-y-2">
       <p className="text-[12.5px] font-semibold text-ink">สิ่งที่ส่งมา</p>
       {task.submissionNote && <p className="text-[13.5px] text-ink whitespace-pre-wrap rounded-[10px] bg-soft px-3.5 py-2.5"><LinkText text={task.submissionNote} /></p>}
+      {task.submissionNote && <LinkPreviews text={task.submissionNote} />}
       <FileList docs={submissionDocs} />
     </div>
   );
@@ -264,6 +269,7 @@ export default function TaskWorkflowView({ taskId, footerEl, onNotice, onSplit }
       <div className="min-w-0">
         <p className="text-[13px] font-semibold text-[#92400E]">ต้องแก้ไข</p>
         <p className="text-[13px] text-ink whitespace-pre-wrap break-words"><LinkText text={task.reviewNote} /></p>
+        <LinkPreviews text={task.reviewNote} />
       </div>
     </div>
   );
