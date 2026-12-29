@@ -1,10 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Globe, Link2, Play } from 'lucide-react';
+import { motion } from 'motion/react';
 import { API_BASE_URL, authFetch } from '../../lib/api';
 
 // Chat-style link previews (YouTube, GitHub, news sites, public Google Docs …).
-// The server reads the page's preview tags (/api/link-preview); results are cached per tab so a list
-// of updates doesn't ask twice. A link without preview data simply shows no card.
+// The server reads the page's preview tags (/api/link-preview). Results are kept in memory and in
+// localStorage for 12 h, so opening the same task again shows the cards at once. While loading nothing is
+// drawn; a card that arrives opens softly and its picture fades in — a link with no preview (e.g. a private
+// GitHub repo) never flashes a placeholder.
 
 export interface LinkPreviewData {
   url: string;
@@ -18,15 +21,42 @@ export interface LinkPreviewData {
 const MAX_CARDS = 3;
 const cache = new Map<string, LinkPreviewData | null>();
 const inflight = new Map<string, Promise<LinkPreviewData | null>>();
+const STORE_KEY = 'wp_link_previews';
+const STORE_MS = 12 * 60 * 60 * 1000;
+const STORE_MAX = 300;
+type Stored = Record<string, { at: number; v: LinkPreviewData | null }>;
+
+function readStore(): Stored {
+  try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{}') as Stored; } catch { return {}; }
+}
+(() => {
+  const now = Date.now();
+  for (const [u, e] of Object.entries(readStore())) if (now - e.at < STORE_MS) cache.set(u, e.v);
+})();
+function remember(url: string, v: LinkPreviewData | null) {
+  try {
+    const all = readStore();
+    all[url] = { at: Date.now(), v };
+    const keys = Object.keys(all).sort((a, b) => all[a].at - all[b].at);
+    for (const k of keys.slice(0, Math.max(0, keys.length - STORE_MAX))) delete all[k];
+    localStorage.setItem(STORE_KEY, JSON.stringify(all));
+  } catch { /* storage full or blocked: memory cache still works */ }
+}
 
 function loadPreview(url: string): Promise<LinkPreviewData | null> {
   if (cache.has(url)) return Promise.resolve(cache.get(url) ?? null);
   const running = inflight.get(url);
   if (running) return running;
   const p = authFetch(`${API_BASE_URL}/api/link-preview?url=${encodeURIComponent(url)}`)
-    .then(async (r) => (r.ok ? ((await r.json()) as { preview: LinkPreviewData | null }).preview : null))
+    .then(async (r) => {
+      if (!r.ok) return null; // 429/5xx: don't remember, try again next time
+      const v = ((await r.json()) as { preview: LinkPreviewData | null }).preview;
+      cache.set(url, v);
+      remember(url, v);
+      return v;
+    })
     .catch(() => null)
-    .then((v) => { cache.set(url, v); inflight.delete(url); return v; });
+    .finally(() => inflight.delete(url));
   inflight.set(url, p);
   return p;
 }
@@ -68,19 +98,25 @@ function hostOf(url: string) {
 }
 
 /** A preview card for one link. `fallback` shows while loading and when the page has no preview data
- *  (used where the link already had a plain row); without it, loading = a soft placeholder, none = nothing. */
+ *  (used where the link already had a plain row); without it, loading and none both draw nothing. */
 export function LinkPreviewCard({ url, fallback }: { url: string; fallback?: ReactNode }) {
   const data = usePreview(url);
   const [imgOk, setImgOk] = useState(true);
   const [iconOk, setIconOk] = useState(true);
+  const [imgLoaded, setImgLoaded] = useState(false);
+  // Already known when the card mounts (cache) = draw it straight away, no opening animation.
+  const [known] = useState(() => data !== undefined);
   if (fallback !== undefined && (!data || (!data.title && !(data.image && imgOk)))) return <>{fallback}</>;
-  if (data === null) return null;
-  if (data === undefined) {
-    return <div aria-hidden className="h-[76px] w-full max-w-[440px] rounded-xl border border-line bg-soft/60 animate-pulse" />;
-  }
+  if (!data) return null;
   const yt = isYouTube(url);
   const showImg = !!data.image && imgOk;
   return (
+    <motion.div
+      initial={known ? false : fallback !== undefined ? { opacity: 0 } : { opacity: 0, height: 0 }}
+      animate={{ opacity: 1, height: 'auto' }}
+      transition={{ duration: 0.22, ease: [0.25, 0.1, 0.25, 1] }}
+      className="overflow-hidden"
+    >
     <a
       href={url}
       target="_blank"
@@ -91,7 +127,8 @@ export function LinkPreviewCard({ url, fallback }: { url: string; fallback?: Rea
       {showImg && (
         <span className="relative w-[120px] shrink-0 self-stretch min-h-[76px] bg-soft">
           <img src={data.image} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setImgOk(false)}
-            className="absolute inset-0 w-full h-full object-cover" />
+            onLoad={() => setImgLoaded(true)}
+            className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${imgLoaded ? 'opacity-100' : 'opacity-0'}`} />
           {yt && (
             <span className="absolute inset-0 grid place-items-center">
               <span className="grid place-items-center w-8 h-8 rounded-full bg-black/60 text-white"><Play size={14} fill="currentColor" /></span>
@@ -110,6 +147,7 @@ export function LinkPreviewCard({ url, fallback }: { url: string; fallback?: Rea
         {data.description && <span className="text-[12px] text-ink-3 leading-snug line-clamp-1">{data.description}</span>}
       </span>
     </a>
+    </motion.div>
   );
 }
 
@@ -118,7 +156,7 @@ export function LinkPreviews({ text, urls, className = 'mt-2' }: { text?: string
   const list = (urls ?? extractUrls(text)).slice(0, MAX_CARDS);
   if (!list.length) return null;
   return (
-    <div className={`flex flex-col gap-2 ${className}`}>
+    <div className={`flex flex-col gap-2 empty:hidden ${className}`}>
       {list.map((u) => <LinkPreviewCard key={u} url={u} />)}
     </div>
   );
