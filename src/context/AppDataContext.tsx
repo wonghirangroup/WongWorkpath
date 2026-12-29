@@ -31,6 +31,7 @@ import {
 import { isResponsibleForProject } from '../lib/ownership';
 import type { ProjectRow, ProjectTaskItem, CustomProjectStatus, CustomProjectType } from '../components/projectBoard/types';
 import { reloadCompanies } from '../lib/companies';
+import { isMeetingOrganizer, meetingOrganizerIds } from '../lib/meetingOrganizers';
 import { registerCustomStatusLabels, registerCustomTypeLabels } from '../components/projectBoard/statusMeta';
 
 // Client-side mirror of the server's own recomputeAncestorStatuses (server/routes/project-tasks.ts)
@@ -1658,7 +1659,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     meetingRecipients.forEach((recipientId) => {
       pushNotification({
         targetEmployeeId: recipientId,
-        title: 'มีนัดประชุมใหม่',
+        // Set up by someone else on the organizer's behalf (ผู้ใช้ 29 ธ.ค.) → tell the organizer it's theirs.
+        title: isMeetingOrganizer(created, recipientId) && recipientId !== currentUser?.id ? 'คุณเป็นผู้นัดประชุม' : 'มีนัดประชุมใหม่',
         category: 'meeting',
         message: `"${created.title}" ${repeat ? `เริ่ม ${formatThaiDateShort(created.date)}${repeat}` : `วันที่ ${formatThaiDateShort(created.date)}`} เวลา ${created.startTime}`,
         type: 'info',
@@ -1719,17 +1721,17 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       const link = { linkType: 'meeting' as const, linkId: updated.id };
       const notMe = (ids: string[]) => ids.filter((x) => x !== currentUser?.id);
       const when = `${following ? `ตั้งแต่วันที่ ${formatThaiDateShort(updated.date)}` : `วันที่ ${formatThaiDateShort(updated.date)}`} เวลา ${updated.startTime}`;
-      // A swapped organizer isn't "added"/"removed" — the old one becomes an attendee, the new one leaves the list.
-      const prevOrg = before.createdBy ?? '';
-      const nextOrg = updated.createdBy ?? '';
-      const orgChanged = !!nextOrg && nextOrg !== prevOrg;
-      const added = updated.attendeeIds.filter((x) => !before.attendeeIds.includes(x) && !(orgChanged && x === prevOrg));
-      const removed = before.attendeeIds.filter((x) => !updated.attendeeIds.includes(x) && !(orgChanged && x === nextOrg));
-      if (orgChanged) {
-        const newName = employees.find((e) => e.id === nextOrg);
-        notMe([nextOrg]).forEach((x) => pushNotification({ targetEmployeeId: x, title: 'คุณเป็นผู้นัดประชุม', category: 'meeting', type: 'info', message: `"${updated.title}" ${when} · แก้ไขหรือยกเลิกนัดนี้ได้แล้ว`, ...link }));
-        notMe(prevOrg ? [prevOrg] : []).forEach((x) => pushNotification({ targetEmployeeId: x, title: 'นัดประชุมเปลี่ยนผู้นัด', category: 'meeting', type: 'info', message: `"${updated.title}" ${when} · ผู้นัดคนใหม่คือ ${newName ? (newName.nickname || newName.name) : 'คนอื่น'} · คุณยังเป็นผู้เข้าร่วม`, ...link }));
-      }
+      // ผู้นัดประชุมหลายคน: a new organizer is told it's theirs, a dropped one that they no longer organize it —
+      // neither counts as "added"/"removed" (organizers move between createdBy / attendeeIds).
+      const prevOrgs = meetingOrganizerIds(before);
+      const nextOrgs = meetingOrganizerIds(updated);
+      const newOrgs = nextOrgs.filter((x) => !prevOrgs.includes(x));
+      const droppedOrgs = prevOrgs.filter((x) => !nextOrgs.includes(x));
+      const added = updated.attendeeIds.filter((x) => !before.attendeeIds.includes(x) && !newOrgs.includes(x) && !prevOrgs.includes(x));
+      const removed = before.attendeeIds.filter((x) => !updated.attendeeIds.includes(x) && !nextOrgs.includes(x));
+      const orgNames = nextOrgs.map((id) => employees.find((e) => e.id === id)).filter(Boolean).map((e) => e!.nickname || e!.name).join(', ');
+      notMe(newOrgs).forEach((x) => pushNotification({ targetEmployeeId: x, title: 'คุณเป็นผู้นัดประชุม', category: 'meeting', type: 'info', message: `"${updated.title}" ${when} · แก้ไขหรือยกเลิกนัดนี้ได้แล้ว`, ...link }));
+      notMe(droppedOrgs).forEach((x) => pushNotification({ targetEmployeeId: x, title: 'นัดประชุมเปลี่ยนผู้นัด', category: 'meeting', type: 'info', message: `"${updated.title}" ${when} · ผู้นัดตอนนี้คือ ${orgNames || 'คนอื่น'}${updated.attendeeIds.includes(x) ? ' · คุณยังเป็นผู้เข้าร่วม' : ''}`, ...link }));
       const stayed = [...new Set([...updated.attendeeIds.filter((x) => before.attendeeIds.includes(x)), ...(updated.createdBy ? [updated.createdBy] : [])])];
       const moved = before.date !== updated.date || before.startTime !== updated.startTime || (before.endTime ?? '') !== (updated.endTime ?? '');
       const placeChanged = (before.location ?? '') !== (updated.location ?? '') || (before.meetingLink ?? '') !== (updated.meetingLink ?? '');

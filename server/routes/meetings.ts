@@ -36,6 +36,7 @@ interface MeetingRowDb extends RowDataPacket {
   location_link: string | null;
   meeting_link: string | null;
   created_by: string | null;
+  co_organizer_ids?: string | null;
   status: 'scheduled' | 'cancelled';
   cancellation_reason: string | null;
   cancelled_by: string | null;
@@ -55,6 +56,13 @@ interface MeetingRowDb extends RowDataPacket {
 type SeeRow = { visibility?: string; created_by: string | null; attendee_ids: string | null };
 function inMeeting(r: SeeRow, me: string | undefined): boolean {
   return !!me && (r.created_by === me || (r.attendee_ids ? JSON.parse(r.attendee_ids) as string[] : []).includes(me));
+}
+// ผู้นัดประชุมหลายคน (sql/082): created_by + co_organizer_ids — every one of them may edit/cancel the meeting.
+function coOrganizersOf(r: { co_organizer_ids?: string | null }): string[] {
+  try { return r.co_organizer_ids ? JSON.parse(r.co_organizer_ids) as string[] : []; } catch { return []; }
+}
+function isOrganizer(r: { created_by: string | null; co_organizer_ids?: string | null }, me: string | undefined): boolean {
+  return !!me && (r.created_by === me || coOrganizersOf(r).includes(me));
 }
 function canSeeMeeting(r: SeeRow, me: string | undefined): boolean {
   return r.visibility !== 'private' || inMeeting(r, me);
@@ -113,6 +121,7 @@ function toMeeting(r: MeetingRowDb) {
     locationLink: r.location_link ?? undefined,
     meetingLink: r.meeting_link ?? undefined,
     createdBy: r.created_by ?? undefined,
+    coOrganizerIds: coOrganizersOf(r),
     status: r.status,
     cancellationReason: r.cancellation_reason ?? undefined,
     cancelledBy: r.cancelled_by ?? undefined,
@@ -129,7 +138,7 @@ function toMeeting(r: MeetingRowDb) {
   };
 }
 
-const SELECT_FIELDS = `id, project_id, task_id, department, title, description, date, start_time, end_time, attendee_ids, location, location_link, meeting_link, created_by, status, cancellation_reason, cancelled_by, visibility, notes, notes_links, notes_file_ids, notes_updated_by, notes_updated_at, notes_sent_at, series_id, recurrence, reminders`;
+const SELECT_FIELDS = `id, project_id, task_id, department, title, description, date, start_time, end_time, attendee_ids, location, location_link, meeting_link, created_by, co_organizer_ids, status, cancellation_reason, cancelled_by, visibility, notes, notes_links, notes_file_ids, notes_updated_by, notes_updated_at, notes_sent_at, series_id, recurrence, reminders`;
 
 // ── นัดประชุมประจำ (sql/073): one row per date, all sharing series_id + the rule. ──
 // Copies row baseId onto every date after the first (dates[0] is baseId's own date).
@@ -138,9 +147,9 @@ async function fillSeries(conn: PoolConnection, baseId: string, dates: string[])
   for (const date of dates.slice(1)) {
     await conn.query(
       `INSERT INTO meeting (id, project_id, task_id, department, title, description, date, start_time, end_time, attendee_ids, location, location_link, meeting_link,
-                            created_by, visibility, series_id, recurrence, reminders, status, created_at, updated_at)
+                            created_by, co_organizer_ids, visibility, series_id, recurrence, reminders, status, created_at, updated_at)
        SELECT ?, project_id, task_id, department, title, description, ?, start_time, end_time, attendee_ids, location, location_link, meeting_link,
-              created_by, visibility, series_id, recurrence, reminders, 'scheduled', ?, ?
+              created_by, co_organizer_ids, visibility, series_id, recurrence, reminders, 'scheduled', ?, ?
          FROM meeting WHERE id = ?`, [newId('MEETING'), date, now, now, baseId]);
   }
 }
@@ -176,6 +185,20 @@ meetingsRouter.get('/:id', async (req, res) => {
   }
 });
 
+async function isActiveAccount(id: string): Promise<boolean> {
+  const [[row]] = await pool.query<RowDataPacket[]>(
+    'SELECT 1 FROM employee e JOIN login l ON l.employee_id = e.id WHERE e.id = ? AND l.is_active = 1 LIMIT 1', [id]);
+  return !!row;
+}
+
+// Co-organizers: active accounts only, never the main organizer, no repeats.
+async function cleanCoOrganizers(raw: unknown, mainId: string): Promise<string[]> {
+  const ids = sanitizeAttendeeIds(raw).filter((x) => x !== mainId);
+  const out: string[] = [];
+  for (const id of ids) if (await isActiveAccount(id)) out.push(id);
+  return out;
+}
+
 meetingsRouter.post('/', async (req, res) => {
   const m = req.body ?? {};
   if (!m.title || typeof m.title !== 'string' || !m.title.trim()) {
@@ -184,11 +207,19 @@ meetingsRouter.post('/', async (req, res) => {
   if (!m.date || !m.startTime) {
     return res.status(400).json({ message: 'กรุณาระบุวันที่และเวลาเริ่มประชุม' });
   }
-  const attendeeIds = sanitizeAttendeeIds(m.attendeeIds);
+  let attendeeIds = sanitizeAttendeeIds(m.attendeeIds);
   const rule = sanitizeRecurrence(m.recurrence, m.date);
   const reminders = sanitizeReminders(m.reminders);
 
   try {
+    // ผู้นัดประชุม (ผู้ใช้ 29 ธ.ค.): a friend may create it for whoever organizes it (active account) · default = me.
+    const organizer = typeof m.createdBy === 'string' && m.createdBy && m.createdBy !== req.actorId ? m.createdBy : req.actorId;
+    if (organizer !== req.actorId && !(await isActiveAccount(organizer))) {
+      return res.status(400).json({ message: 'ผู้นัดประชุมที่เลือกถูกปิดใช้งานแล้ว เลือกคนอื่น' });
+    }
+    // Co-organizers are always attendees too, so they see it and get every attendee notice.
+    const coOrganizers = await cleanCoOrganizers(m.coOrganizerIds, organizer);
+    attendeeIds = [...new Set([...attendeeIds, ...coOrganizers])];
     const linkError = await meetingLinkError(m.projectId || null, m.taskId || null);
     if (linkError) return res.status(400).json({ message: linkError });
 
@@ -201,12 +232,12 @@ meetingsRouter.post('/', async (req, res) => {
     await withTransaction(async (conn) => {
     await conn.query(
       `INSERT INTO meeting
-         (id, project_id, task_id, department, title, description, date, start_time, end_time, attendee_ids, location, location_link, meeting_link, created_by, visibility, created_at, updated_at, series_id, recurrence, reminders)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, project_id, task_id, department, title, description, date, start_time, end_time, attendee_ids, location, location_link, meeting_link, created_by, co_organizer_ids, visibility, created_at, updated_at, series_id, recurrence, reminders)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id, m.projectId || null, m.taskId || null, m.department?.trim() || null, m.title.trim(), m.description?.trim() || null, dates[0], m.startTime,
         m.endTime || null, attendeeIds.length ? JSON.stringify(attendeeIds) : null, m.location?.trim() || null,
-        m.locationLink?.trim() || null, m.meetingLink?.trim() || null, req.actorId,
+        m.locationLink?.trim() || null, m.meetingLink?.trim() || null, organizer, coOrganizers.length ? JSON.stringify(coOrganizers) : null,
         // ส่วนตัว only for a meeting not tied to a project (ผู้ใช้เลือกแบบ ก 2569-12-01).
         !m.projectId && m.visibility === 'private' ? 'private' : 'public', now, now,
         seriesId, seriesId ? JSON.stringify(rule) : null, reminders.length ? JSON.stringify(reminders) : null,
@@ -266,33 +297,37 @@ meetingsRouter.put('/:id', async (req, res) => {
   const following = m.scope === 'following';
   const ruleChange = 'recurrence' in m;
 
-  if (fields.length === 0 && !('visibility' in m) && !ruleChange) {
+  if (fields.length === 0 && !('visibility' in m) && !ruleChange && !m.createdBy && !Array.isArray(m.coOrganizerIds)) {
     return res.status(400).json({ message: 'ไม่มีข้อมูลที่จะอัปเดต' });
   }
 
   try {
-    const [[existing]] = await pool.query<MeetingRowDb[]>('SELECT id, date, project_id, task_id, visibility, created_by, attendee_ids, series_id, recurrence FROM meeting WHERE id = ?', [req.params.id]);
+    const [[existing]] = await pool.query<MeetingRowDb[]>('SELECT id, date, project_id, task_id, visibility, created_by, co_organizer_ids, attendee_ids, series_id, recurrence FROM meeting WHERE id = ?', [req.params.id]);
     if (!existing || !canSeeMeeting(existing, req.actorId)) return res.status(404).json({ message: 'ไม่พบการประชุมนี้' });
-    if (existing.created_by !== req.actorId && !(await isSuperadminActor(req.actorId))) {
-      return res.status(403).json({ message: 'แก้ไขหรือยกเลิกนัดได้เฉพาะคนที่นัด' });
+    if (!isOrganizer(existing, req.actorId) && !(await isSuperadminActor(req.actorId))) {
+      return res.status(403).json({ message: 'แก้ไขหรือยกเลิกนัดได้เฉพาะผู้นัดประชุม' });
     }
-    // ผู้นัดประชุม (ผู้ใช้ 29 ธ.ค.): the organizer (or Super Admin) hands the meeting to one of its attendees.
+    // ผู้นัดประชุม (ผู้ใช้ 29 ธ.ค.): the organizer (or Super Admin) hands the meeting to another active account.
     if (typeof m.createdBy === 'string' && m.createdBy && m.createdBy !== existing.created_by) {
-      const nextAttendees: string[] = 'attendeeIds' in m ? sanitizeAttendeeIds(m.attendeeIds)
-        : existing.attendee_ids ? JSON.parse(existing.attendee_ids) as string[] : [];
-      const wasAttendee = (existing.attendee_ids ? JSON.parse(existing.attendee_ids) as string[] : []).includes(m.createdBy);
-      if (!wasAttendee && !nextAttendees.includes(m.createdBy)) {
-        return res.status(400).json({ message: 'ผู้นัดประชุมใหม่ต้องเป็นผู้เข้าร่วมของนัดนี้' });
-      }
-      const [[active]] = await pool.query<RowDataPacket[]>(
-        `SELECT 1 FROM employee e JOIN login l ON l.employee_id = e.id WHERE e.id = ? AND l.is_active = 1 LIMIT 1`, [m.createdBy]);
-      if (!active) return res.status(400).json({ message: 'บัญชีนี้ถูกปิดใช้งานแล้ว เลือกคนอื่น' });
+      if (!(await isActiveAccount(m.createdBy))) return res.status(400).json({ message: 'บัญชีนี้ถูกปิดใช้งานแล้ว เลือกคนอื่น' });
       fields.push('created_by = ?'); values.push(m.createdBy);
+    }
+    if (Array.isArray(m.coOrganizerIds)) {
+      const mainId = typeof m.createdBy === 'string' && m.createdBy ? m.createdBy : existing.created_by ?? '';
+      const co = await cleanCoOrganizers(m.coOrganizerIds, mainId);
+      fields.push('co_organizer_ids = ?'); values.push(co.length ? JSON.stringify(co) : null);
+      // ...and keep every co-organizer on the attendee list.
+      const at = fields.indexOf('attendee_ids = ?');
+      const base: string[] = at >= 0 ? (values[at] ? JSON.parse(values[at] as string) as string[] : [])
+        : existing.attendee_ids ? JSON.parse(existing.attendee_ids) as string[] : [];
+      const merged = [...new Set([...base, ...co])];
+      if (at >= 0) values[at] = merged.length ? JSON.stringify(merged) : null;
+      else if (merged.length !== base.length) { fields.push('attendee_ids = ?'); values.push(JSON.stringify(merged)); }
     }
     // ส่วนตัว/สาธารณะ: the creator only · a meeting tied to a project is always public.
     const nextProject = 'projectId' in m ? m.projectId || null : existing.project_id;
     if ('visibility' in m) {
-      if (existing.created_by !== req.actorId) return res.status(403).json({ message: 'เปลี่ยนเป็นส่วนตัว/สาธารณะได้เฉพาะคนสร้างนัด' });
+      if (!isOrganizer(existing, req.actorId)) return res.status(403).json({ message: 'เปลี่ยนเป็นส่วนตัว/สาธารณะได้เฉพาะผู้นัดประชุม' });
       if (m.visibility === 'private' && nextProject) return res.status(400).json({ message: 'ประชุมในโครงการตั้งเป็นส่วนตัวไม่ได้' });
       fields.push('visibility = ?'); values.push(m.visibility === 'private' ? 'private' : 'public');
     } else if (nextProject && existing.visibility === 'private') {
@@ -705,7 +740,7 @@ meetingsRouter.delete('/:id/note-entries/:entryId', async (req, res) => {
   const me = req.actorId as string;
   try {
     const [[m]] = await pool.query<MeetingRowDb[]>(
-      'SELECT id, visibility, created_by, attendee_ids FROM meeting WHERE id = ?',
+      'SELECT id, visibility, created_by, co_organizer_ids, attendee_ids FROM meeting WHERE id = ?',
       [req.params.id]
     );
     if (!m || !canSeeMeeting(m, me)) return res.status(404).json({ message: 'ไม่พบการประชุมนี้' });
@@ -715,7 +750,7 @@ meetingsRouter.delete('/:id/note-entries/:entryId', async (req, res) => {
       [req.params.entryId, m.id]
     );
     if (!existing) return res.status(404).json({ message: 'ไม่พบบันทึกการประชุมนี้' });
-    if (existing.author_employee_id !== me && m.created_by !== me && !(await isSuperadminActor(me))) {
+    if (existing.author_employee_id !== me && !isOrganizer(m, me) && !(await isSuperadminActor(me))) {
       return res.status(403).json({ message: 'ลบได้เฉพาะผู้เขียนบันทึกหรือผู้สร้างนัด' });
     }
 
@@ -732,9 +767,9 @@ meetingsRouter.delete('/:id', async (req, res) => {
   try {
     // The app cancels a meeting by updating its status and never calls this route, so it can be strict:
     // only whoever created the meeting, or an admin / Super Admin / ผู้บริหาร, may remove one outright.
-    const [[existing]] = await pool.query<RowDataPacket[]>('SELECT created_by, visibility, attendee_ids FROM meeting WHERE id = ?', [req.params.id]);
+    const [[existing]] = await pool.query<RowDataPacket[]>('SELECT created_by, co_organizer_ids, visibility, attendee_ids FROM meeting WHERE id = ?', [req.params.id]);
     if (!existing || !canSeeMeeting(existing as unknown as SeeRow, req.actorId)) return res.status(404).json({ message: 'ไม่พบการประชุมนี้' });
-    const isCreator = Boolean(existing.created_by) && existing.created_by === req.actorId;
+    const isCreator = isOrganizer(existing as { created_by: string | null; co_organizer_ids?: string | null }, req.actorId);
     if (!isCreator && !(await isEmployeeManagerActor(req.actorId))) {
       return res.status(403).json({ message: 'ลบการประชุมได้เฉพาะผู้สร้างนัดหรือแอดมิน' });
     }

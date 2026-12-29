@@ -6,6 +6,7 @@ import {
 import { Employee, Meeting } from '../../types';
 import { isPastMeeting } from '../../lib/datetime';
 import { displayName } from '../../lib/people';
+import { isMeetingOrganizer, meetingOrganizerIds, plainAttendeeIds } from '../../lib/meetingOrganizers';
 import MeetingDetailModal from './MeetingDetailModal';
 import { useAppData } from '../../context/AppDataContext';
 
@@ -82,7 +83,7 @@ function PlaceLine({ meeting }: { meeting: Meeting }) {
 
 function RowMenu({ meeting, onEdit, onCancel, onView }: { meeting: Meeting; onEdit: () => void; onCancel: () => void; onView: () => void }) {
   const { currentUser } = useAppData();
-  const canManage = !!currentUser && (meeting.createdBy === currentUser.id || currentUser.accountType === 'superadmin');
+  const canManage = !!currentUser && (isMeetingOrganizer(meeting, currentUser.id) || currentUser.accountType === 'superadmin');
   const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   useEffect(() => {

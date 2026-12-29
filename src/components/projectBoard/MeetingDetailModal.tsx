@@ -26,6 +26,7 @@ import { readFileAsDataUrl, MAX_FILE_BYTES, formatFileSize } from '../../lib/doc
 import { nowTimestamp, formatThaiDateTimeShort } from '../../lib/datetime';
 import LinkText from '../ui/LinkText';
 import { isImageDoc, openImageViewer } from '../ui/ImageViewer';
+import { isMeetingOrganizer, meetingOrganizerIds, plainAttendeeIds } from '../../lib/meetingOrganizers';
 
 type NoteLink = { label: string; url: string };
 type NotifyMode = 'none' | 'all' | 'custom';
@@ -434,7 +435,7 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
   const meetingMembers: MeetingMember[] = memberIds
     .map((id) => {
       const employee = employees.find((e) => e.id === id);
-      return employee ? { id, employee, isOrganizer: id === meeting.createdBy } : null;
+      return employee ? { id, employee, isOrganizer: isMeetingOrganizer(meeting, id) } : null;
     })
     .filter((x): x is MeetingMember => Boolean(x));
 
@@ -580,7 +581,7 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
     });
 
   const canEditLegacy = Boolean(
-    isSuperadmin || (meeting.notesUpdatedBy ? meeting.notesUpdatedBy === me : meeting.createdBy === me)
+    isSuperadmin || (meeting.notesUpdatedBy ? meeting.notesUpdatedBy === me : isMeetingOrganizer(meeting, me))
   );
 
   if (!canWrite && !hasAny && !refreshing) return null;
@@ -674,7 +675,7 @@ function MeetingNotes({ meeting: opened, employees }: { meeting: Meeting; employ
               .filter((d): d is LinkedDoc => !!d);
             const isEditingThis = activeEditor?.kind === 'entry' && activeEditor.entryId === entry.id;
             const canEditEntry = entry.authorEmployeeId === me || isSuperadmin;
-            const canDeleteEntry = entry.authorEmployeeId === me || meeting.createdBy === me || isSuperadmin;
+            const canDeleteEntry = entry.authorEmployeeId === me || isMeetingOrganizer(meeting, me) || isSuperadmin;
             const wasEdited = Boolean(entry.updatedAt && entry.updatedAt !== entry.createdAt);
 
             return (
@@ -812,9 +813,10 @@ export default function MeetingDetailModal({ meeting, employees, onClose, onEdit
   const { currentUser } = useAppData();
   // แก้ไข / ยกเลิกประชุม: the person who made the meeting (and Super Admin) only — attendees just read it
   // and may write บันทึกการประชุม (ผู้ใช้ 9 ธ.ค.: ไม่ควรเห็นปุ่มแก้ไขนัดของคนอื่น).
-  const canManage = !!meeting && !!currentUser && (meeting.createdBy === currentUser.id || currentUser.accountType === 'superadmin');
-  const attendees = meeting ? employees.filter((e) => meeting.attendeeIds.includes(e.id)) : [];
-  const creator = meeting?.createdBy ? employees.find((e) => e.id === meeting.createdBy) : undefined;
+  const canManage = !!meeting && !!currentUser && (isMeetingOrganizer(meeting, currentUser.id) || currentUser.accountType === 'superadmin');
+  // Co-organizers sit in attendeeIds too — list them under ผู้นัด, not twice.
+  const attendees = meeting ? employees.filter((e) => plainAttendeeIds(meeting).includes(e.id)) : [];
+  const organizers = meeting ? meetingOrganizerIds(meeting).map((id) => employees.find((e) => e.id === id)).filter((e): e is Employee => !!e) : [];
   const canceller = meeting?.cancelledBy ? employees.find((e) => e.id === meeting.cancelledBy) : undefined;
   const isCancelled = meeting?.status === 'cancelled';
   // Older meetings may still have a URL sitting in `location` alone — still link-ify it.
@@ -874,7 +876,7 @@ export default function MeetingDetailModal({ meeting, employees, onClose, onEdit
 
               <div className="grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-[13px]">
                 <span className="text-ink-3 pt-0.5">ผู้นัด</span>
-                <span className="flex items-center gap-2">{creator ? <><Person e={creator} /><span className="text-ink">{displayName(creator)}</span></> : <span className="text-ink-3">ไม่ทราบ</span>}</span>
+                <span className="flex flex-wrap gap-x-3 gap-y-1.5">{organizers.length ? organizers.map((e) => <span key={e.id} className="inline-flex items-center gap-1.5"><Person e={e} size={22} /><span className="text-ink">{displayName(e)}</span></span>) : <span className="text-ink-3">ไม่ทราบ</span>}</span>
                 <span className="text-ink-3 pt-0.5">ผู้เข้าร่วม <small className="tabular-nums">{attendees.length}</small></span>
                 <span className="flex flex-wrap gap-x-3 gap-y-1.5">
                   {attendees.length ? attendees.map((e) => <span key={e.id} className="inline-flex items-center gap-1.5"><Person e={e} size={22} /><span className="text-ink">{displayName(e)}</span></span>) : <span className="text-ink-3">ยังไม่มี</span>}

@@ -16,8 +16,8 @@ import { isOwner, resolveValidIds } from '../../lib/ownership';
 import { readFileAsDataUrl, MAX_FILE_BYTES, formatFileSize, getItemVisual, suggestLinkName } from '../../lib/docFiles';
 import { nowTimestamp } from '../../lib/datetime';
 import Dropdown from '../Dropdown';
-import EmployeeAvatar from '../EmployeeAvatar';
 import PeoplePicker from '../ui/PeoplePicker';
+import EmployeeAvatar from '../EmployeeAvatar';
 import ThaiDatePicker from '../ThaiDatePicker';
 import { useEscapeToClose } from '../../lib/useEscapeToClose';
 import { useConfirm } from '../../context/ConfirmContext';
@@ -191,6 +191,10 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   // นัดประชุมประจำ + แจ้งเตือนล่วงหน้า (sql/073) — same pieces as ScheduleMeetingModal.
   const [meetingRepeat, setMeetingRepeat] = useState<RepeatState>(NO_REPEAT);
   const [meetingReminders, setMeetingReminders] = useState<number[]>([1440]);
+  // ผู้นัดประชุม (ผู้ใช้ 29 ธ.ค.): one or more organizers (a friend may set it up for them) · [] = me.
+  // null = not touched yet → me · I can untick myself (organizing it for others) but someone must be picked.
+  const [meetingOrganizerIds, setMeetingOrganizerIds] = useState<string[] | null>(null);
+  const organizersPicked = meetingOrganizerIds ?? [currentUserId];
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [reason, setReason] = useState('');
@@ -260,6 +264,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
     setMeetingEndTime('10:00');
     setMeetingTaskId('');
     setAttendeeIds([]);
+    setMeetingOrganizerIds(null);
     setLocation('');
     setLocationLink('');
     setMeetingLink('');
@@ -414,7 +419,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
   const delegateAssigneeValid = !delegateMode || isEditing || assigneeIds.length > 0;
   const isFormValid = (standalone || effectiveProjectId !== '') && !pendingRequest && reasonValid && blockedReasonValid && delegateAssigneeValid && (mode !== 'meeting'
     ? titleValid && taskDateOrderValid && taskStartInRange && taskDueInRange
-    : titleValid && meetingDate.trim() !== '' && meetingStartTime.trim() !== '' && meetingTimeOrderValid && meetingDateInRange && meetingRepeatValid);
+    : titleValid && meetingDate.trim() !== '' && meetingStartTime.trim() !== '' && meetingTimeOrderValid && meetingDateInRange && meetingRepeatValid && organizersPicked.length > 0);
 
   const resetAndClose = () => {
     setFormError('');
@@ -463,13 +468,15 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
           date: meetingDate,
           startTime: meetingStartTime,
           endTime: meetingEndTime || undefined,
-          attendeeIds,
+          // Co-organizers sit on the attendee list too (the server makes sure of it as well).
+          attendeeIds: [...new Set([...attendeeIds, ...organizersPicked.slice(1)])].filter((x) => x !== organizersPicked[0]),
+          coOrganizerIds: organizersPicked.slice(1),
           location: location.trim() || undefined,
           locationLink: locationLink.trim() || undefined,
           meetingLink: meetingLink.trim() || undefined,
           reminders: meetingReminders,
           ...(meetingRule ? { recurrence: meetingRule } : {}),
-          createdBy: currentUserId,
+          createdBy: organizersPicked[0],
           status: 'scheduled',
         });
       } else {
@@ -617,24 +624,6 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
       setIsSubmitting(false);
     }
   };
-
-  // Shared between the task and meeting branches below, each pairing it with a different field
-  // to fill out a balanced 2-column row instead of leaving it stranded alone in a wider modal.
-  const creatorField = (
-    <div>
-      <label className="block text-[#272220] font-bold text-[11px] mb-1">ผู้สร้าง</label>
-      {/* Fixed to the same 42px as every text input beside it (the 28px avatar plus padding made this
-          one 4px taller, which pushed the whole row below it out of line with the other column). */}
-      <div className="flex items-center gap-2.5 h-10.5 px-2.5 text-sm border border-[#E5E5E5] rounded-lg bg-slate-50">
-        {creator?.avatar ? (
-          <img src={creator.avatar} alt="" className="w-7 h-7 rounded-full object-cover shrink-0" />
-        ) : (
-          <EmployeeAvatar name={creator ? creator.name : '?'} sizePx={28} />
-        )}
-        <span className="text-slate-700">{creator ? displayName(creator) : 'ไม่ทราบผู้ใช้งาน'}</span>
-      </div>
-    </div>
-  );
 
   return createPortal(
     <AnimatePresence>
@@ -1138,9 +1127,35 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                           <ReminderPicker value={meetingReminders} onChange={setMeetingReminders} />
                         </div>
 
-                        {creatorField}
+                        <div>
+                          <label className="block text-[#272220] font-bold text-[11px] mb-1">ผู้สร้าง</label>
+                          <div className="flex items-center gap-2.5 h-10.5 px-2.5 text-sm border border-[#E5E5E5] rounded-lg bg-slate-50">
+                            {creator?.avatar ? (
+                              <img src={creator.avatar} alt="" className="w-7 h-7 rounded-full object-cover shrink-0" />
+                            ) : (
+                              <EmployeeAvatar name={creator ? creator.name : '?'} sizePx={28} />
+                            )}
+                            <span className="text-slate-700">{creator ? displayName(creator) : 'ไม่ทราบผู้ใช้งาน'}</span>
+                          </div>
+                        </div>
 
                         <div>
+                          <label htmlFor="meeting-organizer" className="block text-[#272220] font-bold text-[11px] mb-1">ผู้นัดประชุม</label>
+                          <PeoplePicker
+                            id="meeting-organizer"
+                            label=""
+                            people={selectableEmployees([...organizersPicked, currentUserId]).filter((e) => e.id === currentUserId || e.isActive !== false)}
+                            multiple
+                            value={organizersPicked}
+                            onChange={setMeetingOrganizerIds}
+                            invalid={organizersPicked.length === 0}
+                            placeholder="เลือกผู้นัดประชุม..."
+                            meId={currentUserId}
+                          />
+                          {organizersPicked.length === 0 && <p className="text-[11px] text-red-600 mt-1">เลือกผู้นัดประชุมอย่างน้อย 1 คน</p>}
+                        </div>
+
+                        <div className="sm:col-span-2">
                           <label className="block text-[#272220] font-bold text-[11px] mb-1">ผู้เข้าร่วมประชุม (ไม่บังคับ)</label>
                           <EmployeeMultiSelect
                             employees={selectableEmployees(attendeeIds)}

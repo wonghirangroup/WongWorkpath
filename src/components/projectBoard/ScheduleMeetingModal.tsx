@@ -11,6 +11,8 @@ import { RepeatPicker, ReminderPicker, OnceOrRepeat, RepeatState, NO_REPEAT, rep
 import { occurrenceDates } from '../../data/meetingRecurrence';
 import { describeRecurrence } from '../../data/meetingRecurrence';
 import Dropdown from '../Dropdown';
+import PeoplePicker from '../ui/PeoplePicker';
+import { isMeetingOrganizer, meetingOrganizerIds, plainAttendeeIds } from '../../lib/meetingOrganizers';
 import ThaiDatePicker from '../ThaiDatePicker';
 import ThaiTimePicker, { addMinutesToTime, minutesBetween } from '../ThaiTimePicker';
 import { useEscapeToClose } from '../../lib/useEscapeToClose';
@@ -65,8 +67,8 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
   // Editing one meeting of a series: just this one, or this and every later one.
   const [scope, setScope] = useState<'this' | 'following'>('this');
   const [reasonForChange, setReasonForChange] = useState('');
-  // ผู้นัดประชุม (ผู้ใช้ 29 ธ.ค.): editing can hand the meeting to one of its attendees — the old organizer stays on as an attendee.
-  const [organizerId, setOrganizerId] = useState('');
+  // ผู้นัดประชุม (ผู้ใช้ 29 ธ.ค.): one or more organizers, all with the same rights · [] = me (new) / as it was (edit).
+  const [organizerIds, setOrganizerIds] = useState<string[] | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
@@ -80,16 +82,16 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
       setMeetingDate(meetingToEdit.date);
       setMeetingStartTime(meetingToEdit.startTime);
       setMeetingEndTime(meetingToEdit.endTime ?? '');
-      setAttendeeIds(meetingToEdit.attendeeIds);
+      setAttendeeIds(plainAttendeeIds(meetingToEdit));
       setLocation(meetingToEdit.location ?? '');
       setLocationLink(meetingToEdit.locationLink ?? '');
       setMeetingLink(meetingToEdit.meetingLink ?? '');
       setIsPrivate(meetingToEdit.visibility === 'private');
       setRepeat(repeatFromRule(meetingToEdit.recurrence, meetingToEdit.date));
       setReminders(meetingToEdit.reminders ?? []);
-      setOrganizerId(meetingToEdit.createdBy ?? '');
+      setOrganizerIds(meetingOrganizerIds(meetingToEdit));
     } else {
-      setOrganizerId('');
+      setOrganizerIds(null);
       setRepeat(startRepeating ? { freq: 'weekly', days: [], monthDay: 1, until: '' } : NO_REPEAT);
       setReminders([1440]);
       setIsPrivate(false);
@@ -151,20 +153,27 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
     return pool;
   }, [employees, projectMemberIdSet, department, attendeeIds]);
 
-  // Organizer choices: whoever organizes it now + the attendees picked in this form (active accounts only).
-  const originalOrganizer = meetingToEdit?.createdBy ?? '';
-  const organizerOptions = useMemo(() => {
-    const ids = [...new Set([originalOrganizer, ...attendeeIds].filter(Boolean))];
-    return ids
-      .map((id) => employees.find((e) => e.id === id))
-      .filter((e): e is Employee => !!e && (e.id === originalOrganizer || e.isActive !== false))
-      .map((e) => ({ value: e.id, label: e.id === originalOrganizer ? `${displayName(e)} (ผู้นัดตอนนี้)` : displayName(e) }));
-  }, [employees, attendeeIds, originalOrganizer]);
-  // The picked one was taken off the attendee list → back to the current organizer.
-  useEffect(() => {
-    if (organizerId && organizerId !== originalOrganizer && !attendeeIds.includes(organizerId)) setOrganizerId(originalOrganizer);
-  }, [attendeeIds, organizerId, originalOrganizer]);
-  const organizerChanged = isEditMode && !!organizerId && organizerId !== originalOrganizer;
+  // ผู้นัดประชุม (ผู้ใช้ 29 ธ.ค.): pick who organizes it, also when creating — a friend may set it up for them.
+  // Choices = the same people as the attendee list (project/department filter) + me + the current organizer, active accounts only.
+  const originalOrganizers = meetingToEdit ? meetingOrganizerIds(meetingToEdit) : [];
+  const baseOrganizers = isEditMode ? originalOrganizers : [currentUserId].filter(Boolean);
+  // null = not touched → me (new) / as it was (edit) · unticking everyone isn't allowed (must have one).
+  const effectiveOrganizers = organizerIds ?? baseOrganizers;
+  const organizerPeople = useMemo(() => {
+    const keep = new Set([...baseOrganizers, ...(organizerIds ?? [])]);
+    const pool = [...selectableEmployees, ...employees.filter((e) => keep.has(e.id))];
+    const seen = new Set<string>();
+    return pool.filter((e) => {
+      if (seen.has(e.id)) return false;
+      seen.add(e.id);
+      return keep.has(e.id) || e.isActive !== false;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectableEmployees, employees, baseOrganizers.join(','), organizerIds]);
+  // The main organizer stays who it was while still picked · co-organizers are the rest (they also go on the attendee list).
+  const mainOrganizer = isEditMode && meetingToEdit?.createdBy && effectiveOrganizers.includes(meetingToEdit.createdBy) ? meetingToEdit.createdBy : effectiveOrganizers[0] ?? currentUserId;
+  const coOrganizers = effectiveOrganizers.filter((x) => x !== mainOrganizer);
+  const iOrganize = !isEditMode || (!!meetingToEdit && isMeetingOrganizer(meetingToEdit, currentUserId));
 
   const titleValid = title.trim() !== '';
   const meetingTimeOrderValid = !(meetingStartTime && meetingEndTime && meetingEndTime < meetingStartTime);
@@ -184,7 +193,7 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
     : '';
 
   const isFormValid = titleValid && meetingDate.trim() !== '' && meetingStartTime.trim() !== '' && meetingTimeOrderValid && meetingDateInRange
-    && (!repeatEditable || repeatValid)
+    && (!repeatEditable || repeatValid) && effectiveOrganizers.length > 0
     && (!isEditMode || reasonForChange.trim() !== '');
 
   const resetAndClose = () => {
@@ -225,21 +234,21 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
         locationLink: locationLink.trim() || undefined,
         meetingLink: meetingLink.trim() || undefined,
         // Only the creator may switch it (the server says so too) — anyone else editing leaves it as is.
-        ...(!isEditMode || meetingToEdit?.createdBy === currentUserId ? { visibility: !projectId && isPrivate ? 'private' as const : 'public' as const } : {}),
+        ...(iOrganize ? { visibility: !projectId && isPrivate ? 'private' as const : 'public' as const } : {}),
         reminders,
       };
       if (isEditMode && meetingToEdit && onUpdateMeeting) {
         const extra: MeetingUpdate = {};
         if (inSeries) extra.scope = scope;
-        if (organizerChanged) {
-          // New organizer leaves the attendee list, the old one joins it.
-          extra.createdBy = organizerId;
-          extra.attendeeIds = [...new Set([...attendeeIds.filter((x) => x !== organizerId), ...(originalOrganizer ? [originalOrganizer] : [])])];
-        }
+        // An organizer taken off the list stays in the meeting as an attendee.
+        const dropped = originalOrganizers.filter((x) => !effectiveOrganizers.includes(x));
+        if (mainOrganizer !== meetingToEdit.createdBy) extra.createdBy = mainOrganizer;
+        extra.coOrganizerIds = coOrganizers;
+        extra.attendeeIds = [...new Set([...attendeeIds, ...coOrganizers, ...dropped])].filter((x) => x !== mainOrganizer);
         if (repeatEditable && ruleChanged) extra.recurrence = rule;
         await onUpdateMeeting(meetingToEdit.id, { ...payload, ...extra }, reasonForChange.trim());
       } else {
-        await onAddMeeting({ ...payload, createdBy: currentUserId, status: 'scheduled', ...(rule ? { recurrence: rule } : {}) });
+        await onAddMeeting({ ...payload, attendeeIds: [...new Set([...attendeeIds, ...coOrganizers])].filter((x) => x !== mainOrganizer), createdBy: mainOrganizer, coOrganizerIds: coOrganizers, status: 'scheduled', ...(rule ? { recurrence: rule } : {}) });
       }
       resetAndClose();
     } catch (err) {
@@ -332,7 +341,7 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                   </div>
                 </div>
 
-                {!projectId && (!isEditMode || meetingToEdit?.createdBy === currentUserId) && (
+                {!projectId && iOrganize && (
                   <div>
                     <span className="block text-[#272220] font-bold text-[11px] mb-1">ใครเห็นนัดนี้</span>
                     <div role="radiogroup" aria-label="ใครเห็นนัดนี้" className="grid grid-cols-2 gap-1 p-1 rounded-[11px] bg-soft border border-line">
@@ -413,15 +422,21 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                   />
                 </div>
 
-                {isEditMode && organizerOptions.length > 1 && (
-                  <div>
-                    <label className="block text-[#272220] font-bold text-[11px] mb-1">ผู้นัดประชุม</label>
-                    <Dropdown value={organizerId} onChange={setOrganizerId} options={organizerOptions} />
-                    {organizerChanged && (
-                      <p className="text-[11px] text-[#6F6F6F] mt-1">ผู้นัดใหม่จะแก้ไข/ยกเลิกนัดนี้ได้ · ผู้นัดเดิมยังอยู่ในนัดเป็นผู้เข้าร่วม</p>
-                    )}
-                  </div>
-                )}
+                <div>
+                  <label htmlFor="meeting-organizer" className="block text-[#272220] font-bold text-[11px] mb-1">ผู้นัดประชุม</label>
+                  <PeoplePicker
+                    id="meeting-organizer"
+                    label=""
+                    people={organizerPeople}
+                    multiple
+                    value={effectiveOrganizers}
+                    onChange={setOrganizerIds}
+                    invalid={effectiveOrganizers.length === 0}
+                    placeholder="เลือกผู้นัดประชุม..."
+                    meId={currentUserId}
+                  />
+                  {effectiveOrganizers.length === 0 && <p className="text-[11px] text-red-600 mt-1">เลือกผู้นัดประชุมอย่างน้อย 1 คน</p>}
+                </div>
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>

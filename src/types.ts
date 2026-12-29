@@ -170,7 +170,8 @@ export interface Meeting {
   // and link-ify that case for them.
   meetingLink?: string; // an online meeting URL (Zoom/Meet/Teams/etc.)
   locationLink?: string; // a map link (e.g. Google Maps) for `location`, for meetings held outside the office
-  createdBy?: string; // Employee id
+  createdBy?: string; // Employee id — the main organizer (ผู้นัดประชุม)
+  coOrganizerIds?: string[]; // ผู้นัดประชุมร่วม (sql/082) — same rights as createdBy, always also in attendeeIds
   status: 'scheduled' | 'cancelled';
   cancellationReason?: string; // required whenever status is 'cancelled' — see ScheduleMeetingModal's cancel flow
   cancelledBy?: string; // Employee id — set together with cancellationReason; server-assigned from the real actor, never client-sent
