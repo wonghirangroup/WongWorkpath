@@ -1144,7 +1144,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                           <PeoplePicker
                             id="meeting-organizer"
                             label=""
-                            people={selectableEmployees([...organizersPicked, currentUserId]).filter((e) => e.id === currentUserId || e.isActive !== false)}
+                            people={employees.filter((e) => e.id === currentUserId || organizersPicked.includes(e.id) || e.isActive !== false)}
                             multiple
                             value={organizersPicked}
                             onChange={setMeetingOrganizerIds}

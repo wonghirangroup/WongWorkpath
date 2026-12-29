@@ -161,15 +161,10 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
   const effectiveOrganizers = organizerIds ?? baseOrganizers;
   const organizerPeople = useMemo(() => {
     const keep = new Set([...baseOrganizers, ...(organizerIds ?? [])]);
-    const pool = [...selectableEmployees, ...employees.filter((e) => keep.has(e.id))];
-    const seen = new Set<string>();
-    return pool.filter((e) => {
-      if (seen.has(e.id)) return false;
-      seen.add(e.id);
-      return keep.has(e.id) || e.isActive !== false;
-    });
+    // Everyone in the company (not narrowed by project/department like attendees — ผู้ใช้ 29 ธ.ค.: ตองไม่ขึ้น).
+    return employees.filter((e) => keep.has(e.id) || e.isActive !== false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectableEmployees, employees, baseOrganizers.join(','), organizerIds]);
+  }, [employees, baseOrganizers.join(','), organizerIds]);
   // The main organizer stays who it was while still picked · co-organizers are the rest (they also go on the attendee list).
   const mainOrganizer = isEditMode && meetingToEdit?.createdBy && effectiveOrganizers.includes(meetingToEdit.createdBy) ? meetingToEdit.createdBy : effectiveOrganizers[0] ?? currentUserId;
   const coOrganizers = effectiveOrganizers.filter((x) => x !== mainOrganizer);
