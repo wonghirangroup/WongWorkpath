@@ -539,7 +539,7 @@ meetingsRouter.post('/:id/note-entries', async (req, res) => {
 
   try {
     const [[m]] = await pool.query<MeetingRowDb[]>(
-      'SELECT id, title, visibility, created_by, attendee_ids, status FROM meeting WHERE id = ?',
+      'SELECT id, title, project_id, visibility, created_by, attendee_ids, status FROM meeting WHERE id = ?',
       [req.params.id]
     );
     if (!m || !canSeeMeeting(m, me)) return res.status(404).json({ message: 'ไม่พบการประชุมนี้' });
@@ -606,6 +606,32 @@ meetingsRouter.post('/:id/note-entries', async (req, res) => {
         await pool.query('UPDATE meeting SET notes_sent_at = ? WHERE id = ?', [now, m.id]);
       } catch (notifyErr) {
         console.error('POST /api/meetings/:id/note-entries notification failed:', notifyErr);
+      }
+    }
+
+    // ผู้ใช้ 29 ธ.ค.: a project meeting's note also reaches the project's people who weren't in it — bell only, no LINE.
+    if (m.project_id && m.visibility !== 'private') {
+      try {
+        const inIt = new Set([m.created_by, ...(m.attendee_ids ? JSON.parse(m.attendee_ids) as string[] : [])].filter(Boolean));
+        const [[p]] = await pool.query<RowDataPacket[]>('SELECT title, owner_employee_ids, member_employee_ids FROM project WHERE id = ?', [m.project_id]);
+        const parse = (v: unknown): string[] => { try { const a = typeof v === 'string' ? JSON.parse(v) : v; return Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string') : []; } catch { return []; } };
+        const team = [...new Set([...parse(p?.owner_employee_ids), ...parse(p?.member_employee_ids)])].filter((x) => x !== me && !inIt.has(x));
+        if (team.length) {
+          const [active] = await pool.query<RowDataPacket[]>(
+            `SELECT e.id FROM employee e LEFT JOIN login l ON l.employee_id = e.id WHERE e.id IN (?) AND COALESCE(l.is_active, 1) = 1`, [team]);
+          const [[actor]] = await pool.query<RowDataPacket[]>('SELECT name, nickname FROM employee WHERE id = ?', [me]);
+          const who = actor?.nickname || actor?.name || me;
+          const message = `"${m.title}"${p?.title ? ` · ${p.title}` : ''} · เขียนโดย ${who}`;
+          for (const r of active) {
+            await pool.query(
+              `INSERT INTO notification (id, target_employee_id, title, message, type, category, link_type, link_id, is_read, created_at)
+               VALUES (?, ?, 'มีบันทึกการประชุมในโครงการ', ?, 'info', 'meeting', 'meeting', ?, FALSE, ?)`,
+              [newId('notif'), String(r.id), message, m.id, now]
+            );
+          }
+        }
+      } catch (teamErr) {
+        console.error('POST /api/meetings/:id/note-entries project notice failed:', teamErr);
       }
     }
 

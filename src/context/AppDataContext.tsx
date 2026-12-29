@@ -224,6 +224,12 @@ interface AppDataContextValue {
 
 const AppDataContext = createContext<AppDataContextValue | null>(null);
 
+/** The meeting's end (its start when no end is set) is already behind us — Thai time. */
+function meetingIsOver(m: Pick<Meeting, 'date' | 'startTime' | 'endTime'>): boolean {
+  const at = new Date(`${m.date}T${(m.endTime || m.startTime || '00:00').slice(0, 5)}:00+07:00`).getTime();
+  return Number.isFinite(at) && at < Date.now();
+}
+
 export function useAppData() {
   const ctx = useContext(AppDataContext);
   if (!ctx) throw new Error('useAppData must be used within an AppDataProvider');
@@ -1641,6 +1647,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     const repeat = created.recurrence ? ` · ${describeRecurrence(created.recurrence, created.date)} ถึง ${formatThaiDateShort(created.recurrence.until)}` : '';
     handleLogAudit('CREATE_MEETING', `นัดประชุม "${created.title}" วันที่ ${formatThaiDateShort(created.date)} เวลา ${created.startTime}${repeat}`);
 
+    // A meeting written up after it happened (ผู้ใช้ 29 ธ.ค.: สร้างไว้จดบันทึก) isn't "new" to anyone — no notice.
+    if (!created.recurrence && meetingIsOver(created)) return;
     const meetingRecipients = [
       ...new Set([
         ...created.attendeeIds,
@@ -1729,7 +1737,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         const what = [moved && `เปลี่ยนเป็น${when}`, placeChanged && (updated.meetingLink ? 'ประชุมออนไลน์' : updated.location ? `สถานที่ ${updated.location}` : 'เปลี่ยนสถานที่')].filter(Boolean).join(' · ');
         stayed.forEach((x) => pushNotification({ targetEmployeeId: x, title: 'นัดประชุมมีการเปลี่ยนแปลง', category: 'meeting', type: 'warning', message: `"${updated.title}" ${what}`, ...link }));
       }
-      notMe(added).forEach((x) => pushNotification({ targetEmployeeId: x, title: 'มีนัดประชุมใหม่', category: 'meeting', type: 'info', message: `"${updated.title}" ${when}`, ...link }));
+      if (!meetingIsOver(updated)) notMe(added).forEach((x) => pushNotification({ targetEmployeeId: x, title: 'มีนัดประชุมใหม่', category: 'meeting', type: 'info', message: `"${updated.title}" ${when}`, ...link }));
       notMe(removed).forEach((x) => pushNotification({ targetEmployeeId: x, title: 'คุณถูกเอาออกจากนัดประชุม', category: 'meeting', type: 'info', message: `"${updated.title}" ${when} · ไม่ต้องเข้าร่วมแล้ว`, ...link }));
     }
   };
