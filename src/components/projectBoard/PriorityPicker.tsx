@@ -33,7 +33,7 @@ export function PriorityBadge({ value, emptyText = 'ยังไม่มี' }:
   const level = priorityLevel(value);
   if (!level) return <span className="text-sm font-normal text-[#6F6F6F]">{emptyText}</span>;
   return (
-    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap" style={{ backgroundColor: level.tint, color: level.key === 'low' ? '#475569' : '#0041B8' }}>
+    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap" style={{ backgroundColor: level.tint, color: level.key === 'low' ? '#475569' : level.key === 'high' ? '#C2410C' : '#0041B8' }}>
       <SignalBars filled={level.bars} color={level.color} size="sm" /> {level.label}
     </span>
   );

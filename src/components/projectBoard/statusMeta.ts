@@ -172,8 +172,8 @@ export function resolveTaskDisplayStatus(status: ProjectTaskStatus, startDateISO
 // as a plain pill rather than a bordered button.
 // Three levels on the 1–5 scale (see PriorityPicker.tsx): 1–2 สูง, 3 กลาง, 4–5 ต่ำ.
 export const PROJECT_PRIORITY_META: Record<ProjectPriority, { label: string; className: string }> = {
-  1: { label: 'สูง', className: 'bg-[#FFEDD5] text-[#0041B8]' },
-  2: { label: 'สูง', className: 'bg-[#FFEDD5] text-[#0041B8]' },
+  1: { label: 'สูง', className: 'bg-[#FFEDD5] text-[#C2410C]' },
+  2: { label: 'สูง', className: 'bg-[#FFEDD5] text-[#C2410C]' },
   3: { label: 'กลาง', className: 'bg-[#E8F1FF] text-[#0041B8]' },
   4: { label: 'ต่ำ', className: 'bg-slate-100 text-slate-600' },
   5: { label: 'ต่ำ', className: 'bg-slate-100 text-slate-600' },
