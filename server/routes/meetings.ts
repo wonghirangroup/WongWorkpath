@@ -276,6 +276,19 @@ meetingsRouter.put('/:id', async (req, res) => {
     if (existing.created_by !== req.actorId && !(await isSuperadminActor(req.actorId))) {
       return res.status(403).json({ message: 'แก้ไขหรือยกเลิกนัดได้เฉพาะคนที่นัด' });
     }
+    // ผู้นัดประชุม (ผู้ใช้ 29 ธ.ค.): the organizer (or Super Admin) hands the meeting to one of its attendees.
+    if (typeof m.createdBy === 'string' && m.createdBy && m.createdBy !== existing.created_by) {
+      const nextAttendees: string[] = 'attendeeIds' in m ? sanitizeAttendeeIds(m.attendeeIds)
+        : existing.attendee_ids ? JSON.parse(existing.attendee_ids) as string[] : [];
+      const wasAttendee = (existing.attendee_ids ? JSON.parse(existing.attendee_ids) as string[] : []).includes(m.createdBy);
+      if (!wasAttendee && !nextAttendees.includes(m.createdBy)) {
+        return res.status(400).json({ message: 'ผู้นัดประชุมใหม่ต้องเป็นผู้เข้าร่วมของนัดนี้' });
+      }
+      const [[active]] = await pool.query<RowDataPacket[]>(
+        `SELECT 1 FROM employee e JOIN login l ON l.employee_id = e.id WHERE e.id = ? AND l.is_active = 1 LIMIT 1`, [m.createdBy]);
+      if (!active) return res.status(400).json({ message: 'บัญชีนี้ถูกปิดใช้งานแล้ว เลือกคนอื่น' });
+      fields.push('created_by = ?'); values.push(m.createdBy);
+    }
     // ส่วนตัว/สาธารณะ: the creator only · a meeting tied to a project is always public.
     const nextProject = 'projectId' in m ? m.projectId || null : existing.project_id;
     if ('visibility' in m) {

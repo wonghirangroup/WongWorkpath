@@ -29,6 +29,7 @@ const EXTRA: Record<string, [LineTopic, string?]> = {
   'งานของคุณเป็นงานสำคัญ': ['task_update'], 'งานติดปัญหา': ['task_update'], 'กำหนดส่งงานเปลี่ยน': ['task_update'], 'มีงานใหม่ในโครงการ': ['task_update', 'มีงานใหม่ในโครงการของคุณ'], 'มีงานใหม่ที่คุณเป็นผู้ตรวจ': ['to_review', 'มีงานใหม่ที่คุณต้องตรวจ'], 'มีหัวข้อโฟลเดอร์ใหม่ในโครงการ': ['task_update', 'มีหัวข้อโฟลเดอร์ใหม่ในโครงการ'],
   // นัดประชุม (ตามหมวด meeting อยู่แล้ว · ใส่ไว้ให้หัวการ์ดตรงเรื่อง)
   'นัดประชุมมีการเปลี่ยนแปลง': ['meeting'], 'คุณถูกเอาออกจากนัดประชุม': ['meeting'],
+  'คุณเป็นผู้นัดประชุม': ['meeting'], 'นัดประชุมเปลี่ยนผู้นัด': ['meeting'],
 };
 
 // Which notification is which topic — by its title (all titles are written by this codebase), then by category.
