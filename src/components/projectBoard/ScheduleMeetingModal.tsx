@@ -26,7 +26,7 @@ interface ScheduleMeetingModalProps {
   currentUserId: string;
   onAddMeeting: (meeting: Omit<Meeting, 'id'>) => Promise<void>;
   // Edit mode — mirrors AddTaskModal's own create/edit duality via editingTask. Editing an
-  // existing meeting requires a reason (see reasonForChange below), same as cancelling one does;
+  // existing meeting takes an optional reason (see reasonForChange below — ผู้ใช้ 29 ธ.ค.: ไม่บังคับ);
   // it's not persisted on the meeting row itself (only cancellationReason is), it's just logged
   // via the normal audit trail so there's still a record of why a scheduled meeting changed.
   meetingToEdit?: Meeting | null;
@@ -189,8 +189,7 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
     : '';
 
   const isFormValid = titleValid && meetingDate.trim() !== '' && meetingStartTime.trim() !== '' && meetingTimeOrderValid && meetingDateInRange
-    && (!repeatEditable || repeatValid) && effectiveOrganizers.length > 0
-    && (!isEditMode || reasonForChange.trim() !== '');
+    && (!repeatEditable || repeatValid) && effectiveOrganizers.length > 0;
 
   const resetAndClose = () => {
     setFormError('');
@@ -242,7 +241,7 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
         extra.coOrganizerIds = coOrganizers;
         extra.attendeeIds = [...new Set([...attendeeIds, ...coOrganizers, ...dropped])];
         if (repeatEditable && ruleChanged) extra.recurrence = rule;
-        await onUpdateMeeting(meetingToEdit.id, { ...payload, ...extra }, reasonForChange.trim());
+        await onUpdateMeeting(meetingToEdit.id, { ...payload, ...extra }, reasonForChange.trim() || 'แก้ไขข้อมูลนัด');
       } else {
         await onAddMeeting({ ...payload, attendeeIds: [...new Set([...attendeeIds, ...coOrganizers])], createdBy: mainOrganizer, coOrganizerIds: coOrganizers, status: 'scheduled', ...(rule ? { recurrence: rule } : {}) });
       }
@@ -278,7 +277,7 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                 <h3 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
                   <Users2 size={15} className="text-[#0066FF]" /> {isEditMode ? 'แก้ไขการประชุม' : 'นัดประชุมใหม่'}
                 </h3>
-                <p className="text-[11px] text-[#6F6F6F] mt-0.5">{isEditMode ? 'ปรับข้อมูลการประชุมแล้วระบุเหตุผลที่แก้ไข' : 'กรอกรายละเอียดการประชุม'}</p>
+                <p className="text-[11px] text-[#6F6F6F] mt-0.5">{isEditMode ? 'ปรับข้อมูลการประชุม' : 'กรอกรายละเอียดการประชุม'}</p>
               </div>
               <button onClick={resetAndClose} className="text-slate-500 hover:text-slate-800 cursor-pointer" type="button">
                 <X size={18} />
@@ -408,17 +407,6 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                 <ReminderPicker value={reminders} onChange={setReminders} />
 
                 <div>
-                  <label className="block text-[#272220] font-bold text-[11px] mb-1">ผู้เข้าร่วมประชุม (ไม่บังคับ)</label>
-                  <EmployeeMultiSelect
-                    employees={selectableEmployees}
-                    valueIds={attendeeIds}
-                    onChange={setAttendeeIds}
-                    selectAll
-                    placeholder="ค้นหาหรือเลือกพนักงาน..."
-                  />
-                </div>
-
-                <div>
                   <label htmlFor="meeting-organizer" className="block text-[#272220] font-bold text-[11px] mb-1">ผู้นัดประชุม</label>
                   <PeoplePicker
                     id="meeting-organizer"
@@ -432,6 +420,17 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                     meId={currentUserId}
                   />
                   {effectiveOrganizers.length === 0 && <p className="text-[11px] text-red-600 mt-1">เลือกผู้นัดประชุมอย่างน้อย 1 คน</p>}
+                </div>
+
+                <div>
+                  <label className="block text-[#272220] font-bold text-[11px] mb-1">ผู้เข้าร่วมประชุม (ไม่บังคับ)</label>
+                  <EmployeeMultiSelect
+                    employees={selectableEmployees}
+                    valueIds={attendeeIds}
+                    onChange={setAttendeeIds}
+                    selectAll
+                    placeholder="ค้นหาหรือเลือกพนักงาน..."
+                  />
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
@@ -471,7 +470,7 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                 {isEditMode && (
                   <div>
                     <label className="block text-[#272220] font-bold text-[11px] mb-1">
-                      เหตุผลที่แก้ไข <span className="text-[#0066FF]">*</span>
+                      เหตุผลที่แก้ไข (ไม่บังคับ)
                     </label>
                     <textarea
                       rows={2}
@@ -488,10 +487,6 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                 )}
               </div>
 
-              {/* The reason box sits at the bottom of a long form — say why the button is greyed out (ผู้ใช้ 29 ธ.ค.: กดบันทึกไม่ได้). */}
-              {isEditMode && !reasonForChange.trim() && (
-                <p className="shrink-0 px-5 pt-3 -mb-1 text-[11px] text-[#6F6F6F]">กรอก "เหตุผลที่แก้ไข" (ท้ายฟอร์ม) ก่อนกดบันทึก</p>
-              )}
               <div className="shrink-0 px-5 pt-4 pb-5 flex items-center gap-3">
                 <button
                   type="button"
