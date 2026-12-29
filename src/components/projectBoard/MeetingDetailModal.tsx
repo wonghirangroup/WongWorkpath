@@ -26,7 +26,7 @@ import { readFileAsDataUrl, MAX_FILE_BYTES, formatFileSize } from '../../lib/doc
 import { nowTimestamp, formatThaiDateTimeShort } from '../../lib/datetime';
 import LinkText from '../ui/LinkText';
 import { isImageDoc, openImageViewer } from '../ui/ImageViewer';
-import { isMeetingOrganizer, meetingOrganizerIds, plainAttendeeIds } from '../../lib/meetingOrganizers';
+import { isMeetingOrganizer, meetingOrganizerIds } from '../../lib/meetingOrganizers';
 
 type NoteLink = { label: string; url: string };
 type NotifyMode = 'none' | 'all' | 'custom';
@@ -814,8 +814,7 @@ export default function MeetingDetailModal({ meeting, employees, onClose, onEdit
   // แก้ไข / ยกเลิกประชุม: the person who made the meeting (and Super Admin) only — attendees just read it
   // and may write บันทึกการประชุม (ผู้ใช้ 9 ธ.ค.: ไม่ควรเห็นปุ่มแก้ไขนัดของคนอื่น).
   const canManage = !!meeting && !!currentUser && (isMeetingOrganizer(meeting, currentUser.id) || currentUser.accountType === 'superadmin');
-  // Co-organizers sit in attendeeIds too — list them under ผู้นัด, not twice.
-  const attendees = meeting ? employees.filter((e) => plainAttendeeIds(meeting).includes(e.id)) : [];
+  const attendees = meeting ? employees.filter((e) => meeting.attendeeIds.includes(e.id)) : [];
   const organizers = meeting ? meetingOrganizerIds(meeting).map((id) => employees.find((e) => e.id === id)).filter((e): e is Employee => !!e) : [];
   const canceller = meeting?.cancelledBy ? employees.find((e) => e.id === meeting.cancelledBy) : undefined;
   const isCancelled = meeting?.status === 'cancelled';

@@ -6,7 +6,7 @@ import {
 import { Employee, Meeting } from '../../types';
 import { isPastMeeting } from '../../lib/datetime';
 import { displayName } from '../../lib/people';
-import { isMeetingOrganizer, meetingOrganizerIds, plainAttendeeIds } from '../../lib/meetingOrganizers';
+import { isMeetingOrganizer } from '../../lib/meetingOrganizers';
 import MeetingDetailModal from './MeetingDetailModal';
 import { useAppData } from '../../context/AppDataContext';
 

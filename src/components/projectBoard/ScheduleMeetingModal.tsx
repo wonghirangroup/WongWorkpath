@@ -12,7 +12,7 @@ import { occurrenceDates } from '../../data/meetingRecurrence';
 import { describeRecurrence } from '../../data/meetingRecurrence';
 import Dropdown from '../Dropdown';
 import PeoplePicker from '../ui/PeoplePicker';
-import { isMeetingOrganizer, meetingOrganizerIds, plainAttendeeIds } from '../../lib/meetingOrganizers';
+import { isMeetingOrganizer, meetingOrganizerIds } from '../../lib/meetingOrganizers';
 import ThaiDatePicker from '../ThaiDatePicker';
 import ThaiTimePicker, { addMinutesToTime, minutesBetween } from '../ThaiTimePicker';
 import { useEscapeToClose } from '../../lib/useEscapeToClose';
@@ -82,7 +82,7 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
       setMeetingDate(meetingToEdit.date);
       setMeetingStartTime(meetingToEdit.startTime);
       setMeetingEndTime(meetingToEdit.endTime ?? '');
-      setAttendeeIds(plainAttendeeIds(meetingToEdit));
+      setAttendeeIds(meetingToEdit.attendeeIds);
       setLocation(meetingToEdit.location ?? '');
       setLocationLink(meetingToEdit.locationLink ?? '');
       setMeetingLink(meetingToEdit.meetingLink ?? '');
@@ -161,10 +161,11 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
   const effectiveOrganizers = organizerIds ?? baseOrganizers;
   const organizerPeople = useMemo(() => {
     const keep = new Set([...baseOrganizers, ...(organizerIds ?? [])]);
-    // Everyone in the company (not narrowed by project/department like attendees — ผู้ใช้ 29 ธ.ค.: ตองไม่ขึ้น).
-    return employees.filter((e) => keep.has(e.id) || e.isActive !== false);
+    // The project's people (everyone when not tied to a project) — never narrowed by ฝ่าย like attendees
+    // (ผู้ใช้ 29 ธ.ค.: นัดที่เลือกฝ่ายไว้ ตองซึ่งอยู่ในโครงการแต่คนละฝ่ายไม่ขึ้น).
+    return employees.filter((e) => keep.has(e.id) || (e.isActive !== false && (projectMemberIdSet.size === 0 || projectMemberIdSet.has(e.id))));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [employees, baseOrganizers.join(','), organizerIds]);
+  }, [employees, projectMemberIdSet, baseOrganizers.join(','), organizerIds]);
   // The main organizer stays who it was while still picked · co-organizers are the rest (they also go on the attendee list).
   const mainOrganizer = isEditMode && meetingToEdit?.createdBy && effectiveOrganizers.includes(meetingToEdit.createdBy) ? meetingToEdit.createdBy : effectiveOrganizers[0] ?? currentUserId;
   const coOrganizers = effectiveOrganizers.filter((x) => x !== mainOrganizer);
@@ -239,11 +240,11 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
         const dropped = originalOrganizers.filter((x) => !effectiveOrganizers.includes(x));
         if (mainOrganizer !== meetingToEdit.createdBy) extra.createdBy = mainOrganizer;
         extra.coOrganizerIds = coOrganizers;
-        extra.attendeeIds = [...new Set([...attendeeIds, ...coOrganizers, ...dropped])].filter((x) => x !== mainOrganizer);
+        extra.attendeeIds = [...new Set([...attendeeIds, ...coOrganizers, ...dropped])];
         if (repeatEditable && ruleChanged) extra.recurrence = rule;
         await onUpdateMeeting(meetingToEdit.id, { ...payload, ...extra }, reasonForChange.trim());
       } else {
-        await onAddMeeting({ ...payload, attendeeIds: [...new Set([...attendeeIds, ...coOrganizers])].filter((x) => x !== mainOrganizer), createdBy: mainOrganizer, coOrganizerIds: coOrganizers, status: 'scheduled', ...(rule ? { recurrence: rule } : {}) });
+        await onAddMeeting({ ...payload, attendeeIds: [...new Set([...attendeeIds, ...coOrganizers])], createdBy: mainOrganizer, coOrganizerIds: coOrganizers, status: 'scheduled', ...(rule ? { recurrence: rule } : {}) });
       }
       resetAndClose();
     } catch (err) {
@@ -487,6 +488,10 @@ export default function ScheduleMeetingModal({ isOpen, onClose, projects, employ
                 )}
               </div>
 
+              {/* The reason box sits at the bottom of a long form — say why the button is greyed out (ผู้ใช้ 29 ธ.ค.: กดบันทึกไม่ได้). */}
+              {isEditMode && !reasonForChange.trim() && (
+                <p className="shrink-0 px-5 pt-3 -mb-1 text-[11px] text-[#6F6F6F]">กรอก "เหตุผลที่แก้ไข" (ท้ายฟอร์ม) ก่อนกดบันทึก</p>
+              )}
               <div className="shrink-0 px-5 pt-4 pb-5 flex items-center gap-3">
                 <button
                   type="button"

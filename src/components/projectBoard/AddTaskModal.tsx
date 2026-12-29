@@ -469,7 +469,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
           startTime: meetingStartTime,
           endTime: meetingEndTime || undefined,
           // Co-organizers sit on the attendee list too (the server makes sure of it as well).
-          attendeeIds: [...new Set([...attendeeIds, ...organizersPicked.slice(1)])].filter((x) => x !== organizersPicked[0]),
+          attendeeIds: [...new Set([...attendeeIds, ...organizersPicked.slice(1)])],
           coOrganizerIds: organizersPicked.slice(1),
           location: location.trim() || undefined,
           locationLink: locationLink.trim() || undefined,
@@ -1144,7 +1144,7 @@ export default function AddTaskModal({ isOpen, onClose, onSave, onAddMeeting, on
                           <PeoplePicker
                             id="meeting-organizer"
                             label=""
-                            people={employees.filter((e) => e.id === currentUserId || organizersPicked.includes(e.id) || e.isActive !== false)}
+                            people={selectableEmployees([...organizersPicked, currentUserId]).filter((e) => e.id === currentUserId || organizersPicked.includes(e.id) || e.isActive !== false)}
                             multiple
                             value={organizersPicked}
                             onChange={setMeetingOrganizerIds}

@@ -7,8 +7,3 @@ export function meetingOrganizerIds(m: Pick<Meeting, 'createdBy' | 'coOrganizerI
 export function isMeetingOrganizer(m: Pick<Meeting, 'createdBy' | 'coOrganizerIds'>, id: string | undefined): boolean {
   return !!id && meetingOrganizerIds(m).includes(id);
 }
-// Attendees who aren't organizers (co-organizers sit in attendeeIds too).
-export function plainAttendeeIds(m: Pick<Meeting, 'createdBy' | 'coOrganizerIds' | 'attendeeIds'>): string[] {
-  const org = new Set(meetingOrganizerIds(m));
-  return m.attendeeIds.filter((x) => !org.has(x));
-}
